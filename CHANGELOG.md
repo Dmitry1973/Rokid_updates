@@ -1,5 +1,10 @@
 # Changelog
 
+## Horizon 1.5 (2026-12-13)
+- New launcher icon drawn as an aviation attitude indicator: round dial with bezel and bank
+  scale (10/20/30/60°), blue sky / brown ground card banked 12° with pitch ladder, fixed
+  orange aircraft symbol. App behaviour unchanged from 1.4.
+
 ## 2.10.0-ru (2026-11-27)
 - Photo format «весь кадр» (full frame) removed: it duplicated 3:4 portrait and showed a frame
   that did not say what gets saved. Every photo format now has its own frame matching the saved
