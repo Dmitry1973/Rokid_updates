@@ -1,0 +1,85 @@
+package kz.rokid.navshared;
+
+/**
+ * OsmAnd turn types (net.osmand.router.TurnType) mapped to a Russian phrase and an arrow shape.
+ */
+public final class Maneuver {
+    private Maneuver() {
+    }
+
+    public static final int C = 1;
+    public static final int TL = 2;
+    public static final int TSLL = 3;
+    public static final int TSHL = 4;
+    public static final int TR = 5;
+    public static final int TSLR = 6;
+    public static final int TSHR = 7;
+    public static final int KL = 8;
+    public static final int KR = 9;
+    public static final int TU = 10;
+    public static final int TRU = 11;
+    public static final int OFFR = 12;
+    public static final int RNDB = 13;
+    public static final int RNLB = 14;
+
+    /** Arrow shapes the HUD can draw. */
+    public enum Arrow { STRAIGHT, LEFT, RIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, SHARP_LEFT, SHARP_RIGHT,
+        KEEP_LEFT, KEEP_RIGHT, UTURN_LEFT, UTURN_RIGHT, ROUNDABOUT, OFF_ROUTE, FINISH }
+
+    public static Arrow arrow(int turnType) {
+        switch (turnType) {
+            case TL: return Arrow.LEFT;
+            case TR: return Arrow.RIGHT;
+            case TSLL: return Arrow.SLIGHT_LEFT;
+            case TSLR: return Arrow.SLIGHT_RIGHT;
+            case TSHL: return Arrow.SHARP_LEFT;
+            case TSHR: return Arrow.SHARP_RIGHT;
+            case KL: return Arrow.KEEP_LEFT;
+            case KR: return Arrow.KEEP_RIGHT;
+            case TU: return Arrow.UTURN_LEFT;
+            case TRU: return Arrow.UTURN_RIGHT;
+            case RNDB:
+            case RNLB: return Arrow.ROUNDABOUT;
+            case OFFR: return Arrow.OFF_ROUTE;
+            default: return Arrow.STRAIGHT;
+        }
+    }
+
+    /** Short Russian phrase for the maneuver, e.g. "направо" or "круг, 2-й съезд". */
+    public static String text(int turnType, int exit) {
+        switch (turnType) {
+            case TL: return "налево";
+            case TR: return "направо";
+            case TSLL: return "плавно налево";
+            case TSLR: return "плавно направо";
+            case TSHL: return "резко налево";
+            case TSHR: return "резко направо";
+            case KL: return "держитесь левее";
+            case KR: return "держитесь правее";
+            case TU:
+            case TRU: return "разворот";
+            case RNDB:
+            case RNLB: return exit > 0 ? "круг, " + exit + "-й съезд" : "круговое движение";
+            case OFFR: return "вне маршрута";
+            default: return "прямо";
+        }
+    }
+
+    /** Short arrow glyph for one-line hints such as "затем ← налево". */
+    public static String glyph(int turnType) {
+        switch (arrow(turnType)) {
+            case LEFT:
+            case SHARP_LEFT:
+            case UTURN_LEFT: return "←";
+            case RIGHT:
+            case SHARP_RIGHT:
+            case UTURN_RIGHT: return "→";
+            case SLIGHT_LEFT:
+            case KEEP_LEFT: return "↖";
+            case SLIGHT_RIGHT:
+            case KEEP_RIGHT: return "↗";
+            case ROUNDABOUT: return "↻";
+            default: return "↑";
+        }
+    }
+}

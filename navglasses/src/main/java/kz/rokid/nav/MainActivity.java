@@ -1,0 +1,201 @@
+package kz.rokid.nav;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.WindowManager;
+
+import kz.rokid.navshared.NavMessage;
+
+/**
+ * Glasses navigation HUD.
+ *
+ * Controls (ring first, temple as fallback): wheel press / tap = OK opens the menu
+ * (Пешком / Авто / Закрыть), wheel turns move in the menu, Back closes the menu.
+ * Double tap is never used: on Rokid it is the system exit.
+ */
+public class MainActivity extends Activity implements PhoneLink.Listener {
+
+    private static final String[] MENU = {"Пешком", "Авто", "Закрыть"};
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private NavView view;
+    private PhoneLink link;
+    private SharedPreferences prefs;
+    private MediaSession mediaSession;
+    private long lastMenuMove;
+    private long swallowEnterUntil;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        prefs = getSharedPreferences("nav", MODE_PRIVATE);
+        view = new NavView(this);
+        view.mode = prefs.getInt("mode", NavView.MODE_WALK);
+        for (String s : MENU) view.menuItems.add(s);
+        setContentView(view);
+        link = new PhoneLink(this);
+        link.start();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        claimMediaButtons();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mediaSession != null) mediaSession.setActive(false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        link.stop();
+        if (mediaSession != null) mediaSession.release();
+        super.onDestroy();
+    }
+
+    // ---- link -----------------------------------------------------------------------------
+
+    @Override
+    public void onPhoneMessage(final NavMessage m) {
+        if (!NavMessage.TYPE_NAV.equals(m.type())) return;
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                view.last = m;
+                view.lastAt = System.currentTimeMillis();
+                view.invalidate();
+            }
+        });
+    }
+
+    @Override
+    public void onPhoneState(final boolean connected, final String problem) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                view.linked = connected;
+                view.linkProblem = problem;
+                if (!connected) view.last = null;
+                view.invalidate();
+            }
+        });
+    }
+
+    // ---- input ----------------------------------------------------------------------------
+
+    private void onOk() {
+        long now = System.currentTimeMillis();
+        if (!view.menuOpen) {
+            view.menuOpen = true;
+            view.menuIndex = view.mode == NavView.MODE_DRIVE ? 1 : 0;
+            lastMenuMove = now;
+            view.invalidate();
+            return;
+        }
+        switch (view.menuIndex) {
+            case 0:
+                setMode(NavView.MODE_WALK);
+                break;
+            case 1:
+                setMode(NavView.MODE_DRIVE);
+                break;
+            default:
+                finish();
+                return;
+        }
+        view.menuOpen = false;
+        view.invalidate();
+    }
+
+    private void setMode(int mode) {
+        view.mode = mode;
+        prefs.edit().putInt("mode", mode).apply();
+    }
+
+    private void onWheel(int dir) {
+        if (!view.menuOpen) return; // outside the menu the wheel does nothing
+        long now = System.currentTimeMillis();
+        // a wheel click / swipe arrives as a short burst: one step per burst
+        if (now - lastMenuMove < 250) return;
+        lastMenuMove = now;
+        int n = view.menuItems.size();
+        view.menuIndex = (view.menuIndex + dir + n) % n;
+        view.invalidate();
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                onWheel(1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_UP:
+                onWheel(-1);
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                // ring wheel press = PLAY_PAUSE + ENTER: act once, swallow the ENTER
+                if (event.getRepeatCount() == 0) {
+                    swallowEnterUntil = System.currentTimeMillis() + 400;
+                    onOk();
+                }
+                return true;
+            case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+                if (event.getRepeatCount() == 0 && System.currentTimeMillis() > swallowEnterUntil) onOk();
+                return true;
+            case KeyEvent.KEYCODE_NOTIFICATION:
+                return true; // precedes every temple/ring gesture; ignore
+            case KeyEvent.KEYCODE_BACK:
+                if (view.menuOpen) {
+                    view.menuOpen = false;
+                    view.invalidate();
+                    return true;
+                }
+                return super.onKeyDown(keyCode, event);
+            default:
+                return super.onKeyDown(keyCode, event);
+        }
+    }
+
+    /** Hold an active media session so the wheel press does not reach a phone player. */
+    private void claimMediaButtons() {
+        try {
+            if (mediaSession == null) {
+                mediaSession = new MediaSession(this, "NavButtons");
+                mediaSession.setCallback(new MediaSession.Callback() {
+                    @Override
+                    public boolean onMediaButtonEvent(Intent intent) {
+                        KeyEvent key = intent == null ? null
+                                : (KeyEvent) intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                        if (key != null && key.getAction() == KeyEvent.ACTION_DOWN && key.getRepeatCount() == 0
+                                && key.getKeyCode() == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                            swallowEnterUntil = System.currentTimeMillis() + 400;
+                            onOk();
+                        }
+                        return true;
+                    }
+                }, handler);
+            }
+            mediaSession.setPlaybackState(new PlaybackState.Builder()
+                    .setActions(PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE)
+                    .setState(PlaybackState.STATE_PLAYING, 0L, 0f)
+                    .build());
+            mediaSession.setActive(true);
+        } catch (Exception ignored) {
+            // not critical
+        }
+    }
+}

@@ -1,0 +1,105 @@
+package kz.rokid.navshared;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.util.Arrays;
+import java.util.Collections;
+
+import org.junit.Test;
+
+public class NavSharedTest {
+
+    @Test
+    public void messageRoundTripWithEscapes() {
+        NavMessage m = new NavMessage(NavMessage.TYPE_NAV)
+                .put(NavKeys.STREET, "ул. Абая\tд=5\\x\nновая")
+                .put(NavKeys.DIST, 120)
+                .put(NavKeys.ACTIVE, true);
+        String line = m.encode();
+        assertFalse(line.contains("\n"));
+        NavMessage back = NavMessage.decode(line);
+        assertEquals("nav", back.type());
+        assertEquals("ул. Абая\tд=5\\x\nновая", back.get(NavKeys.STREET));
+        assertEquals(120, back.getInt(NavKeys.DIST, -1));
+        assertTrue(back.getBool(NavKeys.ACTIVE));
+        assertEquals(-1, back.getInt("missing", -1));
+    }
+
+    @Test
+    public void decodeRejectsGarbage() {
+        assertNull(NavMessage.decode(""));
+        assertNull(NavMessage.decode("no type here"));
+        assertEquals("go", NavMessage.decode("t=go\tq=Абая 10\r").type());
+    }
+
+    @Test
+    public void distanceRounding() {
+        assertEquals("120 м", Fmt.distance(123));
+        assertEquals("0 м", Fmt.distance(4));
+        assertEquals("350 м", Fmt.distance(361));
+        assertEquals("1 км", Fmt.distance(990));
+        assertEquals("1,2 км", Fmt.distance(1234));
+        assertEquals("3 км", Fmt.distance(2990));
+        assertEquals("12 км", Fmt.distance(12400));
+        assertEquals("—", Fmt.distance(-1));
+    }
+
+    @Test
+    public void durationFormat() {
+        assertEquals("1 мин", Fmt.duration(10));
+        assertEquals("14 мин", Fmt.duration(14 * 60));
+        assertEquals("1 ч 05 мин", Fmt.duration(65 * 60));
+    }
+
+    @Test
+    public void maneuverText() {
+        assertEquals("направо", Maneuver.text(Maneuver.TR, 0));
+        assertEquals("круг, 2-й съезд", Maneuver.text(Maneuver.RNDB, 2));
+        assertEquals(Maneuver.Arrow.UTURN_RIGHT, Maneuver.arrow(Maneuver.TRU));
+        assertEquals(Maneuver.Arrow.STRAIGHT, Maneuver.arrow(0));
+    }
+
+    @Test
+    public void guidanceWithNewOsmAndFields() {
+        Guidance g = new Guidance();
+        g.setOsmAndState("ok");
+        g.onDirection(1000, 350, Maneuver.TR, false, 0, "пр. Назарбаева", 8400, 1200);
+        g.onSpeed(1000, 17.8f);
+        NavMessage m = g.toMessage(2000, 17 * 60 + 5);
+        assertTrue(m.getBool(NavKeys.ACTIVE));
+        assertEquals(350, m.getInt(NavKeys.DIST, -1));
+        assertEquals("пр. Назарбаева", m.get(NavKeys.STREET));
+        assertEquals(8400, m.getInt(NavKeys.LEFT_DIST, -1));
+        assertEquals("17:25", m.get(NavKeys.ETA));
+        assertEquals(64, m.getInt(NavKeys.SPEED, -1));
+    }
+
+    @Test
+    public void guidanceFallsBackToRouteCalcTime() {
+        Guidance g = new Guidance();
+        g.onVoice(0, Arrays.asList("route_new_calc", "5230.0", "900.0"),
+                Collections.singletonList("Маршрут рассчитан, <break/>5 километров"));
+        g.onDirection(60000, 200, Maneuver.TL, false, 0, null, null, null);
+        NavMessage m = g.toMessage(60000, 23 * 60 + 50);
+        assertEquals(840, m.getInt(NavKeys.LEFT_TIME, -1));
+        assertEquals("00:04", m.get(NavKeys.ETA));
+        assertFalse(m.has(NavKeys.LEFT_DIST));
+        assertEquals("Маршрут рассчитан, 5 километров", m.get(NavKeys.SAY));
+    }
+
+    @Test
+    public void guidanceTimesOutAndArrives() {
+        Guidance g = new Guidance();
+        g.onDirection(0, 50, Maneuver.C, false, 0, "", 50, 30);
+        assertTrue(g.isActive(5000));
+        g.onVoice(6000, Collections.singletonList("reached_destination"), null);
+        NavMessage m = g.toMessage(7000, 0);
+        assertTrue(m.getBool(NavKeys.ARRIVED));
+        assertFalse(m.getBool(NavKeys.ACTIVE));
+        assertFalse(g.isActive(20000));
+        assertFalse(g.toMessage(20000, 0).has(NavKeys.DIST));
+    }
+}
