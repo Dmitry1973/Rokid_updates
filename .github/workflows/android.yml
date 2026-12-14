@@ -29,3 +29,5 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             inputtest/build/outputs/apk/debug/inputtest-debug.apk
             horizon/build/outputs/apk/debug/horizon-debug.apk
+            navglasses/build/outputs/apk/debug/navglasses-debug.apk
+            navphone/build/outputs/apk/debug/navphone-debug.apk

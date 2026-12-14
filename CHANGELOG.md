@@ -1,5 +1,15 @@
 # Changelog
 
+## Navigation 0.1 + Nav bridge 0.1 (2026-12-14)
+- New glasses app «Навигация» (`navglasses`, `kz.rokid.nav`): turn-by-turn HUD with Walk and
+  Drive layouts (maneuver arrow, distance, maneuver text, street, remaining distance/time or
+  arrival time, last spoken prompt in Walk, GPS speed in Drive). Text in the upper half only.
+  Wheel press / tap opens the menu (Пешком / Авто / Закрыть).
+- New phone app «Мост навигации» (`navphone`, `kz.rokid.navbridge`): reads guidance from
+  OsmAnd through its public AIDL API, adds phone GPS speed, and streams it to the glasses over
+  Bluetooth RFCOMM. Destination can be typed on the phone (OsmAnd address search).
+- Shared protocol and formatting in `navshared` (8 unit tests). See docs/NAVIGATION.md.
+
 ## Horizon 1.5 (2026-12-13)
 - New launcher icon drawn as an aviation attitude indicator: round dial with bezel and bank
   scale (10/20/30/60°), blue sky / brown ground card banked 12° with pitch ladder, fixed

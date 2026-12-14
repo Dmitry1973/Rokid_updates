@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'RokidZoomInCamera'
-include ':app', ':inputtest', ':horizon'
+include ':app', ':inputtest', ':horizon', ':navglasses', ':navphone'
