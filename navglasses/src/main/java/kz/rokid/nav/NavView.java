@@ -316,8 +316,8 @@ final class NavView extends View {
         text.setTypeface(normal);
         text.setTextSize(20);
         text.setColor(FAINT);
-        c.drawText(voice.items.isEmpty() ? "нажатие — повторить · назад — отмена"
-                : "колесо — выбор · нажатие — да · назад — отмена", 16, y + 10, text);
+        c.drawText(voice.items.isEmpty() ? "нажать — повторить · назад — отмена"
+                : "листать — выбор · нажать — да · назад — отмена", 16, y + 10, text);
     }
 
     private void drawMenu(Canvas c) {
@@ -338,8 +338,8 @@ final class NavView extends View {
         text.setTypeface(normal);
         text.setTextSize(20);
         text.setColor(FAINT);
-        c.drawText("колесо — выбор, нажатие — изменить", 16, y + 10, text);
-        c.drawText("вне меню колесо — масштаб карты", 16, y + 36, text);
+        c.drawText("листать — выбор, нажать — изменить", 16, y + 10, text);
+        c.drawText("вне меню листание — масштаб карты", 16, y + 36, text);
     }
 
     // ---- arrows ---------------------------------------------------------------------------

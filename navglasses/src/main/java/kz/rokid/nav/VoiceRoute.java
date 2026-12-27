@@ -255,7 +255,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     private void retry(String why, String prompt) {
         status = why;
         if (++misses >= 2) {
-            status = why + " · выберите колесом";
+            status = why + " · выберите листанием и нажатием";
             host.voiceChanged();
             return;
         }

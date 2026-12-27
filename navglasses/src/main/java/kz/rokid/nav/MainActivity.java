@@ -115,7 +115,9 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     @Override
     protected void onPause() {
         super.onPause();
-        if (mediaSession != null) mediaSession.setActive(false);
+        // the media session stays active until onStop: a permission dialog or other overlay
+        // pauses us, and an inactive session lets the wheel press (PLAY_PAUSE) reach the phone
+        // player over Bluetooth (it started a Telegram audiobook)
         if (voice.isOpen()) voice.close();
         if (sensors != null) sensors.unregisterListener(this);
         paused = true;
@@ -143,6 +145,12 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     @Override
     public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (mediaSession != null) mediaSession.setActive(false);
     }
 
     @Override
@@ -389,6 +397,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 return true;
             case KeyEvent.KEYCODE_NOTIFICATION:
                 return true; // precedes every temple/ring gesture; ignore
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+                return true; // never let a media key fall through to a phone player
             case KeyEvent.KEYCODE_BACK:
                 if (voice.isOpen()) {
                     voice.close();
@@ -402,6 +414,20 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 return super.onKeyDown(keyCode, event);
             default:
                 return super.onKeyDown(keyCode, event);
+        }
+    }
+
+    /** Media keys are swallowed on release too, so no half of a press reaches a player. */
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case KeyEvent.KEYCODE_HEADSETHOOK:
+                return true;
+            default:
+                return super.onKeyUp(keyCode, event);
         }
     }
 

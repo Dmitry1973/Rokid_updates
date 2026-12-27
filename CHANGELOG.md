@@ -1,5 +1,16 @@
 # Changelog
 
+## Navigation 0.5.2 (2026-12-27)
+- Voice route test started a Telegram audiobook on the phone and opened other things. Fixes:
+  the glasses' own speech recognizer is no longer used (on the Rokid it can be the stock
+  assistant, which shows its UI and acts on the words); speech is always recorded by our app
+  and recognized on the phone. The media session stays active until the app is really hidden
+  (a permission dialog no longer lets a play/pause key through to the phone), and all media
+  keys are swallowed on press and release. Prompts play as navigation guidance, the beep on
+  the notification stream, so they are not treated as media.
+- Hints name temple and ring gestures alike («листать», «нажать»); the whole flow works
+  without the ring.
+
 ## Navigation 0.5.1 (2026-12-27)
 - Battery: when the glasses app leaves the screen without an active route, it drops the
   Bluetooth link after 60 s, so the phone bridge stops GPS and OsmAnd polling (it only keeps a

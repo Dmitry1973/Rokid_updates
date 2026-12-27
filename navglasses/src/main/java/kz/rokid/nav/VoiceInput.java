@@ -45,7 +45,13 @@ final class VoiceInput {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Listener listener;
     private SpeechRecognizer local;
-    private boolean localBroken;
+    /**
+     * The glasses' own recognizer is off: on the Rokid it may be the stock assistant, which
+     * opens its UI and acts on the words. Recording here and recognizing on the phone is
+     * predictable.
+     */
+    private static final boolean USE_GLASSES_RECOGNIZER = false;
+    private boolean localBroken = !USE_GLASSES_RECOGNIZER;
     private volatile boolean recording;
     private volatile boolean waitingPhone;
     /** Bumped on every new phrase, so an old recorder thread stops for good. */

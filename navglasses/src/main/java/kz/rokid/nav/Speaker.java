@@ -29,6 +29,11 @@ final class Speaker {
                 @Override
                 public void onInit(int status) {
                     if (status != TextToSpeech.SUCCESS) return;
+                    // navigation guidance, not media: no media focus games with other players
+                    tts.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build());
                     int r = tts.setLanguage(new Locale("ru", "RU"));
                     ready = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
                 }
@@ -42,7 +47,7 @@ final class Speaker {
             tts = null;
         }
         try {
-            tone = new ToneGenerator(AudioManager.STREAM_MUSIC, 70);
+            tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 70);
         } catch (RuntimeException e) {
             tone = null;
         }
