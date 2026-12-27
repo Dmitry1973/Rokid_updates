@@ -69,7 +69,7 @@ Bluetooth case the app must be exempt from battery optimisation.
 | Input | Action |
 |---|---|
 | Wheel press / temple tap | open menu; in the menu change the selected setting |
-| Wheel turn | move in menu |
+| Wheel turn | move in menu; outside the menu zoom the map (forward = closer) |
 | Back | close menu |
 
 Menu: Режим / Карта (сверху · вперёд · выкл) / Улицы / Номера домов / Закрыть навигацию. Double tap is never used (system exit on Rokid).

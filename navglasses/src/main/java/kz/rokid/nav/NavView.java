@@ -44,6 +44,9 @@ final class NavView extends View {
     int mapView = MapRenderer.VIEW_TOP;
     boolean streetNames = true;
     boolean houseNumbers = true;
+    int zoomWalk = MapRenderer.DEFAULT_ZOOM_WALK;
+    int zoomDrive = MapRenderer.DEFAULT_ZOOM_DRIVE;
+    long zoomChangedAt;
     private final MapRenderer renderer = new MapRenderer();
     final List<String> menuItems = new ArrayList<String>();
     int menuIndex;
@@ -75,7 +78,8 @@ final class NavView extends View {
                 && !last.getBool(NavKeys.ARRIVED)) {
             renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), last.getInt(NavKeys.COURSE, -1),
-                    mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers);
+                    mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
+                    mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000);
         }
         if (menuOpen) {
             drawMenu(c);
@@ -293,7 +297,8 @@ final class NavView extends View {
         text.setTypeface(normal);
         text.setTextSize(20);
         text.setColor(FAINT);
-        c.drawText("колесо — выбор, нажатие — ОК", 16, y + 10, text);
+        c.drawText("колесо — выбор, нажатие — изменить", 16, y + 10, text);
+        c.drawText("вне меню колесо — масштаб карты", 16, y + 36, text);
     }
 
     // ---- arrows ---------------------------------------------------------------------------

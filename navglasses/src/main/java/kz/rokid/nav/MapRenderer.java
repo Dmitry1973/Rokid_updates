@@ -23,6 +23,28 @@ final class MapRenderer {
     static final int VIEW_TOP = 1;
     static final int VIEW_FORWARD = 2;
 
+    /**
+     * Zoom steps in pixels per meter (top view). The smallest is 1 px/m: the map region reaches
+     * at least ~400 m from the phone in every direction, and at 1 px/m the visible corner is
+     * ~370 m away, so zooming out never shows the empty edge.
+     */
+    static final float[] ZOOM_WALK = {1.0f, 1.4f, 1.8f, 2.5f, 3.5f, 5.0f};
+    static final float[] ZOOM_DRIVE = {1.0f, 1.4f, 2.0f, 2.8f};
+    static final int DEFAULT_ZOOM_WALK = 2;
+    static final int DEFAULT_ZOOM_DRIVE = 0;
+
+    static float zoomScale(boolean drive, int index) {
+        float[] z = drive ? ZOOM_DRIVE : ZOOM_WALK;
+        return z[Math.max(0, Math.min(z.length - 1, index))];
+    }
+
+    /** Length of the scale bar for a zoom, meters. */
+    static int scaleBarMeters(float pxPerM) {
+        int[] steps = {20, 50, 100, 200};
+        for (int m : steps) if (m * pxPerM >= 70) return m;
+        return 200;
+    }
+
     private static final int GREEN = Color.rgb(60, 255, 90);
     private static final int STREET = Color.rgb(30, 150, 50);
     private static final int BUILDING = Color.rgb(22, 105, 36);
@@ -62,7 +84,7 @@ final class MapRenderer {
      * @param top     first pixel row of the map area (480-wide layout coordinates)
      */
     void draw(Canvas c, MapStore store, int view, double lat, double lon, int course, boolean drive,
-              float top, boolean streetNames, boolean houseNumbers) {
+              float top, boolean streetNames, boolean houseNumbers, int zoom, boolean showScale) {
         MapStore.Region region = store.region;
         this.view = view;
         this.top = top;
@@ -70,8 +92,10 @@ final class MapRenderer {
         double h = Math.toRadians(course < 0 ? 0 : course);
         cos = Math.cos(h);
         sin = Math.sin(h);
-        scale = drive ? 0.7f : 1.8f;
-        camH = drive ? 40 : 18;
+        scale = zoomScale(drive, zoom);
+        // forward view: zooming in lowers the camera, zooming out raises it
+        float rel = (drive ? 1.0f : 1.8f) / scale;
+        camH = Math.max(6, Math.min(45, (drive ? 35 : 18) * rel));
         horizon = top + 30;
 
         c.save();
@@ -87,8 +111,8 @@ final class MapRenderer {
         } else {
             meX = (float) Geo.east(region.lat0, region.lon0, lon);
             meY = (float) Geo.north(region.lat0, lat);
-            float range = view == VIEW_TOP ? (420 / scale) : (drive ? 500 : 220);
-            float bRange = view == VIEW_TOP ? range : (drive ? 220 : 120);
+            float range = view == VIEW_TOP ? (420 / scale) : Math.min(380, (drive ? 380 : 220) * rel);
+            float bRange = view == VIEW_TOP ? range : Math.min(range, (drive ? 200 : 120) * rel);
             // buildings first, then streets on top
             for (MapStore.Shape s : region.shapes) {
                 if (s.f.kind != MapFeature.BUILDING || !near(s, bRange)) continue;
@@ -116,6 +140,7 @@ final class MapRenderer {
             if (houseNumbers) houseLabels(c, region, drive);
         }
         if (view == VIEW_TOP) drawMe(c);
+        if (showScale) drawScale(c, view, zoom, drive);
         c.restore();
     }
 
@@ -298,6 +323,44 @@ final class MapRenderer {
             c.drawText(f.label, p[0] - w / 2, p[1] + 5, text);
             count++;
         }
+    }
+
+    /** Shown for a few seconds after a zoom change. */
+    private void drawScale(Canvas c, int view, int zoom, boolean drive) {
+        float[] steps = drive ? ZOOM_DRIVE : ZOOM_WALK;
+        text.setColor(GREEN);
+        text.setTextSize(18);
+        if (view == VIEW_TOP) {
+            int m = scaleBarMeters(scale);
+            float len = m * scale;
+            line.setColor(GREEN);
+            line.setStrokeWidth(3);
+            c.drawLine(464 - len, 626, 464, 626, line);
+            c.drawLine(464 - len, 618, 464 - len, 630, line);
+            c.drawLine(464, 618, 464, 630, line);
+            String t = m + " м";
+            c.drawText(t, 464 - text.measureText(t), 610, text);
+        }
+        // zoom position as dots: filled up to the current step
+        float x = 16;
+        for (int i = 0; i < steps.length; i++) {
+            line.setStrokeWidth(2);
+            line.setColor(GREEN);
+            Paint p = i <= zoom ? fill() : line;
+            c.drawCircle(x + 6, 622, 5, p);
+            x += 18;
+        }
+    }
+
+    private Paint fillPaint;
+
+    private Paint fill() {
+        if (fillPaint == null) {
+            fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(GREEN);
+        }
+        return fillPaint;
     }
 
     private void drawMe(Canvas c) {

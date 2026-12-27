@@ -1,5 +1,13 @@
 # Changelog
 
+## Navigation 0.2.1 (2026-12-27)
+- Map zoom on the ring wheel when the menu is closed: forward = closer, back = farther, in
+  both views, remembered separately for walk (6 steps, 1–5 px/m) and drive (4 steps,
+  1–2.8 px/m). The widest step stays inside the downloaded region (≥ 400 m around the phone).
+  A scale bar and zoom dots show for 3 s after a change. Forward view lowers or raises the
+  camera with the zoom.
+- Drive top view default is now 1 px/m (was 0.7, which could show the empty region edge).
+
 ## Navigation 0.2 + Nav bridge 0.2 (2026-12-27)
 - Map on the glasses below the HUD text, two views selectable in the menu: top-down
   (course up) and forward perspective (wireframe buildings). Route line in bright green.

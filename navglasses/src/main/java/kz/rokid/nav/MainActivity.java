@@ -47,6 +47,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener {
         view.mapView = prefs.getInt("mapView", MapRenderer.VIEW_TOP);
         view.streetNames = prefs.getBoolean("streetNames", true);
         view.houseNumbers = prefs.getBoolean("houseNumbers", true);
+        view.zoomWalk = prefs.getInt("zoomWalk", MapRenderer.DEFAULT_ZOOM_WALK);
+        view.zoomDrive = prefs.getInt("zoomDrive", MapRenderer.DEFAULT_ZOOM_DRIVE);
         rebuildMenu();
         setContentView(view);
         link = new PhoneLink(this);
@@ -164,8 +166,21 @@ public class MainActivity extends Activity implements PhoneLink.Listener {
     }
 
     private void onWheel(int dir) {
-        if (!view.menuOpen) return; // outside the menu the wheel does nothing
         long now = System.currentTimeMillis();
+        if (!view.menuOpen) {
+            // outside the menu the wheel zooms the map: forward = closer, back = farther
+            if (view.mapView == MapRenderer.VIEW_OFF || now - lastMenuMove < 250) return;
+            lastMenuMove = now;
+            boolean drive = view.mode == NavView.MODE_DRIVE;
+            int max = (drive ? MapRenderer.ZOOM_DRIVE : MapRenderer.ZOOM_WALK).length - 1;
+            int z = Math.max(0, Math.min(max, (drive ? view.zoomDrive : view.zoomWalk) + dir));
+            if (drive) view.zoomDrive = z;
+            else view.zoomWalk = z;
+            prefs.edit().putInt(drive ? "zoomDrive" : "zoomWalk", z).apply();
+            view.zoomChangedAt = now;
+            view.invalidate();
+            return;
+        }
         // a wheel click / swipe arrives as a short burst: one step per burst
         if (now - lastMenuMove < 250) return;
         lastMenuMove = now;
