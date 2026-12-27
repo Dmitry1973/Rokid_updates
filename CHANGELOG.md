@@ -1,5 +1,11 @@
 # Changelog
 
+## Navigation 0.5.1 (2026-12-27)
+- Battery: when the glasses app leaves the screen without an active route, it drops the
+  Bluetooth link after 60 s, so the phone bridge stops GPS and OsmAnd polling (it only keeps a
+  cheap Bluetooth listener). During a route the link stays up while the HUD sleeps. Back on
+  screen, the link reconnects by itself.
+
 ## Navigation 0.5 + Nav bridge 0.5 (2026-12-27)
 - Walk / drive follows OsmAnd's active profile by default (read through the AIDL
   `getPreference("application_mode")`); the menu item «Режим» cycles «как в OsmAnd» → пешком

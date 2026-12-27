@@ -54,6 +54,24 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private android.hardware.SensorManager sensors;
     private final float[] rot = new float[9];
     private long lastHeadDraw;
+    /** Link to the phone is kept while paused only during a route (HUD asleep mid-route). */
+    private static final long IDLE_UNLINK_MS = 60000;
+    private boolean paused;
+    private long pausedAt;
+    private final Runnable idleCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (!paused) return;
+            NavMessage m = view.last;
+            boolean route = m != null && m.getBool(NavKeys.ACTIVE) && !m.getBool(NavKeys.ARRIVED);
+            if (!route && System.currentTimeMillis() - pausedAt >= IDLE_UNLINK_MS) {
+                // no route and not on screen: let the phone stop GPS and OsmAnd polling
+                link.stop();
+                return;
+            }
+            handler.postDelayed(this, 15000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -84,6 +102,9 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     @Override
     protected void onResume() {
         super.onResume();
+        paused = false;
+        handler.removeCallbacks(idleCheck);
+        if (!link.isRunning()) link.start();
         claimMediaButtons();
         sensors = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
         android.hardware.Sensor grv = sensors == null ? null
@@ -97,6 +118,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         if (mediaSession != null) mediaSession.setActive(false);
         if (voice.isOpen()) voice.close();
         if (sensors != null) sensors.unregisterListener(this);
+        paused = true;
+        pausedAt = System.currentTimeMillis();
+        handler.removeCallbacks(idleCheck);
+        handler.postDelayed(idleCheck, IDLE_UNLINK_MS);
     }
 
     // ---- head yaw for the map heading -----------------------------------------------------

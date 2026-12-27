@@ -41,6 +41,9 @@ final class PhoneLink {
 
     private final Listener listener;
     private volatile boolean running;
+    /** Bumped on every start, so a loop left over from before a stop/start ends for good. */
+    private volatile int generation;
+    private final ThreadLocal<Integer> myGeneration = new ThreadLocal<Integer>();
     private volatile BluetoothSocket socket;
     private volatile OutputStream out;
     private Thread thread;
@@ -53,13 +56,24 @@ final class PhoneLink {
     void start() {
         if (running) return;
         running = true;
+        final int gen = ++generation;
         thread = new Thread(new Runnable() {
             @Override
             public void run() {
+                myGeneration.set(gen);
                 loop();
             }
         }, "phone-link");
         thread.start();
+    }
+
+    private boolean alive() {
+        Integer g = myGeneration.get();
+        return running && (g == null || g == generation);
+    }
+
+    boolean isRunning() {
+        return running;
     }
 
     void stop() {
@@ -84,7 +98,7 @@ final class PhoneLink {
     }
 
     private void loop() {
-        while (running) {
+        while (alive()) {
             BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
             if (adapter == null) {
                 listener.onPhoneState(false, "Нет Bluetooth на очках");
@@ -114,7 +128,7 @@ final class PhoneLink {
             String lastError = null;
             String lastName = null;
             for (BluetoothDevice d : phones) {
-                if (!running) break;
+                if (!alive()) break;
                 lastName = name(d);
                 BluetoothSocket s;
                 try {
@@ -123,11 +137,19 @@ final class PhoneLink {
                     lastError = e.getMessage();
                     continue;
                 }
+                if (!alive()) { // stopped while connecting
+                    try {
+                        s.close();
+                    } catch (IOException ignored) {
+                        // closing anyway
+                    }
+                    break;
+                }
                 session(s, lastName);
                 attempts = 0;
                 lastError = "связь прервалась";
             }
-            if (running) {
+            if (alive()) {
                 StringBuilder sb = new StringBuilder();
                 sb.append("Ищу телефон: ").append(lastName == null ? "?" : lastName);
                 if (phones.size() > 1) sb.append(" и ещё ").append(phones.size() - 1);
@@ -150,14 +172,22 @@ final class PhoneLink {
             send(new NavMessage(NavMessage.TYPE_HELLO).put(NavKeys.VERSION, NavMessage.VERSION));
             BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
             String line;
-            while (running && (line = in.readLine()) != null) {
+            while (alive() && (line = in.readLine()) != null) {
                 NavMessage m = NavMessage.decode(line);
                 if (m != null) listener.onPhoneMessage(m);
             }
         } catch (IOException e) {
             // phone gone
         }
-        closeSocket();
+        if (socket == s) {
+            closeSocket();
+        } else {
+            try {
+                s.close(); // a newer session owns the fields
+            } catch (IOException ignored) {
+                // closing anyway
+            }
+        }
     }
 
     /** Bonded phones first; if none is marked as a phone, every bonded device. */
@@ -176,7 +206,7 @@ final class PhoneLink {
     /** Insecure first (no pairing prompt), then secure. */
     private BluetoothSocket connect(BluetoothDevice d) throws IOException {
         IOException first = null;
-        for (int i = 0; i < 2 && running; i++) {
+        for (int i = 0; i < 2 && alive(); i++) {
             BluetoothSocket s = null;
             try {
                 s = i == 0 ? d.createInsecureRfcommSocketToServiceRecord(NavKeys.SPP_UUID)
