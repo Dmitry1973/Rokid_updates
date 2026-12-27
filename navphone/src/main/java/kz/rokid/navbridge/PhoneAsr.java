@@ -35,6 +35,9 @@ final class PhoneAsr {
 
     interface Sink {
         void sendToGlasses(NavMessage m);
+
+        /** Makes sure the service may use the microphone; returns how long to wait first, ms. */
+        long prepareMic();
     }
 
     // RecognizerIntent constants from API 33; we compile against API 32.
@@ -100,7 +103,18 @@ final class PhoneAsr {
             main.post(new Runnable() {
                 @Override
                 public void run() {
-                    begin(rate, readEnd);
+                    long wait = sink.prepareMic();
+                    if (wait <= 0) {
+                        begin(rate, readEnd);
+                        return;
+                    }
+                    Log.i("NavVoice", "waiting " + wait + " ms for microphone access");
+                    main.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            begin(rate, readEnd);
+                        }
+                    }, wait); // audio keeps queueing in the pipe meanwhile
                 }
             });
         } else if (NavMessage.TYPE_ASR_END.equals(t)) {
@@ -310,7 +324,7 @@ final class PhoneAsr {
             case SpeechRecognizer.ERROR_SERVER:
                 return "Нет сети для распознавания";
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                return "Нет доступа к микрофону: откройте «Мост навигации» на телефоне";
+                return "Нет доступа к микрофону на телефоне: разрешите «Поверх других приложений» и «Микрофон» для моста";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                 return "Распознавание занято";
             case 12: // ERROR_LANGUAGE_NOT_SUPPORTED (API 31)

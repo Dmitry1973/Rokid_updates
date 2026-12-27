@@ -25,7 +25,10 @@ public class BootReceiver extends BroadcastReceiver {
         if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
             BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             try {
-                BluetoothClass c = d == null ? null : d.getBluetoothClass();
+                String name = d == null ? null : d.getName();
+                boolean glassesName = name != null
+                        && (name.toLowerCase().contains("glasses") || name.toLowerCase().contains("rokid"));
+                BluetoothClass c = d == null || glassesName ? null : d.getBluetoothClass();
                 // ignore headsets and cars: start only for wearables / uncategorised devices
                 if (c != null && (c.getMajorDeviceClass() == BluetoothClass.Device.Major.AUDIO_VIDEO
                         || c.getMajorDeviceClass() == BluetoothClass.Device.Major.PHONE)) {

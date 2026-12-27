@@ -93,6 +93,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private volatile String osmProfile;
     private long osmProfileAt;
     static volatile String statusOsmProfile = "—";
+    /** The service holds the microphone type in this process (entered foreground while visible). */
+    static volatile boolean micReady;
+    private long trampolineAt;
     private volatile String profile = "foot";
 
     // map worker
@@ -145,6 +148,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             @Override
             public void sendToGlasses(NavMessage m) {
                 glasses.send(m);
+            }
+
+            @Override
+            public long prepareMic() {
+                return ensureMic() ? 0 : 900;
             }
         });
         osmand.start();
@@ -202,14 +210,40 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         try {
             startForeground(NOTIFICATION_ID, n, type);
+            if ((type & 128) != 0) micReady = true;
         } catch (RuntimeException e) {
             startForeground(NOTIFICATION_ID, n, 8);
         }
     }
 
+    /**
+     * True if the microphone path is ready; otherwise flashes MicTrampoline so the service can
+     * re-enter the foreground with the microphone type (needs «Поверх других приложений»).
+     */
+    private boolean ensureMic() {
+        if (micReady) return true;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (now - trampolineAt < 5000) return false;
+        trampolineAt = now;
+        try {
+            Intent i = new Intent(this, MicTrampoline.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+            startActivity(i);
+        } catch (RuntimeException ignored) {
+            // not allowed from the background without «Поверх других приложений»
+        }
+        return false;
+    }
+
     @Override
     public void onDestroy() {
         running = false;
+        micReady = false;
         if (asr != null) asr.destroy();
         glassesConnected = false;
         handler.removeCallbacksAndMessages(null);
@@ -577,6 +611,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 if (connected) {
                     startGps();
                     resetMapSending();
+                    ensureMic();
                 } else {
                     stopGps();
                 }

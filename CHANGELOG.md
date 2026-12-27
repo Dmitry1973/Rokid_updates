@@ -1,5 +1,14 @@
 # Changelog
 
+## Nav bridge 0.5.4 (2026-12-27)
+- No more «откройте мост» for voice: when the bridge started by itself, it now flashes an
+  invisible one-frame activity (allowed by «Поверх других приложений») when the glasses connect
+  or a voice request comes, and re-enters the foreground with the microphone type. Android
+  grants a foreground service the microphone only when it was started while the app was
+  visible.
+- Auto-start on glasses connect: devices named «Glasses…» or «Rokid…» always count, even if
+  their Bluetooth class says audio (the glasses also act as a headset).
+
 ## Navigation 0.5.4 + Nav bridge 0.5.3 (2026-12-27)
 - «Микрофон занят» was wrong: nobody held the microphone, the glasses audio HAL just cannot
   start a mono capture and delivers zeros (AGM graph open failed -19, found over USB logcat).
