@@ -7,7 +7,8 @@ package kz.rokid.navshared;
  * a car park is already tens of metres off a fresh line. Renewing on a fixed distance then loops
  * forever (and OsmAnd speaks each time). So a renewal needs all of:
  * - the distance to the line clearly above the distance it had when the line was made
- *   (base + 40 m, at least 40 m),
+ *   (base + 40 m, at least 40 m); the base is the smallest distance since then, so after
+ *   reaching the line leaving it by 40 m is enough,
  * - real movement: more than 40 m from where the line was made,
  * - the condition seen for at least 10 s,
  * - a pause since the last renewal that grows 30 s → 60 s → 120 s → 300 s and resets once the
@@ -50,6 +51,7 @@ public final class OffRouteRule {
         } else {
             onSince = 0;
         }
+        if (offM < baseOff) baseOff = offM; // closest he has been to this line: reached it = 0
         boolean far = offM > Math.max(MARGIN_M, baseOff + MARGIN_M);
         boolean moved = Geo.distance(baseLat, baseLon, lat, lon) > MOVE_M;
         if (!far || !moved) {

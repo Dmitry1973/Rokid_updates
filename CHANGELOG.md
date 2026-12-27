@@ -1,5 +1,11 @@
 # Changelog
 
+## Nav bridge 0.5.21 (2026-12-27)
+- OffRouteRule: the base distance is now the smallest distance to the line since it was made,
+  so after reaching the line, leaving it by 40 m is enough (was base at fetch + 40 m, e.g. 88 m
+  when the line was made in a yard 48 m from the road). Test: start 48 m off, reach the line,
+  follow it, leave it → renewed 30–50 s after leaving.
+
 ## Nav bridge 0.5.20 (2026-12-27)
 - Fix: standing still 42–50 m from the nearest road (home, yard, mall, car park) renewed the
   shared route every 30 s without end, and OsmAnd spoke each time. A fresh router line starts on

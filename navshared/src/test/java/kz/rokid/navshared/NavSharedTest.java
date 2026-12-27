@@ -422,4 +422,34 @@ public class NavSharedTest {
             assertTrue(at.toString(), at.get(k) - at.get(k - 1) >= (k == 1 ? 30 : 60));
         }
     }
+
+    @Test
+    public void reachingTheLineThenLeavingItRenewsAtFortyMetres() {
+        OffRouteRule rule = new OffRouteRule();
+        java.util.Random rnd = new java.util.Random(11);
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        int t = 0;
+        // starts 48 m off (yard), walks 40 s to the line
+        for (; t < 40; t++) {
+            double off = Math.max(0, 48 - 1.3 * t + rnd.nextGaussian() * 3);
+            assertFalse(rule.check(line, t * 1000L, lat0 + 1.3 * t * M_LAT, lon0, off));
+        }
+        // follows the line 60 s, then turns off it and walks away
+        for (; t < 100; t++) {
+            assertFalse(rule.check(line, t * 1000L, lat0 + 52 * M_LAT, lon0 + 1.3 * (t - 40) * M_LAT * 1.4,
+                    Math.abs(rnd.nextGaussian() * 4)));
+        }
+        int renewedAt = -1;
+        for (; t < 200; t++) {
+            double away = 1.3 * (t - 100);
+            if (rule.check(line, t * 1000L, lat0 + (52 + away) * M_LAT, lon0 + 78 * M_LAT * 1.4,
+                    away + rnd.nextGaussian() * 3)) {
+                renewedAt = t - 100;
+                break;
+            }
+        }
+        // 40 m off after ~31 s, plus the 10 s hold; never needs ~88 m (~68 s + hold)
+        assertTrue("renewed " + renewedAt + " s after leaving", renewedAt >= 30 && renewedAt <= 50);
+    }
 }
