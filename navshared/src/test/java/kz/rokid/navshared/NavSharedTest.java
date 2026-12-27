@@ -305,4 +305,50 @@ public class NavSharedTest {
         assertEquals("foot", NavKeys.lineProfile("pedestrian"));
         assertNull(NavKeys.lineProfile("public_transport"));
     }
+
+    /** Line from (east, north) points in meters around a fixed origin. */
+    private static double[] lineM(double... en) {
+        double lat0 = 43.65, lon0 = 51.15;
+        double[] r = new double[en.length];
+        for (int i = 0; i + 1 < en.length; i += 2) {
+            r[i] = lat0 + en[i + 1] / 111195.0;
+            r[i + 1] = lon0 + en[i] / (111195.0 * Math.cos(Math.toRadians(lat0)));
+        }
+        return r;
+    }
+
+    private static double latM(double n) {
+        return 43.65 + n / 111195.0;
+    }
+
+    private static double lonM(double e) {
+        return 51.15 + e / (111195.0 * Math.cos(Math.toRadians(43.65)));
+    }
+
+    @Test
+    public void deviceCasesOfTheNight() {
+        // Right line (00:25:30 / 00:26:20): user ~20 m off, line's first turn left at ~61 m;
+        // OsmAnd left at 57..59 m (sometimes counted as the leg) then left at 167 m.
+        double[] right = lineM(20, 0, 20, 40, 20, 41, -200, 41, -200, 300);
+        for (int noise = -6; noise <= 6; noise += 2) {
+            double uLat = latM(0), uLon = lonM(noise); // 14..26 m from the line
+            assertTrue("noise " + noise, RouteShape.turnMatches(right, uLat, uLon, 57, -1, 167, -1));
+            assertTrue("noise " + noise, RouteShape.turnMatches(right, uLat, uLon, 59, -1, -1, 0));
+            assertTrue("noise " + noise, RouteShape.turnMatches(right, uLat, uLon, 62, -1, 230, 1));
+        }
+        // Wrong line from the start (23:4x): OsmAnd left at 124..127 m, the line goes the other
+        // way round the block, first turn right at ~228 m.
+        double[] wrong = lineM(20, 0, 20, -200, 20, -201, 300, -201, 300, 300);
+        for (int noise = -6; noise <= 6; noise += 2) {
+            double uLat = latM(0), uLon = lonM(noise);
+            assertFalse("noise " + noise, RouteShape.turnMatches(wrong, uLat, uLon, 124, -1, 290, -1));
+            assertFalse("noise " + noise, RouteShape.turnMatches(wrong, uLat, uLon, 127, -1, -1, 0));
+        }
+        // Alternative 1 of the Holiday Inn route (first turn left at 276 m) vs OsmAnd left at 124:
+        double[] alt1 = lineM(20, 0, 20, 255, 20, 256, -300, 256);
+        assertFalse(RouteShape.turnMatches(alt1, latM(0), lonM(0), 124, -1, 400, 1));
+        // Shared route from the yard: OsmAnd right at 57 m (leg), line's first turn right at 238 m
+        double[] shared = lineM(60, 0, 60, 218, 60, 219, 300, 219);
+        assertTrue(RouteShape.turnMatches(shared, latM(0), lonM(0), 57, 1, 240, 1));
+    }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## Navigation 0.6.8 + Nav bridge 0.5.16 (2026-12-27)
+- Turn matching rejected the right line: ~20 m off the line, OsmAnd's first turn (left at 57 m)
+  was always taken for the leg onto the line and its second (167 m) compared with the line's
+  first turn (61 m); 2 m of GPS noise decided. Now the line's first turn may match OsmAnd's
+  first or (when it could be the leg) its second turn. Unit tests from the night's device logs,
+  right and wrong lines, with ±6 m position noise; the wrong line from the start (OsmAnd left
+  at 124–127 m, line right at ~228 m) is still rejected.
+- A shared route no longer ends on a turn mismatch (OsmAnd was given our track; it ended a
+  right route at 00:25:15). It ends on a destination change/loss, or when, on the line,
+  OsmAnd's distance left differs from ours by > 25 % (≥ 200 m) for 60 s. The end is logged
+  with its inputs, and our track is removed from OsmAnd then (the red line stayed).
+- Overview «цель» kept inside the screen.
+
 ## Navigation 0.6.7 + Nav bridge 0.5.15 (2026-12-27)
 - Mode change with a route running: choosing a fixed mode in the glasses menu now sends the
   mode with `ch=1`; the bridge (debounced 2.5 s, one at a time) calls `navigate()` to the same

@@ -557,6 +557,8 @@ final class MapRenderer {
         }
         float lx = ax > fx ? fx - lw - 10 : fx + 22;
         float ly = ay < fy ? fy + 28 : fy - 32;
+        lx = Math.max(6, Math.min(474 - lw, lx)); // never cut at the screen edges
+        ly = Math.max(top + 64, Math.min(632, ly));
         Paint bg = new Paint();
         bg.setColor(Color.BLACK);
         c.drawRect(lx - 4, ly - 19, lx + lw + 4, ly + 5, bg);

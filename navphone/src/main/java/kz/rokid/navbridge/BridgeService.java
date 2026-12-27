@@ -1048,14 +1048,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             return;
         }
         if (route == null) return;
-        // OsmAnd may have replaced our track with its own route: its next turn must still be
-        // on our line, else after 30 s the shared route counts as ended
-        // only on the line: before it, OsmAnd's own leg from the yard has turns our line lacks
+        // OsmAnd was given our track, so a turn mismatch alone proves little. The shared route
+        // ends only if, on the line, OsmAnd's distance left disagrees with ours for 60 s
+        // (OsmAnd replaced the track with its own route); destination changes end it above.
         boolean onLine = RouteShape.distanceTo(route, lat, lon) < 25;
-        if (now - sharedAt > 20000 && onLine && !agrees(route, lat, lon, osmLeft)) {
+        double rest = remaining(route, lat, lon);
+        int left = osmLeft;
+        boolean lengthOff = left > 0 && Math.abs(rest - left) > Math.max(200, 0.25 * left);
+        if (now - sharedAt > 20000 && onLine && lengthOff) {
             if (sharedMismatchAt == 0) sharedMismatchAt = now;
-            else if (now - sharedMismatchAt > 30000) {
-                dropShared("OsmAnd no longer follows our line");
+            else if (now - sharedMismatchAt > 60000) {
+                dropShared("OsmAnd's distance left " + left + " m vs our line " + Math.round(rest) + " m for 60 s, "
+                        + Math.round(RouteShape.distanceTo(route, lat, lon)) + " m from the line, OsmAnd turns "
+                        + osmTurnDist + "/" + osmTurnType + ", " + osmTurn2Dist + "/" + osmTurn2Type);
                 return;
             }
         } else {
@@ -1262,12 +1267,25 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void dropShared(String why) {
         if (Double.isNaN(sharedLat)) return;
         if (System.currentTimeMillis() - sharedAt < 45000) return; // OsmAnd still switching over
+        final String file = sharedFile;
+        if (file != null && mapHandler != null) {
+            // our red track would stay on OsmAnd's map
+            mapHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    removeTrack(file);
+                }
+            }, 5000);
+            sharedFile = null;
+        }
         sharedLat = Double.NaN;
         sharedLon = Double.NaN;
         saveShared();
         route = null;
         routeSent = false;
-        android.util.Log.i("NavRoute", "shared route ended: " + why);
+        android.util.Log.i("NavRoute", "shared route ended: " + why + "; destination "
+                + (Double.isNaN(destLat) ? "none" : Math.round(destLat * 1e5) / 1e5 + "," + Math.round(destLon * 1e5) / 1e5)
+                + ", OsmAnd left " + osmLeft + " m");
     }
 
     private static String gpx(double[] r, double dLat, double dLon) {
