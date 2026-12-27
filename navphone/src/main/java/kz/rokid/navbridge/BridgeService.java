@@ -51,6 +51,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static final String EXTRA_RADIUS = "radius";
     static final String EXTRA_AREA_ID = "areaId";
     static final String PREFS = "bridge";
+    /** His own 2GIS API key, typed on the phone; never in the repository or the APK. */
+    static final String PREF_DGIS_KEY = "dgisKey";
     /** Start the bridge by itself (boot, glasses Bluetooth connect); off after "Stop". */
     static final String PREF_AUTOSTART = "autostart";
 
@@ -699,6 +701,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             final String q = m.get(NavKeys.QUERY, "");
             final Location here = bestLocation();
             statusGuidance = "ищу место: " + q;
+            PlaceFinder.context = getApplicationContext();
+            PlaceFinder.dgisKey = getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_DGIS_KEY, null);
             mapHandler.post(new Runnable() {
                 @Override
                 public void run() {

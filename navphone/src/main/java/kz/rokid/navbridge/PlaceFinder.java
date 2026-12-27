@@ -82,6 +82,20 @@ final class PlaceFinder {
         } catch (Exception e) {
             Log.i(TAG, "find: " + e);
         }
+        // OSM lacks the exact house (or anything): ask the phone geocoder (Google data, no key)
+        // and 2GIS (only with his own key from the bridge settings); their houses come first
+        boolean exactMissing = found.isEmpty() || (note != null && note.startsWith("Дома"));
+        if (exactMissing && havePos) {
+            List<Place> ext = external(query, norm, lat, lon);
+            if (!ext.isEmpty()) {
+                netOk = true;
+                List<Place> osm = new ArrayList<Place>(found);
+                found.clear();
+                found.addAll(ext);
+                found.addAll(osm);
+                note = "В OSM дома нет. Нашёл:";
+            }
+        }
         if (found.isEmpty() && havePos) {
             List<Place> l = loose(query, lat, lon);
             if (l != null) {
@@ -94,7 +108,7 @@ final class PlaceFinder {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
         }
         dedupe(found);
-        if (havePos && note == null) {
+        if (havePos && note == null) { // a note keeps the order (sources first, best first)
             Collections.sort(found, new Comparator<Place>() {
                 @Override
                 public int compare(Place x, Place y) {
@@ -456,5 +470,114 @@ final class PlaceFinder {
             for (int i = 0; i < l2.length; i++) r = r.replace(l2[i], c2[i]);
         }
         return r;
+    }
+
+    // ---- other sources for houses OSM lacks ---------------------------------------------
+
+    /** Set by the bridge: the phone geocoder needs a context; the 2GIS key is his own. */
+    static volatile android.content.Context context;
+    static volatile String dgisKey;
+
+    /** House-level results from the phone geocoder and 2GIS, each labelled with its source. */
+    static List<Place> external(String query, String norm, double lat, double lon) {
+        String city = cityAt(lat, lon);
+        String[] md = AddressWords.microdistrict(norm);
+        String q = md != null ? md[0] + "-й микрорайон, " + md[1] : query;
+        if (city != null && city.length() > 0 && !q.toLowerCase(java.util.Locale.ROOT).contains(city.toLowerCase(java.util.Locale.ROOT))) {
+            q = city + ", " + q;
+        }
+        String house = md != null ? md[1] : null;
+        List<Place> out = new ArrayList<Place>();
+        Place g = phoneGeocoder(q, house, lat, lon);
+        if (g != null) out.add(g);
+        Place d = dgis(q, house, lat, lon);
+        if (d != null) out.add(d);
+        if (g != null && d != null) {
+            int apart = (int) Math.round(Geo.distance(g.lat, g.lon, d.lat, d.lon));
+            Log.i(TAG, "Google and 2GIS points are " + apart + " m apart");
+            if (apart < 40) out.remove(g); // the same house: keep one (2GIS is usually more exact here)
+        }
+        return out;
+    }
+
+    /** Android Geocoder (Google's data on his phone): only a result with the house number. */
+    private static Place phoneGeocoder(String q, String house, double lat, double lon) {
+        android.content.Context c = context;
+        if (c == null || !android.location.Geocoder.isPresent()) return null;
+        try {
+            android.location.Geocoder geo = new android.location.Geocoder(c, new java.util.Locale("ru"));
+            @SuppressWarnings("deprecation")
+            List<android.location.Address> r = geo.getFromLocationName(q, 5, lat - 0.5, lon - 0.5, lat + 0.5, lon + 0.5);
+            Log.i(TAG, "phone geocoder «" + q + "»: " + (r == null ? "null" : r.size()));
+            if (r == null) return null;
+            for (android.location.Address a : r) {
+                String num = a.getSubThoroughfare() != null ? a.getSubThoroughfare() : a.getFeatureName();
+                Log.i(TAG, "  google: " + a.getAddressLine(0) + " / house " + num);
+                if (house != null && (num == null || !num.trim().equalsIgnoreCase(house))) continue;
+                if (house == null && num == null) continue;
+                Place p = new Place();
+                p.lat = a.getLatitude();
+                p.lon = a.getLongitude();
+                String line = a.getAddressLine(0);
+                p.name = (line != null ? line.split(",\\s*(Актау|Aktau|Мангист|Казахстан)")[0] : q);
+                p.city = "Google";
+                p.dist = (int) Math.round(Geo.distance(lat, lon, p.lat, p.lon));
+                return p;
+            }
+        } catch (Exception e) {
+            Log.i(TAG, "phone geocoder: " + e);
+        }
+        return null;
+    }
+
+    /** 2GIS Geocoder API with his own key (bridge settings); only a building result. */
+    private static Place dgis(String q, String house, double lat, double lon) {
+        String key = dgisKey;
+        if (key == null || key.trim().isEmpty()) return null;
+        HttpURLConnection c = null;
+        try {
+            String url = "https://catalog.api.2gis.com/3.0/items/geocode?q=" + URLEncoder.encode(q, "UTF-8")
+                    + "&fields=items.point,items.full_name,items.address&type=building&key="
+                    + URLEncoder.encode(key.trim(), "UTF-8");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(15000);
+            int code = c.getResponseCode();
+            if (code != 200) {
+                Log.i(TAG, "2GIS answered " + code);
+                return null;
+            }
+            org.json.JSONObject root = new org.json.JSONObject(MapFetcher.readAll(c.getInputStream()));
+            org.json.JSONObject meta = root.optJSONObject("meta");
+            if (meta != null && meta.optInt("code", 200) != 200) {
+                Log.i(TAG, "2GIS meta code " + meta.optInt("code"));
+                return null;
+            }
+            org.json.JSONObject res = root.optJSONObject("result");
+            org.json.JSONArray items = res == null ? null : res.optJSONArray("items");
+            Log.i(TAG, "2GIS «" + q + "»: " + (items == null ? 0 : items.length()));
+            if (items == null) return null;
+            for (int i = 0; i < items.length(); i++) {
+                org.json.JSONObject it = items.getJSONObject(i);
+                org.json.JSONObject pt = it.optJSONObject("point");
+                if (pt == null) continue;
+                String name = it.optString("full_name", it.optString("name", q));
+                Log.i(TAG, "  2gis: " + name);
+                if (house != null && !name.matches(".*\\b" + java.util.regex.Pattern.quote(house) + "\\b.*")) continue;
+                Place p = new Place();
+                p.lat = pt.getDouble("lat");
+                p.lon = pt.getDouble("lon");
+                if (Geo.distance(lat, lon, p.lat, p.lon) > 200000) continue; // another city of the same name
+                p.name = name.replaceFirst("^(Актау|Aktau|Баку|Baku),\\s*", "");
+                p.city = "2ГИС";
+                p.dist = (int) Math.round(Geo.distance(lat, lon, p.lat, p.lon));
+                return p;
+            }
+        } catch (Exception e) {
+            Log.i(TAG, "2GIS: " + e);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+        return null;
     }
 }

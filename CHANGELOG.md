@@ -1,5 +1,14 @@
 # Changelog
 
+## Nav bridge 0.5.17 (2026-12-27)
+- Place search: when OSM lacks the exact house (or finds nothing), the bridge also asks the
+  phone's Android Geocoder (Google's data, no key) and, if the user typed his own key in the
+  bridge settings, the 2GIS Geocoder API (`catalog.api.2gis.com/3.0/items/geocode`,
+  type=building). Only results with the asked house number are kept; each option shows its
+  source («Google» / «2ГИС») and distance and still needs confirming on the glasses. When both
+  sources give the house within 40 m, one option is shown. The route stays the shared OsmAnd one.
+- Bridge screen: optional 2GIS key field, stored only in the phone's preferences.
+
 ## Navigation 0.6.8 + Nav bridge 0.5.16 (2026-12-27)
 - Turn matching rejected the right line: ~20 m off the line, OsmAnd's first turn (left at 57 m)
   was always taken for the leg onto the line and its second (167 m) compared with the line's
