@@ -38,8 +38,15 @@ final class VoiceRoute implements VoiceInput.Listener {
     private final Speaker speaker;
     private final Host host;
     private int state = IDLE;
+    /** When the current choice appeared; a press right after it is a stray one and ignored. */
+    private long shownAt;
+    private static final long STRAY_MS = 1200;
+    private static final String AGAIN = "Сказать заново";
+    private static final String OSMAND_ITEM = "Пусть OsmAnd найдёт сам (без проверки)";
     private int misses;
     private String query;
+    /** Last spoken prompt, to drop the mic hearing our own speaker. */
+    private String lastPrompt = "";
     private final List<String[]> places = new ArrayList<String[]>(); // name, address, lat, lon, dist
 
     // what NavView shows
@@ -88,13 +95,21 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     void onOk() {
+        if ((state == PICK || state == ASK_MODE || state == CONFIRM_FAR)
+                && System.currentTimeMillis() - shownAt < STRAY_MS) {
+            android.util.Log.i("NavVoice", "stray press ignored in state " + state);
+            return;
+        }
+        android.util.Log.i("NavVoice", "press: state " + state + ", item " + sel);
         switch (state) {
             case ASK_PLACE:
                 if (!listening) start(); // retry after an error
                 break;
             case PICK:
                 stopAudio();
-                choosePlace(sel);
+                if (sel < items.size() && AGAIN.equals(items.get(sel))) start();
+                else if (sel < items.size() && OSMAND_ITEM.equals(items.get(sel))) choosePlace(places.size());
+                else choosePlace(sel);
                 break;
             case ASK_MODE:
                 stopAudio();
@@ -132,20 +147,25 @@ final class VoiceRoute implements VoiceInput.Listener {
             String city = p[1] == null || p[1].length() == 0 ? "" : " · " + p[1];
             items.add(p[0] + city + (d >= 0 ? " · " + Fmt.distance(d) : ""));
         }
-        items.add("Искать в OsmAnd: «" + query + "»");
         sel = 0;
+        shownAt = System.currentTimeMillis();
         String err = m.get(NavKeys.ERROR);
+        android.util.Log.i("NavVoice", "places for «" + query + "»: " + places.size() + (err != null ? ", " + err : ""));
         if (places.isEmpty()) {
+            // nothing to confirm: never preselect a route; OsmAnd's blind search only when offline
             title = "Не нашёл: " + query;
-            status = err != null ? err : "можно искать в OsmAnd";
+            if (err != null) items.add(OSMAND_ITEM);
+            items.add(AGAIN);
+            sel = items.size() - 1;
+            status = err != null ? err : "скажите адрес иначе";
             host.voiceChanged();
-            speaker.say("Не нашёл. Искать в OsmAnd?", null);
+            speaker.say("Не нашёл. Скажите иначе.", null);
             return;
         }
         title = places.size() == 1 ? "Это место?" : "Какое место?";
         int d0 = parse(places.get(0)[4]);
         String far = d0 > FAR_M ? ", это далеко, " + Fmt.distance(d0) : "";
-        askAndListen(places.size() == 1 ? places.get(0)[0] + far + ". Верно?" : "Нашёл " + places.size() + ". Какое?");
+        askAndListen(places.size() == 1 ? places.get(0)[0] + far + ". Это оно?" : "Нашёл " + places.size() + ". Какое?");
     }
 
     void onGoResult(NavMessage m) {
@@ -172,6 +192,12 @@ final class VoiceRoute implements VoiceInput.Listener {
     @Override
     public void onHeard(String text) {
         listening = false;
+        android.util.Log.i("NavVoice", "heard in state " + state + ": «" + text + "»");
+        if (state != ASK_PLACE && VoiceWords.isEcho(text, lastPrompt)) {
+            android.util.Log.i("NavVoice", "echo of our prompt, listening again");
+            retry("", null);
+            return;
+        }
         if (state == ASK_PLACE) {
             query = text;
             state = SEARCH;
@@ -229,6 +255,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             int d = parse(p[4]);
             if (d > FAR_M) {
                 state = CONFIRM_FAR;
+                shownAt = System.currentTimeMillis();
                 misses = 0;
                 title = "Далеко: " + Fmt.distance(d);
                 items.clear();
@@ -243,7 +270,9 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     private void confirmedPlace() {
+        android.util.Log.i("NavVoice", "place confirmed: " + (places.isEmpty() ? "OsmAnd «" + query + "»" : places.get(0)[0]));
         state = ASK_MODE;
+        shownAt = System.currentTimeMillis();
         misses = 0;
         title = places.isEmpty() ? "OsmAnd: «" + query + "»" : places.get(0)[0];
         items.clear();
@@ -254,6 +283,7 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     private void chooseMode(int i) {
         String profile = MODE_PROFILES[i];
+        android.util.Log.i("NavVoice", "mode " + profile + ", go");
         if (i < 2) host.voiceSetMode(i == 1);
         NavMessage go = new NavMessage(NavMessage.TYPE_GO).put(NavKeys.PROFILE, profile);
         if (places.isEmpty()) {
@@ -288,7 +318,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     private void retry(String why, String prompt) {
         status = why;
         if (++misses >= 2) {
-            status = why + " · выберите листанием и нажатием";
+            status = (why.isEmpty() ? "" : why + " · ") + "выберите листанием и нажатием";
             host.voiceChanged();
             return;
         }
@@ -298,12 +328,19 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     private void askAndListen(String prompt) {
         listening = false;
+        lastPrompt = prompt;
         host.voiceChanged();
         final int at = state;
         speaker.say(prompt, new Runnable() {
             @Override
             public void run() {
-                if (state == at) listenNow();
+                // let the speaker's tail fade before the mic opens
+                main.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (state == at) listenNow();
+                    }
+                }, 500);
             }
         });
     }

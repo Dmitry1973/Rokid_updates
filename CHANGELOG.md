@@ -1,5 +1,15 @@
 # Changelog
 
+## Navigation 0.5.7 (2026-12-27)
+- A route started with no place confirmed on the glasses. Likely causes, all closed:
+  the mic heard our own prompt («Пешком, на машине…» was read as «пешком», «…Верно?» as a
+  yes), a stray tap right after a choice appeared, and «Искать в OsmAnd» preselected when
+  nothing was found (OsmAnd then routes to its first hit anywhere). Now an answer naming more
+  than one mode is ignored, an echo of the prompt is ignored, the mic opens 0.5 s after the
+  prompt, a press within 1.2 s of a new choice is ignored, prompts contain no yes-words, and
+  «не нашёл» preselects «Сказать заново»; OsmAnd's blind search is offered only when the
+  phone has no network. Every step is logged under NavVoice.
+
 ## Navigation 0.5.6 + Nav bridge 0.5.6 (2026-12-27)
 - Voice place search built a route to Astrakhan for «седьмой микрорайон, дом десять» in
   Aktau. Now: number words become digits («7 микрорайон дом 10»); the Aktau form

@@ -17,11 +17,28 @@ public final class VoiceWords {
     public static String parseMode(String said) {
         String s = norm(said);
         if (s.isEmpty()) return null;
-        if (has(s, "пешк", "пеший", "пешеход", "иду", "ногами", "пройд", "прогул")) return NavKeys.PROFILE_WALK;
-        if (has(s, "транспорт", "автобус", "метро", "трамва", "троллейбус", "маршрутк", "электричк", "общ"))
-            return NavKeys.PROFILE_TRANSIT;
-        if (has(s, "машин", "авто", "такси", "рул", "еду", "поеду", "колес")) return NavKeys.PROFILE_CAR;
-        return null;
+        boolean walk = has(s, "пешк", "пеший", "пешеход", "иду", "ногами", "пройд", "прогул");
+        boolean transit = has(s, "транспорт", "автобус", "метро", "трамва", "троллейбус", "маршрутк", "электричк", "общ");
+        boolean car = has(s, "машин", "автомоб", "такси", "рул", "еду", "поеду", "колес") || word(s, "авто");
+        // more than one mode = an echo of our own question («пешком, на машине или…»): no answer
+        int count = (walk ? 1 : 0) + (transit ? 1 : 0) + (car ? 1 : 0);
+        if (count != 1) return null;
+        return walk ? NavKeys.PROFILE_WALK : transit ? NavKeys.PROFILE_TRANSIT : NavKeys.PROFILE_CAR;
+    }
+
+    /** True if the heard text is mostly our own spoken prompt (the glasses mic hears the speaker). */
+    public static boolean isEcho(String heard, String prompt) {
+        String h = norm(heard).trim();
+        String p = norm(prompt).trim();
+        if (h.isEmpty() || p.isEmpty()) return false;
+        int content = 0;
+        int inPrompt = 0;
+        for (String w : h.split(" ")) {
+            if (w.length() <= 2) continue;
+            content++;
+            if ((" " + p + " ").contains(" " + w + " ")) inPrompt++;
+        }
+        return inPrompt >= 3 && inPrompt * 2 >= content;
     }
 
     /**
@@ -36,7 +53,7 @@ public final class VoiceWords {
         if (has(s, "перв", "один") || word(s, "1")) i = 0;
         else if (has(s, "втор") || word(s, "два", "2")) i = 1;
         else if (has(s, "трет") || word(s, "три", "3")) i = 2;
-        else if (word(s, "да", "ага", "верно", "правильно", "точно", "ок", "окей", "подходит", "туда", "поехали", "пошли"))
+        else if (word(s, "да", "ага", "правильно", "ок", "окей", "подходит", "поехали", "пошли"))
             i = 0;
         return i < n ? i : UNKNOWN;
     }

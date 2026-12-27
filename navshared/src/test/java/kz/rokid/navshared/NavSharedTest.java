@@ -206,4 +206,12 @@ public class NavSharedTest {
         assertEquals("10", md[1]);
         assertEquals(null, AddressWords.microdistrict("проспект абая 10"));
     }
+
+    @Test
+    public void ownPromptIsNoAnswer() {
+        assertEquals(null, VoiceWords.parseMode("пешком на машине или на транспорте"));
+        assertTrue(VoiceWords.isEcho("пешком на машине или на транспорте", "Пешком, на машине, или на транспорте?"));
+        assertTrue(!VoiceWords.isEcho("на машине", "Пешком, на машине, или на транспорте?"));
+        assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("точно туда", 1));
+    }
 }
