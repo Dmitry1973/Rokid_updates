@@ -22,14 +22,22 @@ import kz.rokid.navshared.NavMessage;
  * Back closes the menu. Outside the menu the wheel zooms the map.
  * Double tap is never used: on Rokid it is the system exit.
  */
-public class MainActivity extends Activity implements PhoneLink.Listener, VoiceRoute.Host {
+public class MainActivity extends Activity implements PhoneLink.Listener, VoiceRoute.Host,
+        android.hardware.SensorEventListener {
 
     private static final int ITEM_VOICE = 0;
     private static final int ITEM_MODE = 1;
     private static final int ITEM_MAP = 2;
-    private static final int ITEM_STREETS = 3;
-    private static final int ITEM_NUMBERS = 4;
-    private static final int ITEM_EXIT = 5;
+    private static final int ITEM_TILT = 3;
+    private static final int ITEM_ROTATE = 4;
+    private static final int ITEM_STREETS = 5;
+    private static final int ITEM_NUMBERS = 6;
+    private static final int ITEM_EXIT = 7;
+
+    /** Walk / drive setting: follow OsmAnd's active profile, or fixed. */
+    static final int MODE_SET_AUTO = 0;
+    static final int MODE_SET_WALK = 1;
+    static final int MODE_SET_DRIVE = 2;
     private static final int REQ_MIC = 7;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -42,6 +50,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private Speaker speaker;
     private VoiceInput voiceInput;
     private VoiceRoute voice;
+    private int modeSetting;
+    private android.hardware.SensorManager sensors;
+    private final float[] rot = new float[9];
+    private long lastHeadDraw;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,6 +62,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         prefs = getSharedPreferences("nav", MODE_PRIVATE);
         view = new NavView(this);
         view.mode = prefs.getInt("mode", NavView.MODE_WALK);
+        modeSetting = prefs.getInt("modeSetting", MODE_SET_AUTO);
+        view.modeAuto = modeSetting == MODE_SET_AUTO;
+        view.tilt = prefs.getInt("tilt", MapRenderer.DEFAULT_TILT);
+        view.rotateMode = prefs.getInt("rotate", kz.rokid.navshared.HeadingFusion.MODE_HEAD);
         view.mapView = prefs.getInt("mapView", MapRenderer.VIEW_TOP);
         view.streetNames = prefs.getBoolean("streetNames", true);
         view.houseNumbers = prefs.getBoolean("houseNumbers", true);
@@ -69,6 +85,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     protected void onResume() {
         super.onResume();
         claimMediaButtons();
+        sensors = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+        android.hardware.Sensor grv = sensors == null ? null
+                : sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR);
+        if (grv != null) sensors.registerListener(this, grv, android.hardware.SensorManager.SENSOR_DELAY_GAME);
     }
 
     @Override
@@ -76,6 +96,28 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         super.onPause();
         if (mediaSession != null) mediaSession.setActive(false);
         if (voice.isOpen()) voice.close();
+        if (sensors != null) sensors.unregisterListener(this);
+    }
+
+    // ---- head yaw for the map heading -----------------------------------------------------
+
+    @Override
+    public void onSensorChanged(android.hardware.SensorEvent e) {
+        android.hardware.SensorManager.getRotationMatrixFromVector(rot, e.values);
+        // look direction = device -Z (same as the Horizon app)
+        double east = -rot[2];
+        double north = -rot[5];
+        if (Math.abs(east) < 1e-6 && Math.abs(north) < 1e-6) return;
+        long now = System.currentTimeMillis();
+        view.fusion.onHead(Math.toDegrees(Math.atan2(east, north)), now);
+        if (view.rotateMode == kz.rokid.navshared.HeadingFusion.MODE_HEAD && now - lastHeadDraw > 100) {
+            lastHeadDraw = now;
+            view.invalidate();
+        }
+    }
+
+    @Override
+    public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
     }
 
     @Override
@@ -115,6 +157,11 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             public void run() {
                 view.last = m;
                 view.lastAt = System.currentTimeMillis();
+                view.fusion.onCourse(m.getInt(NavKeys.COURSE, -1), m.getInt(NavKeys.SPEED, -1), view.lastAt);
+                view.osmProfile = m.get(NavKeys.OSM_PROFILE);
+                if (modeSetting == MODE_SET_AUTO && NavKeys.isTravelProfile(view.osmProfile)) {
+                    applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
+                }
                 view.invalidate();
             }
         });
@@ -139,10 +186,14 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private void rebuildMenu() {
         view.menuItems.clear();
         view.menuItems.add("Маршрут голосом");
-        view.menuItems.add("Режим: " + (view.mode == NavView.MODE_DRIVE ? "авто" : "пешком"));
+        String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : "пешком";
+        view.menuItems.add(modeSetting == MODE_SET_AUTO ? "Режим: как в OsmAnd (" + cur + ")" : "Режим: " + cur);
         String map = view.mapView == MapRenderer.VIEW_TOP ? "сверху"
-                : view.mapView == MapRenderer.VIEW_FORWARD ? "вперёд" : "выкл";
+                : view.mapView == MapRenderer.VIEW_FORWARD ? "3D вперёд" : "выкл";
         view.menuItems.add("Карта: " + map);
+        view.menuItems.add("Наклон 3D: " + MapRenderer.TILTS[view.tilt] + "°");
+        String[] rotNames = {"по голове", "по движению", "север вверху"};
+        view.menuItems.add("Поворот: " + rotNames[view.rotateMode]);
         view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
         view.menuItems.add("Закрыть навигацию");
@@ -169,9 +220,23 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 startVoice();
                 return;
             case ITEM_MODE:
-                view.mode = view.mode == NavView.MODE_DRIVE ? NavView.MODE_WALK : NavView.MODE_DRIVE;
-                e.putInt("mode", view.mode);
-                sendMode();
+                // как в OsmAnd -> пешком -> на машине -> как в OsmAnd
+                modeSetting = (modeSetting + 1) % 3;
+                e.putInt("modeSetting", modeSetting);
+                view.modeAuto = modeSetting == MODE_SET_AUTO;
+                if (modeSetting == MODE_SET_WALK) applyMode(NavView.MODE_WALK);
+                else if (modeSetting == MODE_SET_DRIVE) applyMode(NavView.MODE_DRIVE);
+                else if (NavKeys.isTravelProfile(view.osmProfile)) {
+                    applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
+                }
+                break;
+            case ITEM_TILT:
+                view.tilt = (view.tilt + 1) % MapRenderer.TILTS.length;
+                e.putInt("tilt", view.tilt);
+                break;
+            case ITEM_ROTATE:
+                view.rotateMode = (view.rotateMode + 1) % 3;
+                e.putInt("rotate", view.rotateMode);
                 break;
             case ITEM_MAP:
                 view.mapView = (view.mapView + 1) % 3; // top -> forward -> off
@@ -222,12 +287,22 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     @Override
     public void voiceSetMode(boolean drive) {
-        int mode = drive ? NavView.MODE_DRIVE : NavView.MODE_WALK;
+        // the route's profile becomes OsmAnd's active one; a fixed setting follows the choice
+        if (modeSetting != MODE_SET_AUTO) {
+            modeSetting = drive ? MODE_SET_DRIVE : MODE_SET_WALK;
+            prefs.edit().putInt("modeSetting", modeSetting).apply();
+        }
+        applyMode(drive ? NavView.MODE_DRIVE : NavView.MODE_WALK);
+    }
+
+    /** Switches the walk / drive layout and tells the phone (route line profile). */
+    private void applyMode(int mode) {
         if (view.mode == mode) return;
         view.mode = mode;
         prefs.edit().putInt("mode", mode).apply();
         sendMode();
         rebuildMenu();
+        view.invalidate();
     }
 
     private void sendMode() {

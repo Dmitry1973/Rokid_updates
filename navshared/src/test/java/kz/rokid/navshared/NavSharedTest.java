@@ -168,4 +168,26 @@ public class NavSharedTest {
         assertEquals(VoiceWords.CANCEL, VoiceWords.parseChoice("нет, отмена", 3));
         assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("дальше", 3));
     }
+
+    @Test
+    public void headingHoldsCourseThenFollowsHead() {
+        HeadingFusion f = new HeadingFusion();
+        assertEquals(-1, f.heading(HeadingFusion.MODE_HEAD, 0));
+        f.onCourse(90, 0, 0); // standing: course held, no alignment
+        assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 0));
+        assertEquals(HeadingFusion.SRC_COURSE, f.source());
+        // walking east while the gyro says 10 deg: offset 80
+        for (int t = 0; t <= 4000; t += 100) f.onHead(10, t);
+        f.onCourse(90, 5, 4000);
+        assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 4000));
+        assertEquals(HeadingFusion.SRC_HEAD, f.source());
+        // standing, head turned 30 deg right
+        f.onHead(40, 4100);
+        assertEquals(120, f.heading(HeadingFusion.MODE_HEAD, 4100));
+        assertEquals(90, f.heading(HeadingFusion.MODE_COURSE, 4100));
+        assertEquals(-1, f.heading(HeadingFusion.MODE_NORTH, 4100));
+        // wrap around north
+        f.onHead(-100, 4200);
+        assertEquals(340, f.heading(HeadingFusion.MODE_HEAD, 4200));
+    }
 }

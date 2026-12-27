@@ -51,6 +51,12 @@ final class NavView extends View {
     final List<String> menuItems = new ArrayList<String>();
     int menuIndex;
     VoiceRoute voice;
+    /** Walk / drive follows OsmAnd's active profile. */
+    boolean modeAuto = true;
+    String osmProfile;
+    int tilt = MapRenderer.DEFAULT_TILT;
+    int rotateMode = kz.rokid.navshared.HeadingFusion.MODE_HEAD;
+    final kz.rokid.navshared.HeadingFusion fusion = new kz.rokid.navshared.HeadingFusion();
 
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shape = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -74,13 +80,15 @@ final class NavView extends View {
         long now = System.currentTimeMillis();
         boolean stale = last == null || now - lastAt > STALE_MS;
 
-        String modeName = mode == MODE_DRIVE ? "АВТО" : "ПЕШКОМ";
+        String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : "ПЕШКОМ") + (modeAuto ? " · OsmAnd" : "");
         if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
+            int heading = fusion.heading(rotateMode, now);
             renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
-                    Geo.fromE6(last.getInt(NavKeys.LON, 0)), last.getInt(NavKeys.COURSE, -1),
+                    Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
                     mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
-                    mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000);
+                    mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000, tilt,
+                    fusion.source());
         }
         if (voice != null && voice.isOpen()) {
             drawVoice(c);
@@ -217,9 +225,10 @@ final class NavView extends View {
         text.setTextSize(22);
         text.setColor(DIM);
         c.drawText(left, 16, 32, text);
+        float leftW = text.measureText(left);
         if (right != null && right.length() > 0) {
             text.setTypeface(normal);
-            text.setTextSize(fit(right, 22, 300, normal));
+            text.setTextSize(fit(right, 22, Math.max(120, 448 - leftW - 16), normal));
             float rw = text.measureText(right);
             c.drawText(right, 464 - rw, 32, text);
         }
@@ -316,14 +325,15 @@ final class NavView extends View {
         text.setTextSize(22);
         text.setColor(DIM);
         c.drawText("МЕНЮ", 16, 32, text);
-        float y = 90;
+        float y = 80;
         for (int i = 0; i < menuItems.size(); i++) {
             boolean sel = i == menuIndex;
             text.setTypeface(sel ? bold : normal);
-            text.setTextSize(36);
+            String item = (sel ? "› " : "  ") + menuItems.get(i);
+            text.setTextSize(fit(item, 32, 448, sel ? bold : normal));
             text.setColor(sel ? GREEN : DIM);
-            c.drawText((sel ? "› " : "  ") + menuItems.get(i), 16, y, text);
-            y += 52;
+            c.drawText(item, 16, y, text);
+            y += 44;
         }
         text.setTypeface(normal);
         text.setTextSize(20);

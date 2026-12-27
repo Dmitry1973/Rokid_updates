@@ -89,6 +89,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private double courseLon = Double.NaN;
     private volatile double destLat = Double.NaN;
     private volatile double destLon = Double.NaN;
+    /** Active OsmAnd profile key, read every few seconds (null = unknown / not allowed). */
+    private volatile String osmProfile;
+    private long osmProfileAt;
+    static volatile String statusOsmProfile = "—";
     private volatile String profile = "foot";
 
     // map worker
@@ -436,6 +440,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 appInfoRefused = true;
             } else {
                 appInfoRefused = false;
+                if (now - osmProfileAt > 4000) {
+                    osmProfileAt = now;
+                    osmProfile = osmand.getPreference("application_mode");
+                    statusOsmProfile = osmProfile == null ? "профиль OsmAnd не читается" : osmProfile;
+                }
                 lastAppInfoAt = now;
                 Parcelable dest = info.getParcelable("destinationLocation");
                 if (dest instanceof ALatLon) {
@@ -585,6 +594,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (!Double.isNaN(posLat) && now - posAt < 30000) {
             msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
         }
+        String om = osmProfile;
+        if (om != null) msg.put(NavKeys.OSM_PROFILE, om);
         glasses.send(msg);
         lastSent = now;
     }

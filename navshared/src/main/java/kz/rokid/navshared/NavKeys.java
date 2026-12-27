@@ -50,6 +50,8 @@ public final class NavKeys {
     public static final String COURSE = "crs";
     /** Map region id ("mb" / "me" messages). */
     public static final String MAP_ID = "id";
+    /** Active OsmAnd profile key (pedestrian, car, bicycle, …), from its settings; absent if unknown. */
+    public static final String OSM_PROFILE = "om";
     /** Glasses to phone (TYPE_MODE): "walk" or "drive". */
     public static final String MODE = "m";
     /** Free-text query for TYPE_GO. */
@@ -81,4 +83,17 @@ public final class NavKeys {
     public static final String PROFILE_WALK = "pedestrian";
     public static final String PROFILE_CAR = "car";
     public static final String PROFILE_TRANSIT = "transit";
+
+    /** True if an OsmAnd profile key is a vehicle one (drive layout). */
+    public static boolean isDriveProfile(String key) {
+        if (key == null) return false;
+        return key.startsWith("car") || key.startsWith("truck") || key.startsWith("motorcycle")
+                || key.startsWith("moped") || key.startsWith("bus") || key.startsWith("taxi")
+                || key.startsWith("boat") || key.startsWith("aircraft");
+    }
+
+    /** True if an OsmAnd profile key names a travel mode (not the "browse map" default). */
+    public static boolean isTravelProfile(String key) {
+        return key != null && key.length() > 0 && !"default".equals(key);
+    }
 }

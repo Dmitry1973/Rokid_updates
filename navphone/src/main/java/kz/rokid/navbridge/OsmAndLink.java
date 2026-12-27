@@ -52,6 +52,7 @@ final class OsmAndLink implements ServiceConnection {
 
 
     private static final int TX_NAVIGATE = IBinder.FIRST_CALL_TRANSACTION + 31;
+    private static final int TX_GET_PREFERENCE = IBinder.FIRST_CALL_TRANSACTION + 94;
     private static final int TX_REGISTER_NAV = IBinder.FIRST_CALL_TRANSACTION + 65;
     private static final int TX_REGISTER_VOICE = IBinder.FIRST_CALL_TRANSACTION + 71;
     private static final int TX_GET_APP_INFO = IBinder.FIRST_CALL_TRANSACTION + 78;
@@ -310,6 +311,38 @@ final class OsmAndLink implements ServiceConnection {
             return false;
         } catch (RuntimeException e) {
             return false;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /**
+     * Reads an OsmAnd setting as text, e.g. "application_mode" = the active profile key
+     * (pedestrian, car, bicycle, default…). Null if refused or unknown.
+     */
+    String getPreference(String prefId) {
+        IBinder r = remote;
+        if (r == null) return null;
+        Bundle params = new Bundle();
+        params.putString("preferenceId", prefId);
+        params.putString("appModeKey", null);
+        params.putString("value", null);
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(API);
+            writeParams(data, params);
+            r.transact(TX_GET_PREFERENCE, data, reply, 0);
+            reply.readException();
+            boolean ok = reply.readInt() != 0;
+            if (!ok || reply.readInt() == 0) return null; // "inout": the params come back
+            Bundle out = reply.readBundle(getClass().getClassLoader());
+            return out == null ? null : out.getString("value");
+        } catch (RemoteException e) {
+            return null;
+        } catch (RuntimeException e) {
+            return null;
         } finally {
             data.recycle();
             reply.recycle();

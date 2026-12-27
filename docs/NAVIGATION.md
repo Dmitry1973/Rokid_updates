@@ -67,6 +67,19 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   bottom; forward view = pinhole camera 18 m (walk) / 40 m (drive) above the ground,
   near plane 4 m, buildings extruded to OSM height or 9 m.
 
+## Mode, 3D view and heading (0.5)
+
+- **Mode.** The bridge reads OsmAnd's active profile every ~4 s (`getPreference`, AIDL code
+  FIRST_CALL_TRANSACTION + 94, pref `application_mode`) and sends it as `om` in `nav`. With
+  «Режим: как в OsmAnd» the glasses use the drive layout for car / truck / motorcycle / bus
+  profiles, walk for the rest, and keep the last one for the «default» (browse map) profile.
+- **3D view.** Camera pitched down by the tilt (30/45/60°), looking at a ground point ahead of
+  the user from distance R = FOCAL / (0.9 · zoom px/m); the user mark sits 55 px above the
+  bottom. Clipping is done on camera depth.
+- **Heading** (`HeadingFusion`): head yaw from the glasses game rotation vector plus an offset
+  learned from the GPS course while moving ≥ 3 km/h with a steady head; dropped after 10 min
+  (gyro drift). Falls back to the last GPS course, then north up with a hint.
+
 ## Voice route (0.4)
 
 Glasses menu → «Маршрут голосом». The glasses ask «Куда?», the phone looks the place up, the

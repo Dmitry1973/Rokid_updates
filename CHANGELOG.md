@@ -1,5 +1,17 @@
 # Changelog
 
+## Navigation 0.5 + Nav bridge 0.5 (2026-12-27)
+- Walk / drive follows OsmAnd's active profile by default (read through the AIDL
+  `getPreference("application_mode")`); the menu item «Режим» cycles «как в OsmAnd» → пешком
+  → на машине. The header shows the mode and «· OsmAnd» when it follows OsmAnd.
+- 3D view rebuilt: the camera now looks down at the map from above and behind, tilt 30° / 45°
+  / 60° (menu «Наклон 3D», default 45°), with the position mark on the map; the wheel zoom
+  moves the camera closer or farther.
+- Map heading: menu «Поворот» = по голове (glasses gyro, aligned to the GPS course while
+  walking, so the map also turns when standing), по движению (GPS course, held when
+  stopping), or север вверху. A north mark shows on the map; while the heading is unknown the
+  map says so instead of silently showing north up.
+
 ## Navigation 0.4 + Nav bridge 0.4 (2026-12-27)
 - Voice route from the glasses: menu → «Маршрут голосом» → say the place → pick it from up to
   three found places → say «пешком», «на машине» or «транспорт». Ring works at every step.

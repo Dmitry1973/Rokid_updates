@@ -400,6 +400,7 @@ public class MainActivity extends Activity {
             sb.append("\nПодсказка: ").append(BridgeService.statusGuidance);
             sb.append("\nКарта: ").append(BridgeService.statusMap);
             sb.append("\nГолос: ").append(PhoneAsr.status);
+            sb.append("\nПрофиль OsmAnd: ").append(BridgeService.statusOsmProfile);
         }
         status.setText(sb.toString());
     }
