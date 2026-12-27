@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import kz.rokid.navshared.Fmt;
+import kz.rokid.navshared.Geo;
 import kz.rokid.navshared.Maneuver;
 import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
@@ -39,6 +40,11 @@ final class NavView extends View {
     NavMessage last;
     long lastAt;
     boolean menuOpen;
+    final MapStore store = new MapStore();
+    int mapView = MapRenderer.VIEW_TOP;
+    boolean streetNames = true;
+    boolean houseNumbers = true;
+    private final MapRenderer renderer = new MapRenderer();
     final List<String> menuItems = new ArrayList<String>();
     int menuIndex;
 
@@ -65,6 +71,12 @@ final class NavView extends View {
         boolean stale = last == null || now - lastAt > STALE_MS;
 
         String modeName = mode == MODE_DRIVE ? "АВТО" : "ПЕШКОМ";
+        if (!menuOpen && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
+                && !last.getBool(NavKeys.ARRIVED)) {
+            renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+                    Geo.fromE6(last.getInt(NavKeys.LON, 0)), last.getInt(NavKeys.COURSE, -1),
+                    mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers);
+        }
         if (menuOpen) {
             drawMenu(c);
         } else if (linked && last == null) {
@@ -168,7 +180,7 @@ final class NavView extends View {
         }
         if (drive) {
             speedBig(c, y + 50);
-        } else if (say != null && say.length() > 0) {
+        } else if (say != null && say.length() > 0 && mapView == MapRenderer.VIEW_OFF) {
             wrap(c, say, 16, y, 22, DIM, 448, 2);
         }
     }

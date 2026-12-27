@@ -128,4 +128,25 @@ public class NavSharedTest {
         assertEquals(300, m.getInt(NavKeys.NEXT_DIST, -1));
         assertEquals("12:14", m.get(NavKeys.ETA));
     }
+
+    @Test
+    public void mapFeatureRoundTripAndSimplify() {
+        MapFeature f = new MapFeature(MapFeature.BUILDING, "12А", 15, new int[] {0, 0, 40, 0, 40, -70, 0, -70});
+        MapFeature back = MapFeature.fromMessage(NavMessage.decode(f.toMessage().encode()));
+        assertEquals(MapFeature.BUILDING, back.kind);
+        assertEquals("12А", back.label);
+        assertEquals(15, back.height);
+        assertEquals(8, back.xy.length);
+        assertEquals(-70, back.xy[5]);
+        int[] s = MapFeature.simplify(new double[] {0, 0, 10, 0.3, 20, -0.2, 30, 0, 30, 40}, 1.0);
+        assertEquals(6, s.length); // the near-straight middle points are dropped
+    }
+
+    @Test
+    public void geoLocalMeters() {
+        double e = Geo.east(43.65, 51.17, 51.17 + 0.001);
+        assertTrue(e > 79 && e < 82);
+        assertEquals(111.32, Geo.north(43.65, 43.651), 0.01);
+        assertEquals(43650000, Geo.e6(43.65));
+    }
 }

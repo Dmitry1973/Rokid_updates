@@ -43,6 +43,15 @@ public final class NavKeys {
     public static final String ARRIVED = "arr";
     /** State of the link to OsmAnd: ok, none (not installed), off (not allowed), wait. */
     public static final String OSMAND = "osm";
+    /** Phone position, micro-degrees. */
+    public static final String LAT = "la";
+    public static final String LON = "lo";
+    /** Course over ground from the phone GPS, degrees 0..359 (-1 unknown). */
+    public static final String COURSE = "crs";
+    /** Map region id ("mb" / "me" messages). */
+    public static final String MAP_ID = "id";
+    /** Glasses to phone (TYPE_MODE): "walk" or "drive". */
+    public static final String MODE = "m";
     /** Free-text query for TYPE_GO. */
     public static final String QUERY = "q";
     /** OsmAnd profile for TYPE_GO: pedestrian or car. */

@@ -1,5 +1,20 @@
 # Changelog
 
+## Navigation 0.2 + Nav bridge 0.2 (2026-12-27)
+- Map on the glasses below the HUD text, two views selectable in the menu: top-down
+  (course up) and forward perspective (wireframe buildings). Route line in bright green.
+  Street names and house numbers, each switchable in the menu. Heading = phone GPS course
+  (no magnetometer), so the map turns with travel, not with the head.
+- Bridge downloads streets and building outlines (with house numbers and heights) from
+  OpenStreetMap via Overpass in 400 m cells, caches them for 30 days and streams the cell
+  region (~600 m radius) to the glasses. The route line comes from the FOSSGIS OSRM servers
+  (foot / car by glasses mode) to OsmAnd's destination, refetched when off route.
+- Glasses menu: Режим / Карта (сверху · вперёд · выкл) / Улицы / Номера домов / Закрыть.
+  OK changes the selected item, Back closes the menu.
+- Bridge auto-start: after reboot, app update, and when the glasses connect over Bluetooth
+  (the last needs the battery restriction lifted; the bridge screen has a button). «Stop»
+  turns auto-start off. GPS and OsmAnd polling run only while the glasses are connected.
+
 ## Navigation 0.1.3 + Nav bridge 0.1.3 (2026-12-27)
 - Hints froze or never appeared: OsmAnd fires its next-turn callback only when the position
   passes a route point. The bridge now also polls OsmAnd `getAppInfo()` every second

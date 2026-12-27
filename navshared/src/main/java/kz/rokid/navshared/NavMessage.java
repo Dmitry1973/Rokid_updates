@@ -20,7 +20,18 @@ public final class NavMessage {
     /** Glasses to phone: start a route to a free-text query ("q") with a profile ("p"). */
     public static final String TYPE_GO = "go";
 
-    public static final int VERSION = 1;
+    /** Phone to glasses: a new map region starts (id, origin la/lo). Followed by "mf" lines. */
+    public static final String TYPE_MAP_BEGIN = "mb";
+    /** Phone to glasses: one map feature, see {@link MapFeature}. */
+    public static final String TYPE_MAP_FEATURE = "mf";
+    /** Phone to glasses: the map region is complete. */
+    public static final String TYPE_MAP_END = "me";
+    /** Phone to glasses: route polyline, origin la/lo, points p in local meters. */
+    public static final String TYPE_ROUTE = "rt";
+    /** Glasses to phone: walk or drive mode, so the phone picks the routing profile. */
+    public static final String TYPE_MODE = "mode";
+
+    public static final int VERSION = 2;
 
     private final Map<String, String> fields = new LinkedHashMap<String, String>();
 

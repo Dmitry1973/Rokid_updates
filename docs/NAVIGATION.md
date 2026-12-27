@@ -40,15 +40,39 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   `t=nav|hello|go`. Keys are in `NavKeys`. The phone sends `nav` on every OsmAnd update and every
   2 s. Arrival time is computed on the phone because the glasses clock runs on Beijing time.
 
+## Map (0.2)
+
+- **Data.** The bridge queries Overpass (`overpass-api.de`, fallback `overpass.kumi.systems`)
+  for `way[highway]` and `way[building]` with `out tags geom`, in square cells of 400 m
+  (`MapFetcher.cellId`), bbox = cell centre ± 600 m. Shapes are simplified (Douglas-Peucker,
+  1.5 m streets / 0.8 m buildings), stored in local integer meters and cached in
+  `files/map/cell_<id>.txt` for 30 days.
+- **Wire.** `mb` (id, origin la/lo) → one `mf` per feature (`k` = s street / p path / b
+  building, `l` label, `h` height, `p` = "x,y x,y …") → `me`. `rt` carries the route line with
+  its own origin. `nav` adds the phone position (`la`/`lo`, micro-degrees) and `crs` course.
+- **Route line.** `routing.openstreetmap.de/routed-foot|routed-car` (OSRM) from the phone to
+  OsmAnd's `destinationLocation` (from `getAppInfo`). OsmAnd gives no route geometry, so the
+  line can differ from OsmAnd's route at forks.
+- **Rendering** (`MapRenderer`): top view 1.8 px/m walking, 0.7 px/m driving, me at the
+  bottom; forward view = pinhole camera 18 m (walk) / 40 m (drive) above the ground,
+  near plane 4 m, buildings extruded to OSM height or 9 m.
+
+## Auto-start
+
+`BootReceiver` starts the service on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` and
+`ACL_CONNECTED` (non-audio, non-phone devices), if the user started the bridge once and did
+not press Stop. Android allows a background foreground-service start after boot; for the
+Bluetooth case the app must be exempt from battery optimisation.
+
 ## Glasses controls
 
 | Input | Action |
 |---|---|
-| Wheel press / temple tap | open menu, OK in menu |
+| Wheel press / temple tap | open menu; in the menu change the selected setting |
 | Wheel turn | move in menu |
 | Back | close menu |
 
-Menu: Пешком / Авто / Закрыть. Double tap is never used (system exit on Rokid).
+Menu: Режим / Карта (сверху · вперёд · выкл) / Улицы / Номера домов / Закрыть навигацию. Double tap is never used (system exit on Rokid).
 
 `navglasses` targets SDK 30 on purpose: legacy `BLUETOOTH` permissions need no runtime dialog
 on the HUD.

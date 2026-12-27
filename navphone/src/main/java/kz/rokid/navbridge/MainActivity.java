@@ -10,6 +10,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.net.Uri;
 import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
@@ -32,6 +35,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView status;
     private Button startStop;
+    private Button battery;
     private EditText query;
 
     private final Runnable refresh = new Runnable() {
@@ -66,6 +70,16 @@ public class MainActivity extends Activity {
         });
         root.addView(startStop);
 
+        battery = new Button(this);
+        battery.setText("Снять ограничения батареи (для автозапуска)");
+        battery.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                askBatteryExemption();
+            }
+        });
+        root.addView(battery);
+
         status = new TextView(this);
         status.setTextSize(16);
         status.setPadding(0, dp(8), 0, dp(8));
@@ -86,7 +100,8 @@ public class MainActivity extends Activity {
         root.addView(row);
 
         TextView help = label("Как пользоваться:\n"
-                + "1. Нажмите «Запустить мост».\n"
+                + "1. Нажмите «Запустить мост» один раз. Дальше мост запускается сам: после перезагрузки "
+                + "телефона и при подключении очков (если сняты ограничения батареи).\n"
                 + "2. На очках откройте приложение «Навигация»: очки сами подключатся к телефону.\n"
                 + "3. Постройте маршрут в OsmAnd и нажмите «Старт» (или введите адрес здесь).\n"
                 + "Первый раз OsmAnd спросит разрешение. Если не спросил: OsmAnd → Меню → Плагины → "
@@ -155,6 +170,7 @@ public class MainActivity extends Activity {
     }
 
     private void startBridge() {
+        getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit().putBoolean(BridgeService.PREF_AUTOSTART, true).apply();
         startForegroundService(new Intent(this, BridgeService.class));
     }
 
@@ -169,6 +185,10 @@ public class MainActivity extends Activity {
         check(sb, perm, perm ? "Разрешение «Устройства поблизости» есть"
                 : "Нет разрешения «Устройства поблизости»: Настройки → Приложения → Мост навигации → Разрешения");
         check(sb, BridgeService.running, BridgeService.running ? "Мост запущен" : "Мост остановлен: нажмите «Запустить мост»");
+        boolean unrestricted = isBatteryUnrestricted();
+        check(sb, unrestricted, unrestricted ? "Автозапуск: батарея без ограничений"
+                : "Для автозапуска снимите ограничения батареи (кнопка ниже)");
+        battery.setVisibility(unrestricted ? View.GONE : View.VISIBLE);
         if (BridgeService.running) {
             check(sb, BridgeService.glassesConnected, "Очки: " + BridgeService.statusGlasses);
             boolean osmOk = BridgeService.statusOsmAnd.startsWith("подключён");
@@ -178,6 +198,7 @@ public class MainActivity extends Activity {
                 check(sb, dataOk, BridgeService.statusOsmAndData);
             }
             sb.append("\nПодсказка: ").append(BridgeService.statusGuidance);
+            sb.append("\nКарта: ").append(BridgeService.statusMap);
         }
         status.setText(sb.toString());
     }
@@ -185,6 +206,20 @@ public class MainActivity extends Activity {
     private static void check(StringBuilder sb, boolean ok, String text) {
         if (sb.length() > 0) sb.append('\n');
         sb.append(ok ? "✅ " : "❌ ").append(text);
+    }
+
+    private boolean isBatteryUnrestricted() {
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void askBatteryExemption() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (RuntimeException e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }
     }
 
     private void askPermissions() {

@@ -12,14 +12,20 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcelable;
+
+import net.osmand.aidlapi.map.ALatLon;
 
 import java.util.ArrayList;
 import java.util.Calendar;
 
 import kz.rokid.navshared.Fmt;
+import kz.rokid.navshared.Geo;
 import kz.rokid.navshared.Guidance;
+import kz.rokid.navshared.MapFeature;
 import kz.rokid.navshared.Maneuver;
 import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
@@ -33,6 +39,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static final String ACTION_GO = "kz.rokid.navbridge.GO";
     static final String EXTRA_QUERY = "q";
     static final String EXTRA_PROFILE = "p";
+    static final String PREFS = "bridge";
+    /** Start the bridge by itself (boot, glasses Bluetooth connect); off after "Stop". */
+    static final String PREF_AUTOSTART = "autostart";
 
     private static final String CHANNEL = "bridge";
     private static final int NOTIFICATION_ID = 1;
@@ -46,6 +55,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static volatile String statusOsmAndData = "—";
     static volatile boolean running;
     static volatile boolean glassesConnected;
+    static volatile String statusMap = "—";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Guidance guidance = new Guidance();
@@ -57,6 +67,40 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private long lastCallbackAt = -1;
     private long lastAppInfoAt = -1;
     private boolean appInfoRefused;
+    private boolean gpsOn;
+
+    // position and course; main thread
+    private volatile double posLat = Double.NaN;
+    private volatile double posLon = Double.NaN;
+    private volatile long posAt;
+    private volatile int course = -1;
+    private double courseLat = Double.NaN;
+    private double courseLon = Double.NaN;
+    private volatile double destLat = Double.NaN;
+    private volatile double destLon = Double.NaN;
+    private volatile String profile = "foot";
+
+    // map worker
+    private HandlerThread mapThread;
+    private Handler mapHandler;
+    private MapFetcher mapFetcher;
+    private RouteFetcher routeFetcher;
+    private String sentCell;
+    private double routeDestLat = Double.NaN;
+    private double routeDestLon = Double.NaN;
+    private volatile double[] route;
+    private long routeAt;
+    private boolean routeSent;
+    private long mapFailAt;
+    private long routeFailAt;
+
+    private final Runnable mapTick = new Runnable() {
+        @Override
+        public void run() {
+            mapWork();
+            mapHandler.postDelayed(this, 5000);
+        }
+    };
 
     private final Runnable poll = new Runnable() {
         @Override
@@ -83,7 +127,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         glasses = new GlassesLink(this);
         osmand.start();
         glasses.start();
-        startGps();
+        lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        mapFetcher = new MapFetcher(this);
+        routeFetcher = new RouteFetcher();
+        mapThread = new HandlerThread("map");
+        mapThread.start();
+        mapHandler = new Handler(mapThread.getLooper());
+        mapHandler.postDelayed(mapTick, 3000);
         handler.postDelayed(tick, SEND_EVERY_MS);
         handler.postDelayed(poll, 1000);
         statusGlasses = "открываю Bluetooth-порт…";
@@ -94,6 +144,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (intent != null) {
             String a = intent.getAction();
             if (ACTION_STOP.equals(a)) {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_AUTOSTART, false).apply();
                 stopSelf();
             } else if (ACTION_GO.equals(a)) {
                 go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
@@ -107,13 +158,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         running = false;
         glassesConnected = false;
         handler.removeCallbacksAndMessages(null);
-        if (lm != null) {
-            try {
-                lm.removeUpdates(this);
-            } catch (Exception ignored) {
-                // not registered
-            }
-        }
+        stopGps();
+        if (mapThread != null) mapThread.quit();
         osmand.stop();
         glasses.stop();
         statusOsmAnd = "—";
@@ -168,13 +214,25 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** Polls getAppInfo once a second; OsmAnd's turn callbacks alone are too sparse. */
     private void pollOsmAnd() {
         long now = System.currentTimeMillis();
-        if (OsmAndLink.STATE_OK.equals(osmand.state())) {
+        if (OsmAndLink.STATE_OK.equals(osmand.state()) && glassesConnected) {
             Bundle info = osmand.getAppInfo();
             if (info == null) {
                 appInfoRefused = true;
             } else {
                 appInfoRefused = false;
                 lastAppInfoAt = now;
+                Parcelable dest = info.getParcelable("destinationLocation");
+                if (dest instanceof ALatLon) {
+                    destLat = ((ALatLon) dest).getLatitude();
+                    destLon = ((ALatLon) dest).getLongitude();
+                } else {
+                    destLat = Double.NaN;
+                    destLon = Double.NaN;
+                }
+                Parcelable last = info.getParcelable("lastKnownLocation");
+                if (last instanceof ALatLon && (Double.isNaN(posLat) || now - posAt > 5000)) {
+                    setPosition(((ALatLon) last).getLatitude(), ((ALatLon) last).getLongitude(), now, -1);
+                }
                 Bundle turn = info.getBundle("turnInfo");
                 if (turn != null) {
                     int dist = turn.getInt("next_turn_distance", -1);
@@ -256,6 +314,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     go(m.get(NavKeys.QUERY), m.get(NavKeys.PROFILE, "pedestrian"));
                 }
             });
+        } else if (NavMessage.TYPE_MODE.equals(m.type())) {
+            profile = "drive".equals(m.get(NavKeys.MODE)) ? "car" : "foot";
+            route = null; // recompute with the new profile
         } else if (NavMessage.TYPE_HELLO.equals(m.type())) {
             handler.post(new Runnable() {
                 @Override
@@ -273,6 +334,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 glassesConnected = connected;
                 statusGlasses = detail;
+                if (connected) {
+                    startGps();
+                    resetMapSending();
+                } else {
+                    stopGps();
+                }
                 updateNotification();
                 if (connected) sendNow();
             }
@@ -283,17 +350,34 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         long now = System.currentTimeMillis();
         Calendar c = Calendar.getInstance();
         int minutes = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
-        glasses.send(guidance.toMessage(now, minutes));
+        NavMessage msg = guidance.toMessage(now, minutes);
+        if (!Double.isNaN(posLat) && now - posAt < 30000) {
+            msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
+        }
+        glasses.send(msg);
         lastSent = now;
     }
 
     // ---- GPS ------------------------------------------------------------------------------
 
+    private void stopGps() {
+        if (lm != null && gpsOn) {
+            try {
+                lm.removeUpdates(this);
+            } catch (Exception ignored) {
+                // not registered
+            }
+        }
+        gpsOn = false;
+    }
+
     private void startGps() {
+        if (gpsOn) return;
         lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         if (lm == null) return;
         try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this, Looper.getMainLooper());
+            gpsOn = true;
         } catch (SecurityException e) {
             // permission not granted: no speed, the rest still works
         } catch (IllegalArgumentException e) {
@@ -322,7 +406,119 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     @Override
     public void onLocationChanged(Location location) {
         lastLocation = location;
-        if (location.hasSpeed()) guidance.onSpeed(System.currentTimeMillis(), location.getSpeed());
+        long now = System.currentTimeMillis();
+        if (location.hasSpeed()) guidance.onSpeed(now, location.getSpeed());
+        int brg = location.hasBearing() && location.hasSpeed() && location.getSpeed() > 0.8f
+                ? Math.round(location.getBearing()) % 360 : -1;
+        setPosition(location.getLatitude(), location.getLongitude(), now, brg);
+    }
+
+    /** Updates position; course from GPS bearing, else from movement of at least 8 m. */
+    private void setPosition(double lat, double lon, long now, int bearing) {
+        posLat = lat;
+        posLon = lon;
+        posAt = now;
+        if (bearing >= 0) {
+            course = bearing;
+            courseLat = lat;
+            courseLon = lon;
+        } else if (Double.isNaN(courseLat)) {
+            courseLat = lat;
+            courseLon = lon;
+        } else if (Geo.distance(courseLat, courseLon, lat, lon) >= 8) {
+            double e = Geo.east(courseLat, courseLon, lon);
+            double n = Geo.north(courseLat, lat);
+            course = (int) Math.round((Math.toDegrees(Math.atan2(e, n)) + 360) % 360);
+            courseLat = lat;
+            courseLon = lon;
+        }
+    }
+
+    // ---- map and route (map thread) -------------------------------------------------------
+
+    private void resetMapSending() {
+        if (mapHandler == null) return;
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                sentCell = null;
+                routeSent = false;
+            }
+        });
+    }
+
+    private void mapWork() {
+        if (!glassesConnected || Double.isNaN(posLat)) {
+            statusMap = glassesConnected ? "жду координаты" : "—";
+            return;
+        }
+        double lat = posLat;
+        double lon = posLon;
+        String cell = MapFetcher.cellId(lat, lon);
+        long now0 = System.currentTimeMillis();
+        if (!cell.equals(sentCell) && now0 - mapFailAt > 60000) {
+            MapFetcher.Region r = mapFetcher.load(cell);
+            if (r == null) mapFailAt = now0;
+            if (r != null && glassesConnected) {
+                boolean ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_BEGIN).put(NavKeys.MAP_ID, r.id)
+                        .put(NavKeys.LAT, Geo.e6(r.lat0)).put(NavKeys.LON, Geo.e6(r.lon0)));
+                for (int i = 0; ok && i < r.features.size(); i++) ok = glasses.send(r.features.get(i).toMessage());
+                if (ok) ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_END).put(NavKeys.MAP_ID, r.id));
+                if (ok) sentCell = cell;
+            }
+            statusMap = mapFetcher.status + (cell.equals(sentCell) ? ", отправлено на очки" : "");
+        }
+        // route line
+        double dLat = destLat;
+        double dLon = destLon;
+        if (Double.isNaN(dLat)) {
+            if (route != null) {
+                route = null;
+                glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // clear
+            }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean destChanged = Double.isNaN(routeDestLat) || Geo.distance(routeDestLat, routeDestLon, dLat, dLon) > 20;
+        boolean off = route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
+        if ((route == null || destChanged || off) && now - routeFailAt > 60000) {
+            double[] r = routeFetcher.fetch(profile, lat, lon, dLat, dLon);
+            routeAt = now;
+            if (r == null) routeFailAt = now;
+            if (r != null) {
+                route = r;
+                routeDestLat = dLat;
+                routeDestLon = dLon;
+                routeSent = false;
+            }
+        }
+        if (route != null && !routeSent) routeSent = sendRoute(route);
+    }
+
+    private boolean sendRoute(double[] r) {
+        double lat0 = r[0];
+        double lon0 = r[1];
+        double[] xy = new double[r.length];
+        for (int i = 0; i + 1 < r.length; i += 2) {
+            xy[i] = Geo.east(lat0, lon0, r[i + 1]);
+            xy[i + 1] = Geo.north(lat0, r[i]);
+        }
+        NavMessage m = new NavMessage(NavMessage.TYPE_ROUTE)
+                .put(NavKeys.LAT, Geo.e6(lat0)).put(NavKeys.LON, Geo.e6(lon0))
+                .put("p", MapFeature.encodePoints(MapFeature.simplify(xy, 1.0)));
+        return glasses.send(m);
+    }
+
+    private static double offRoute(double[] r, double lat, double lon) {
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i + 3 < r.length; i += 2) {
+            double ax = Geo.east(lat, lon, r[i + 1]);
+            double ay = Geo.north(lat, r[i]);
+            double bx = Geo.east(lat, lon, r[i + 3]);
+            double by = Geo.north(lat, r[i + 2]);
+            best = Math.min(best, Geo.pointSegment(0, 0, ax, ay, bx, by));
+        }
+        return best;
     }
 
     @Override

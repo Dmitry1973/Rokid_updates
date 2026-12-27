@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 
+import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
 
 /**
@@ -22,7 +23,11 @@ import kz.rokid.navshared.NavMessage;
  */
 public class MainActivity extends Activity implements PhoneLink.Listener {
 
-    private static final String[] MENU = {"Пешком", "Авто", "Закрыть"};
+    private static final int ITEM_MODE = 0;
+    private static final int ITEM_MAP = 1;
+    private static final int ITEM_STREETS = 2;
+    private static final int ITEM_NUMBERS = 3;
+    private static final int ITEM_EXIT = 4;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private NavView view;
@@ -39,7 +44,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener {
         prefs = getSharedPreferences("nav", MODE_PRIVATE);
         view = new NavView(this);
         view.mode = prefs.getInt("mode", NavView.MODE_WALK);
-        for (String s : MENU) view.menuItems.add(s);
+        view.mapView = prefs.getInt("mapView", MapRenderer.VIEW_TOP);
+        view.streetNames = prefs.getBoolean("streetNames", true);
+        view.houseNumbers = prefs.getBoolean("houseNumbers", true);
+        rebuildMenu();
         setContentView(view);
         link = new PhoneLink(this);
         link.start();
@@ -68,6 +76,12 @@ public class MainActivity extends Activity implements PhoneLink.Listener {
 
     @Override
     public void onPhoneMessage(final NavMessage m) {
+        if (view.store.onMessage(m)) {
+            if (NavMessage.TYPE_MAP_END.equals(m.type()) || NavMessage.TYPE_ROUTE.equals(m.type())) {
+                view.postInvalidate();
+            }
+            return;
+        }
         if (!NavMessage.TYPE_NAV.equals(m.type())) return;
         handler.post(new Runnable() {
             @Override
@@ -85,6 +99,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener {
             @Override
             public void run() {
                 view.linked = connected;
+                if (connected) sendMode();
                 view.linkProblem = problem;
                 if (!connected) view.last = null;
                 view.invalidate();
@@ -94,33 +109,58 @@ public class MainActivity extends Activity implements PhoneLink.Listener {
 
     // ---- input ----------------------------------------------------------------------------
 
+    private void rebuildMenu() {
+        view.menuItems.clear();
+        view.menuItems.add("Режим: " + (view.mode == NavView.MODE_DRIVE ? "авто" : "пешком"));
+        String map = view.mapView == MapRenderer.VIEW_TOP ? "сверху"
+                : view.mapView == MapRenderer.VIEW_FORWARD ? "вперёд" : "выкл";
+        view.menuItems.add("Карта: " + map);
+        view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
+        view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
+        view.menuItems.add("Закрыть навигацию");
+    }
+
+    /** OK opens the menu; in the menu it changes the selected setting (the menu stays open). */
     private void onOk() {
         long now = System.currentTimeMillis();
         if (!view.menuOpen) {
             view.menuOpen = true;
-            view.menuIndex = view.mode == NavView.MODE_DRIVE ? 1 : 0;
+            view.menuIndex = 0;
             lastMenuMove = now;
             view.invalidate();
             return;
         }
+        SharedPreferences.Editor e = prefs.edit();
         switch (view.menuIndex) {
-            case 0:
-                setMode(NavView.MODE_WALK);
+            case ITEM_MODE:
+                view.mode = view.mode == NavView.MODE_DRIVE ? NavView.MODE_WALK : NavView.MODE_DRIVE;
+                e.putInt("mode", view.mode);
+                sendMode();
                 break;
-            case 1:
-                setMode(NavView.MODE_DRIVE);
+            case ITEM_MAP:
+                view.mapView = (view.mapView + 1) % 3; // top -> forward -> off
+                e.putInt("mapView", view.mapView);
+                break;
+            case ITEM_STREETS:
+                view.streetNames = !view.streetNames;
+                e.putBoolean("streetNames", view.streetNames);
+                break;
+            case ITEM_NUMBERS:
+                view.houseNumbers = !view.houseNumbers;
+                e.putBoolean("houseNumbers", view.houseNumbers);
                 break;
             default:
                 finish();
                 return;
         }
-        view.menuOpen = false;
+        e.apply();
+        rebuildMenu();
         view.invalidate();
     }
 
-    private void setMode(int mode) {
-        view.mode = mode;
-        prefs.edit().putInt("mode", mode).apply();
+    private void sendMode() {
+        link.send(new NavMessage(NavMessage.TYPE_MODE)
+                .put(NavKeys.MODE, view.mode == NavView.MODE_DRIVE ? "drive" : "walk"));
     }
 
     private void onWheel(int dir) {
