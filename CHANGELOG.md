@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- Shared route ends when OsmAnd has no destination, a different one, or (30 s) no longer
+  turns where our line turns (OsmAnd replaced the track); then the normal turn check applies.
+- Shared-route state (track file, destination, profile) is kept across a bridge restart: the
+  old track file is still removed and the line is renewed for both.
+- «линия пути недоступна» drawn on a black band.
+
 ## Navigation 0.6.4 + Nav bridge 0.5.12 (2026-12-27)
 - One shared route for routes started from the glasses (menu «Маршрут голосом: общий с
   OsmAnd», default on): after `navigate()` sets OsmAnd's profile and destination, the bridge

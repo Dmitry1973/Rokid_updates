@@ -149,6 +149,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private volatile String sharedProfile = "foot";
     private String sharedFile;
     private long sharedAt;
+    private long sharedMismatchAt;
     /** Whether the line was last sent as agreeing with OsmAnd. */
     private boolean routeAgreeSent;
     private long mapFailAt;
@@ -182,6 +183,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onCreate() {
         super.onCreate();
         running = true;
+        loadShared();
         enterForeground(false);
         osmand = new OsmAndLink(this, handler, this);
         glasses = new GlassesLink(this);
@@ -856,6 +858,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         double dLat = destLat;
         double dLon = destLon;
         if (Double.isNaN(dLat)) {
+            dropShared("no destination in OsmAnd");
             if (route != null || !Double.isNaN(routeDestLat)) {
                 route = null;
                 routeDestLat = Double.NaN;
@@ -874,6 +877,20 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             routeSent = false;
             android.util.Log.i("NavRoute", "destination changed, old line cleared");
         }
+        if (sharedActive(dLat, dLon) && route == null && now - sharedAt > 60000) {
+            // after a bridge restart: the destination is ours, the line is gone → renew both
+            startShared(sharedProfile, sharedLat, sharedLon, null);
+        }
+        if (sharedActive(dLat, dLon) && route != null) {
+            // OsmAnd may have replaced our track with its own route: its next turn must still
+            // be on our line, else after 30 s the shared route counts as ended
+            if (now - sharedAt > 20000 && !agrees(route, lat, lon, osmLeft, osmTurnDist, osmTurnType)) {
+                if (sharedMismatchAt == 0) sharedMismatchAt = now;
+                else if (now - sharedMismatchAt > 30000) dropShared("OsmAnd no longer follows our line");
+            } else {
+                sharedMismatchAt = 0;
+            }
+        }
         if (sharedActive(dLat, dLon)) {
             // OsmAnd follows our line: it is the route. Left it for 30 s → new line for both.
             if (route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000) {
@@ -887,7 +904,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             }
             return;
         }
-        sharedLat = Double.NaN;
+        if (!Double.isNaN(sharedLat)) dropShared("destination changed in OsmAnd");
         String rp = routeProfile();
         boolean profileChanged = !rp.equals(routeProfileUsed);
         int left = osmLeft;
@@ -947,6 +964,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         sharedLon = dLon;
         sharedProfile = rp;
         sharedAt = System.currentTimeMillis();
+        sharedMismatchAt = 0;
+        saveShared();
         route = r;
         routeAt = sharedAt;
         routeProfileUsed = rp;
@@ -962,6 +981,37 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
             }, 10000);
         }
+    }
+
+    /** Shared-route state survives a bridge restart (file to remove, destination to renew). */
+    private void saveShared() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("sharedFile", sharedFile)
+                .putString("sharedLat", Double.toString(sharedLat))
+                .putString("sharedLon", Double.toString(sharedLon))
+                .putString("sharedProfile", sharedProfile).apply();
+    }
+
+    private void loadShared() {
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        sharedFile = p.getString("sharedFile", null);
+        try {
+            sharedLat = Double.parseDouble(p.getString("sharedLat", "NaN"));
+            sharedLon = Double.parseDouble(p.getString("sharedLon", "NaN"));
+        } catch (NumberFormatException e) {
+            sharedLat = Double.NaN;
+        }
+        sharedProfile = p.getString("sharedProfile", "foot");
+    }
+
+    private void dropShared(String why) {
+        if (Double.isNaN(sharedLat)) return;
+        sharedLat = Double.NaN;
+        sharedLon = Double.NaN;
+        saveShared();
+        route = null;
+        routeSent = false;
+        android.util.Log.i("NavRoute", "shared route ended: " + why);
     }
 
     private static String gpx(double[] r, double dLat, double dLon) {

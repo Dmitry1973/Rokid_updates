@@ -166,9 +166,13 @@ final class MapRenderer {
         drawNorth(c, course, headingSource);
         MapStore.Route rr = store.route;
         if (rr != null && !rr.agree && headingSource != kz.rokid.navshared.HeadingFusion.SRC_NONE) {
-            text.setColor(LABEL);
-            text.setTextSize(17);
-            c.drawText("линия пути недоступна: идите по стрелкам", 16, top + 20, text);
+            text.setTextSize(18);
+            String msg = "линия пути недоступна: идите по стрелкам";
+            Paint bg = new Paint();
+            bg.setColor(Color.BLACK);
+            c.drawRect(8, top + 2, 16 + text.measureText(msg) + 8, top + 28, bg);
+            text.setColor(GREEN);
+            c.drawText(msg, 16, top + 21, text);
         }
         if (showScale) drawScale(c, view, zoom, drive);
         c.restore();
