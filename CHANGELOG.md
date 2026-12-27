@@ -1,5 +1,16 @@
 # Changelog
 
+## Navigation 0.1.3 + Nav bridge 0.1.3 (2026-12-27)
+- Hints froze or never appeared: OsmAnd fires its next-turn callback only when the position
+  passes a route point. The bridge now also polls OsmAnd `getAppInfo()` every second
+  (distance and type of the next two turns, street, remaining distance and time). This needs
+  the «Моя позиция» permission group in OsmAnd; the bridge and the glasses say so if it is off.
+- Bridge status shows the turn subscription, seconds since the last OsmAnd event and the
+  route data access.
+- Glasses: «затем ← налево через 300 м» line for the turn after next; arrows redrawn
+  (sharp turns no longer overlap, slight/keep turns stay inside their box).
+- Bridge: removed the false "no Rokid device" warning (RV101 advertises as Glasses_XXXX).
+
 ## Navigation 0.1.2 + Nav bridge 0.1.2 (2026-12-27)
 - Bluetooth roles swapped: the phone bridge now listens (secure + insecure RFCOMM) and the
   glasses connect to it, trying every bonded phone. The glasses never accepted the phone's

@@ -102,4 +102,30 @@ public class NavSharedTest {
         assertFalse(g.isActive(20000));
         assertFalse(g.toMessage(20000, 0).has(NavKeys.DIST));
     }
+
+    @Test
+    public void parsesOsmAndTurnXml() {
+        assertEquals(Maneuver.TR, Maneuver.parseXml("TR")[0]);
+        assertEquals(Maneuver.TSHL, Maneuver.parseXml("TSHL")[0]);
+        int[] r = Maneuver.parseXml("RNDB3");
+        assertEquals(Maneuver.RNDB, r[0]);
+        assertEquals(3, r[1]);
+        assertEquals(Maneuver.C, Maneuver.parseXml(null)[0]);
+        assertEquals(Maneuver.C, Maneuver.parseXml("EXIT5")[0]);
+    }
+
+    @Test
+    public void appInfoKeepsGuidanceAliveWithoutCallbacks() {
+        Guidance g = new Guidance();
+        g.setOsmAndState("ok");
+        g.onAppInfo(1000, 240, Maneuver.TL, 0, "ул. Абая", 1200, 840, Maneuver.TR, 300);
+        assertTrue(g.hasFreshAppInfo(2000));
+        NavMessage m = g.toMessage(2000, 12 * 60);
+        assertTrue(m.getBool(NavKeys.ACTIVE));
+        assertEquals(240, m.getInt(NavKeys.DIST, -1));
+        assertEquals("ул. Абая", m.get(NavKeys.STREET));
+        assertEquals(Maneuver.TR, m.getInt(NavKeys.NEXT_TURN, -1));
+        assertEquals(300, m.getInt(NavKeys.NEXT_DIST, -1));
+        assertEquals("12:14", m.get(NavKeys.ETA));
+    }
 }

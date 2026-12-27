@@ -65,6 +65,29 @@ public final class Maneuver {
         }
     }
 
+    /**
+     * Parses OsmAnd's TurnType.toXmlString(): "C", "TL", "TSLR", ..., "RNDB3", "RNLB2".
+     * Returns {turnType, exit}; unknown strings give straight ahead.
+     */
+    public static int[] parseXml(String s) {
+        if (s == null) return new int[] {C, 0};
+        s = s.trim();
+        String[] names = {"C", "TL", "TSLL", "TSHL", "TR", "TSLR", "TSHR", "KL", "KR", "TU", "TRU", "OFFR"};
+        for (int i = 0; i < names.length; i++) {
+            if (names[i].equals(s)) return new int[] {i + 1, 0};
+        }
+        if (s.startsWith("RNDB") || s.startsWith("RNLB")) {
+            int exit = 0;
+            try {
+                exit = Integer.parseInt(s.substring(4));
+            } catch (NumberFormatException ignored) {
+                // no exit number
+            }
+            return new int[] {s.startsWith("RNDB") ? RNDB : RNLB, exit};
+        }
+        return new int[] {C, 0};
+    }
+
     /** Short arrow glyph for one-line hints such as "затем ← налево". */
     public static String glyph(int turnType) {
         switch (arrow(turnType)) {

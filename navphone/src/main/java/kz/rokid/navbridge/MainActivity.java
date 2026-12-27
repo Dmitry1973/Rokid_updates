@@ -90,7 +90,7 @@ public class MainActivity extends Activity {
                 + "2. На очках откройте приложение «Навигация»: очки сами подключатся к телефону.\n"
                 + "3. Постройте маршрут в OsmAnd и нажмите «Старт» (или введите адрес здесь).\n"
                 + "Первый раз OsmAnd спросит разрешение. Если не спросил: OsmAnd → Меню → Плагины → "
-                + "«Мост навигации» → включить и разрешить «Навигация».");
+                + "«Мост навигации» → включить и разрешить «Навигация» и «Моя позиция».");
         help.setPadding(0, dp(16), 0, 0);
         root.addView(help);
 
@@ -173,6 +173,10 @@ public class MainActivity extends Activity {
             check(sb, BridgeService.glassesConnected, "Очки: " + BridgeService.statusGlasses);
             boolean osmOk = BridgeService.statusOsmAnd.startsWith("подключён");
             check(sb, osmOk, "OsmAnd: " + BridgeService.statusOsmAnd);
+            if (osmOk) {
+                boolean dataOk = !BridgeService.statusOsmAndData.contains("НЕТ ДОСТУПА");
+                check(sb, dataOk, BridgeService.statusOsmAndData);
+            }
             sb.append("\nПодсказка: ").append(BridgeService.statusGuidance);
         }
         status.setText(sb.toString());

@@ -42,6 +42,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static volatile String statusOsmAnd = "—";
     static volatile String statusGlasses = "—";
     static volatile String statusGuidance = "—";
+    /** OsmAnd data channels for the status screen. */
+    static volatile String statusOsmAndData = "—";
     static volatile boolean running;
     static volatile boolean glassesConnected;
 
@@ -52,6 +54,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private LocationManager lm;
     private Location lastLocation;
     private long lastSent;
+    private long lastCallbackAt = -1;
+    private long lastAppInfoAt = -1;
+    private boolean appInfoRefused;
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            pollOsmAnd();
+            handler.postDelayed(this, 1000);
+        }
+    };
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -72,6 +85,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         glasses.start();
         startGps();
         handler.postDelayed(tick, SEND_EVERY_MS);
+        handler.postDelayed(poll, 1000);
         statusGlasses = "открываю Bluetooth-порт…";
     }
 
@@ -151,9 +165,56 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     // ---- OsmAnd ---------------------------------------------------------------------------
 
+    /** Polls getAppInfo once a second; OsmAnd's turn callbacks alone are too sparse. */
+    private void pollOsmAnd() {
+        long now = System.currentTimeMillis();
+        if (OsmAndLink.STATE_OK.equals(osmand.state())) {
+            Bundle info = osmand.getAppInfo();
+            if (info == null) {
+                appInfoRefused = true;
+            } else {
+                appInfoRefused = false;
+                lastAppInfoAt = now;
+                Bundle turn = info.getBundle("turnInfo");
+                if (turn != null) {
+                    int dist = turn.getInt("next_turn_distance", -1);
+                    int[] tt = Maneuver.parseXml(turn.getString("next_turn_type"));
+                    String street = turn.getString("next_turn_name");
+                    int nextDist = -1;
+                    int nextTurn = -1;
+                    if (turn.containsKey("after_nextturn_type")) {
+                        nextTurn = Maneuver.parseXml(turn.getString("after_nextturn_type"))[0];
+                        int after = turn.getInt("after_nextturn_distance", -1);
+                        if (after > dist && dist >= 0) nextDist = after - dist;
+                    }
+                    guidance.onAppInfo(now, dist, tt[0], tt[1], street,
+                            info.getInt("leftDistance"), info.getInt("leftTime"), nextTurn, nextDist);
+                    statusGuidance = dist >= 0
+                            ? Fmt.distance(dist) + " " + Maneuver.text(tt[0], tt[1])
+                            + (street != null && street.length() > 0 ? ", " + street : "")
+                            : "маршрут есть, поворотов впереди нет";
+                    sendNow();
+                } else if (!guidance.isActive(now)) {
+                    statusGuidance = "OsmAnd: маршрут не построен";
+                }
+            }
+        }
+        guidance.setOsmAndState(OsmAndLink.STATE_OK.equals(osmand.state()) && appInfoRefused ? "noloc" : osmand.state());
+        StringBuilder sb = new StringBuilder();
+        sb.append("данные маршрута: ");
+        if (!OsmAndLink.STATE_OK.equals(osmand.state())) sb.append("—");
+        else if (appInfoRefused) sb.append("НЕТ ДОСТУПА: OsmAnd → Меню → Плагины → «Мост навигации» → включите «Моя позиция»");
+        else sb.append(lastAppInfoAt > 0 ? "ок" : "жду");
+        sb.append("\nподписка на повороты: ").append(osmand.navCallbackId() >= 0 ? "ок (№" + osmand.navCallbackId() + ")" : "нет");
+        sb.append(", событий: ").append(lastCallbackAt < 0 ? "не было" : ((now - lastCallbackAt) / 1000) + " с назад");
+        statusOsmAndData = sb.toString();
+    }
+
     @Override
     public void onDirection(Bundle info) {
         long now = System.currentTimeMillis();
+        lastCallbackAt = now;
+        if (guidance.hasFreshAppInfo(now)) return; // polled data is more complete
         String street = info.containsKey("streetName") ? info.getString("streetName", "") : null;
         Integer leftDist = info.containsKey("leftDistance") ? Integer.valueOf(info.getInt("leftDistance")) : null;
         Integer leftTime = info.containsKey("leftTime") ? Integer.valueOf(info.getInt("leftTime")) : null;
@@ -178,7 +239,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (OsmAndLink.STATE_OK.equals(state)) statusOsmAnd = "подключён (" + osmand.packageName() + ")";
         else if (OsmAndLink.STATE_NONE.equals(state)) statusOsmAnd = "не найден, установите OsmAnd+";
         else if (OsmAndLink.STATE_OFF.equals(state)) {
-            statusOsmAnd = "нет доступа: OsmAnd → Меню → Плагины → «Мост навигации» → включить, разрешить «Навигация»";
+            statusOsmAnd = "нет доступа: OsmAnd → Меню → Плагины → «Мост навигации» → включить, разрешить «Навигация» и «Моя позиция»";
         } else statusOsmAnd = "подключение…";
         updateNotification();
         sendNow();

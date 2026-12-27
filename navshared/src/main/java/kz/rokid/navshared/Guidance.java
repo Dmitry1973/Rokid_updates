@@ -31,6 +31,10 @@ public final class Guidance {
     private int routeTime = -1;
     private long routeAt = -1;
 
+    private int nextTurn = -1;
+    private int nextDist = -1;
+    private long appInfoAt = -1;
+
     private long arrivedAt = -1;
     private int speedKmh = -1;
     private long speedAt = -1;
@@ -55,6 +59,39 @@ public final class Guidance {
             this.leftTime = leftTime;
         }
         if (arrivedAt >= 0 && now - arrivedAt > 5000) arrivedAt = -1; // a new route started
+    }
+
+    /**
+     * Polled OsmAnd state (getAppInfo, about once a second): the reliable source, because
+     * OsmAnd fires next-turn callbacks only when the position passes a route point.
+     *
+     * @param distanceTo distance to the next turn, or -1 if OsmAnd has no next turn
+     * @param nextTurnType turn after the next one, -1 if none
+     * @param nextDistance distance between the two turns, -1 if unknown
+     */
+    public void onAppInfo(long now, int distanceTo, int turnType, int exit, String street,
+                          int leftDistance, int leftTime, int nextTurnType, int nextDistance) {
+        appInfoAt = now;
+        lastDirectionAt = now;
+        if (distanceTo >= 0) {
+            this.distance = distanceTo;
+            this.turnType = turnType;
+            this.exit = exit;
+            this.street = street != null && street.trim().length() > 0 ? street.trim() : null;
+        }
+        this.nextTurn = nextTurnType;
+        this.nextDist = nextDistance;
+        if (leftDistance > 0 || leftTime > 0) {
+            hasLeftFields = true;
+            this.leftDistance = leftDistance;
+            this.leftTime = leftTime;
+        }
+        if (arrivedAt >= 0 && now - arrivedAt > 5000 && leftDistance > 50) arrivedAt = -1;
+    }
+
+    /** True when getAppInfo data arrived recently, so callbacks must not overwrite it. */
+    public boolean hasFreshAppInfo(long now) {
+        return appInfoAt >= 0 && now - appInfoAt < 3000;
     }
 
     /** Voice prompt from OsmAnd: raw command tokens and the phrases it spoke. */
@@ -127,6 +164,10 @@ public final class Guidance {
         m.put(NavKeys.EXIT, exit);
         m.put(NavKeys.STREET, street);
         m.put(NavKeys.SAY, say);
+        if (nextTurn > 0) {
+            m.put(NavKeys.NEXT_TURN, nextTurn);
+            if (nextDist >= 0) m.put(NavKeys.NEXT_DIST, nextDist);
+        }
         if (hasLeftFields) m.put(NavKeys.LEFT_DIST, leftDistance);
         int lt = leftTimeAt(now);
         if (lt >= 0) {

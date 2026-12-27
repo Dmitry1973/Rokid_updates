@@ -96,6 +96,10 @@ final class NavView extends View {
                     big(c, "OsmAnd закрыт", 120);
                     line(c, "Разрешите «Мост навигации»:", 175, 24, DIM, false);
                     line(c, "OsmAnd → Меню → Плагины", 207, 24, DIM, false);
+                } else if ("noloc".equals(osm)) {
+                    big(c, "Нет доступа", 120);
+                    line(c, "OsmAnd → Меню → Плагины →", 175, 24, DIM, false);
+                    line(c, "«Мост навигации» → «Моя позиция»", 207, 24, DIM, false);
                 } else if ("wait".equals(osm)) {
                     big(c, "Жду OsmAnd…", 120);
                 } else {
@@ -153,6 +157,14 @@ final class NavView extends View {
             text.setColor(color);
             c.drawText(street, 16, y, text);
             y += 40;
+        }
+        int nextTurn = m.getInt(NavKeys.NEXT_TURN, -1);
+        if (nextTurn > 0 && !stale) {
+            int nd = m.getInt(NavKeys.NEXT_DIST, -1);
+            String then = "затем " + Maneuver.glyph(nextTurn) + " " + Maneuver.text(nextTurn, 0)
+                    + (nd >= 0 ? " через " + Fmt.distance(nd) : "");
+            line(c, then, y, 24, DIM, false);
+            y += 34;
         }
         if (drive) {
             speedBig(c, y + 50);
@@ -282,7 +294,7 @@ final class NavView extends View {
         shape.setColor(color);
         shape.setStyle(Paint.Style.STROKE);
         shape.setStrokeCap(Paint.Cap.BUTT);
-        shape.setStrokeJoin(Paint.Join.MITER);
+        shape.setStrokeJoin(Paint.Join.ROUND);
         float sw = size * 0.15f;
         shape.setStrokeWidth(sw);
         float cx = x + size / 2f;
@@ -346,14 +358,19 @@ final class NavView extends View {
             }
             default: {
                 float angle = angleOf(a);
-                boolean keep = a == Maneuver.Arrow.KEEP_LEFT || a == Maneuver.Arrow.KEEP_RIGHT;
-                float bendY = y + size * (keep ? 0.55f : 0.45f);
+                float abs = Math.abs(angle);
+                float side = Math.signum(angle);
+                // bend height, stem offset and branch length per turn sharpness (tuned on a render)
+                float bendY = y + size * (abs <= 30 ? 0.62f : abs < 90 ? 0.5f : abs == 90 ? 0.45f : 0.18f);
                 float sx = cx;
-                if (Math.abs(angle) >= 90) sx = cx - Math.signum(angle) * size * 0.22f; // room for the head
+                if (abs == 90) sx = cx - side * size * 0.22f;
+                else if (abs > 90) sx = cx - side * size * 0.05f;
+                else if (abs > 0) sx = cx - side * size * 0.12f;
                 path.reset();
                 path.moveTo(sx, bottom);
                 path.lineTo(sx, bendY);
-                float len = angle == 0 ? size * 0.25f : size * (Math.abs(angle) > 90 ? 0.38f : 0.42f);
+                float len = angle == 0 ? size * 0.25f
+                        : size * (abs <= 30 ? 0.3f : abs < 90 ? 0.34f : abs == 90 ? 0.36f : 0.5f);
                 double rad = Math.toRadians(angle);
                 float ex = sx + (float) Math.sin(rad) * len;
                 float ey = bendY - (float) Math.cos(rad) * len;

@@ -25,6 +25,10 @@ public final class NavKeys {
     public static final String EXIT = "ex";
     /** Street after the maneuver, may be missing. */
     public static final String STREET = "st";
+    /** Turn type of the maneuver after the next one, may be missing. */
+    public static final String NEXT_TURN = "ntt";
+    /** Distance from the next maneuver to the one after it, meters, may be missing. */
+    public static final String NEXT_DIST = "nd";
     /** Last phrase spoken by the navigator, may be missing. */
     public static final String SAY = "say";
     /** Distance left to the destination, meters (-1 unknown). */

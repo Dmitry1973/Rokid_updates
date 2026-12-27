@@ -51,6 +51,7 @@ final class OsmAndLink implements ServiceConnection {
     private static final int TX_NAVIGATE_SEARCH = IBinder.FIRST_CALL_TRANSACTION + 42;
     private static final int TX_REGISTER_NAV = IBinder.FIRST_CALL_TRANSACTION + 65;
     private static final int TX_REGISTER_VOICE = IBinder.FIRST_CALL_TRANSACTION + 71;
+    private static final int TX_GET_APP_INFO = IBinder.FIRST_CALL_TRANSACTION + 78;
 
     private static final int CB_UPDATE_NAVIGATION_INFO = IBinder.FIRST_CALL_TRANSACTION + 4;
     private static final int CB_ON_VOICE_ROUTER_NOTIFY = IBinder.FIRST_CALL_TRANSACTION + 6;
@@ -84,6 +85,37 @@ final class OsmAndLink implements ServiceConnection {
 
     String state() {
         return state;
+    }
+
+    long navCallbackId() {
+        return navCallbackId;
+    }
+
+    /**
+     * getAppInfo(): position, remaining time/distance and next turns ("turnInfo" bundle).
+     * Needs the "My location" permission group in OsmAnd. Returns null if refused or unbound.
+     */
+    Bundle getAppInfo() {
+        IBinder r = remote;
+        if (r == null) return null;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(API);
+            r.transact(TX_GET_APP_INFO, data, reply, 0);
+            reply.readException();
+            if (reply.readInt() == 0) return null;
+            Bundle b = reply.readBundle(OsmAndLink.class.getClassLoader());
+            if (b != null) b.size(); // unparcel while the reply is valid
+            return b;
+        } catch (RemoteException e) {
+            return null;
+        } catch (RuntimeException e) {
+            return null; // e.g. an unknown parcelable inside the bundle
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
     }
 
     String packageName() {
