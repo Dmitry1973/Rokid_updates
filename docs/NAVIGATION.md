@@ -4,8 +4,8 @@ Two apps work together:
 
 | Module | App | ID | Runs on |
 |---|---|---|---|
-| `navglasses` | «Навигация» 0.6.1 | `kz.rokid.nav` | Rokid RV101 glasses |
-| `navphone` | «Мост навигации» 0.5.9 | `kz.rokid.navbridge` | Android phone |
+| `navglasses` | «Навигация» 0.6.2 | `kz.rokid.nav` | Rokid RV101 glasses |
+| `navphone` | «Мост навигации» 0.5.10 | `kz.rokid.navbridge` | Android phone |
 | `navshared` | protocol, maneuver texts, formatting | (source set of both) | — |
 
 The glasses have no GPS and no magnetometer, so routing and position come from the phone.
@@ -81,13 +81,13 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   - the GPS course while moving ≥ 3 km/h with a steady head, when two fixes in a row agree
     within 30°; this wins for at least a minute;
   - otherwise the phone compass (rotation vector, key `az` in `nav`), sent only while the
-    phone screen is on. It gives the first alignment only (refreshed after 5 min or by menu
+    phone screen is on. It gives the first alignment only (again only by menu
     «Выровнять по телефону»): pulling it continuously dragged the map to the phone direction.
   Temple gestures freeze the heading for 1 s.
 - **Head pitch** (`PitchCamera`, 0.6): with «Наклон 3D: по голове» looking up flattens the 3D
   camera (farther ahead), looking down steepens it. Neutral follows the head over ~30 s, 4°
   dead zone; tilt 20–80° around 45°. No effect in the top view.
-  The offset is dropped after 10 min (gyro drift). Without one: last GPS course, then north up
+  The offset is kept until GPS course or the menu changes it. Without one: last GPS course, then north up
   with the hint «север вверху: пройдитесь или возьмите телефон».
 - **Menu.** «‹ К карте» first (Back also closes the menu); «Закрыть навигацию» last, needs a
   second OK, and never stops the route in OsmAnd. Map region and route line are kept for the

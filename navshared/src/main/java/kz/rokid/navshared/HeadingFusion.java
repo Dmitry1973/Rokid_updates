@@ -44,8 +44,6 @@ public final class HeadingFusion {
     static final long HOLD_MS = 1000;
     /** Head slower than this (deg/s) counts as steady for a compass alignment. */
     static final double STEADY_RATE = 8;
-    /** A compass alignment is refreshed after this long (gyro drift is slow). */
-    static final long COMPASS_REFRESH_MS = 5 * 60 * 1000L;
 
     /** Head yaw from the gyro, degrees (any zero). */
     public void onHead(double yawDeg, long now) {
@@ -82,11 +80,12 @@ public final class HeadingFusion {
         if (azimuth < 0 || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > STEADY_RATE) return;
         if (now < holdUntil) return;
         // The phone points wherever the hand holds it, not where the head looks, so it may
-        // only give the first alignment (or refresh an old one), never pull it continuously:
+        // only give the first alignment (or one asked for in the menu), never pull it continuously:
         // that dragged the map back to the phone direction after each head turn.
-        boolean stale = Double.isNaN(offset) || now - offsetAt > COMPASS_REFRESH_MS || compassWanted;
+        // no timed refresh: on the device it turned the map by 77° at once with the head still
+        boolean stale = Double.isNaN(offset) || compassWanted;
         if (!stale) return;
-        if (!compassWanted && offsetFromGps && now - offsetAt < OFFSET_TTL_MS) return;
+        if (!compassWanted && offsetFromGps) return;
         compassWanted = false;
         offset = wrap(azimuth - yaw);
         offsetAt = now;
@@ -133,12 +132,13 @@ public final class HeadingFusion {
             // the same way (-2..-3 deg per swipe) and added up; the map just resumes
             holdUntil = 0;
         }
-        if (mode == MODE_HEAD && !Double.isNaN(offset) && now < holdUntil && now - offsetAt < OFFSET_TTL_MS) {
+        if (mode == MODE_HEAD && !Double.isNaN(offset) && now < holdUntil) {
             source = SRC_HEAD;
             return norm(holdYaw + offset);
         }
-        if (mode == MODE_HEAD && !Double.isNaN(offset) && !Double.isNaN(yaw) && now - offsetAt < OFFSET_TTL_MS
-                && now - yawAt < 2000) {
+        // the alignment is kept until GPS course or the menu changes it (game rotation vector
+        // drifts slowly; dropping it after a timeout made the map jump)
+        if (mode == MODE_HEAD && !Double.isNaN(offset) && !Double.isNaN(yaw) && now - yawAt < 2000) {
             source = SRC_HEAD;
             return norm(yaw + offset);
         }

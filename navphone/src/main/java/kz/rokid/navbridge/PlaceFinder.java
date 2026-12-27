@@ -184,7 +184,8 @@ final class PlaceFinder {
             }
             String where = tags.optString("addr:street", tags.optString("addr:place",
                     tags.optString("addr:suburb", tags.optString("addr:quarter", d + " мкр"))));
-            p.name = where + ", " + house;
+            String own = tags.optString("name", "");
+            p.name = own.length() > 0 ? own : where + ", " + house;
             p.city = tags.optString("addr:city", "");
             if (house.equalsIgnoreCase(h) || (hn >= 0 && leadingInt(house) == hn && house.matches("\\d+"))) {
                 exact.add(p);
@@ -283,7 +284,9 @@ final class PlaceFinder {
                 if (a != null && a.has("house_number")) {
                     String road = a.optString("road", a.optString("suburb", a.optString("quarter",
                             a.optString("neighbourhood", ""))));
-                    p.name = (road.length() > 0 ? road + ", " : "") + a.optString("house_number");
+                    String addr = (road.length() > 0 ? road + ", " : "") + a.optString("house_number");
+                    // a named place (hotel, shop) keeps its name; the address is the fallback
+                    p.name = nm.length() > 0 ? nm : addr;
                 } else {
                     p.name = nm.length() > 0 ? nm : parts[0];
                 }

@@ -192,7 +192,7 @@ final class NavView extends View {
             text.setColor(DIM);
             float maxW = 448 - batteryW - 16;
             while (d.length() > 4 && text.measureText(d) > maxW) d = d.substring(0, d.length() - 2) + "…";
-            c.drawText(d, 16, 54, text);
+            c.drawText(d, 16, 56, text);
         }
 
         int color = stale ? DIM : GREEN;
@@ -270,11 +270,11 @@ final class NavView extends View {
                 + (glassesBattery >= 0 && phone >= 0 ? " · " : "")
                 + (phone >= 0 ? "тел " + phone + "%" : "");
         text.setTypeface(normal);
-        text.setTextSize(17);
+        text.setTextSize(21);
         boolean low = (glassesBattery >= 0 && glassesBattery <= 15) || (phone >= 0 && phone <= 15);
         text.setColor(low ? GREEN : DIM);
         batteryW = text.measureText(s);
-        c.drawText(s, 464 - batteryW, 54, text);
+        c.drawText(s, 464 - batteryW, 56, text);
     }
 
     private void header(Canvas c, String left, String right) {

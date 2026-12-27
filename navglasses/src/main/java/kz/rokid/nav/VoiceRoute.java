@@ -174,7 +174,11 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     void onGoResult(NavMessage m) {
         // a late answer after our own timeout still counts: the route may well be built
-        if (state != START && !(state == RESULT && timedOut)) return;
+        if (state != START && !(state == RESULT && timedOut)) {
+            android.util.Log.i("NavVoice", "go result ignored in state " + state);
+            return;
+        }
+        android.util.Log.i("NavVoice", "go " + goAttempt + " result " + m.getBool(NavKeys.OK) + (timedOut ? " (late)" : ""));
         timedOut = false;
         state = RESULT;
         items.clear();
@@ -312,6 +316,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             @Override
             public void run() {
                 if (state == START && attempt == goAttempt) {
+                    android.util.Log.i("NavVoice", "go " + attempt + " timed out");
                     failed("Телефон не ответил");
                     timedOut = true;
                 }

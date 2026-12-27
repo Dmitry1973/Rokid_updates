@@ -1,6 +1,6 @@
 # Changelog
 
-## Navigation 0.6.1 + Nav bridge 0.5.9 (2026-12-27)
+## Navigation 0.6.2 + Nav bridge 0.5.10 (2026-12-27; 0.6.1 + 0.5.9 were the first cut)
 - Changing the destination by voice while a route runs: the glasses said «Маршрут построен»
   and showed «Телефон не ответил» for the same attempt. The glasses gave up after 30 s while
   the phone may wait up to ~26 s for OsmAnd (plus the place lookup), and a timer of an earlier
@@ -11,7 +11,14 @@
 - Guidance shows «→ place» (key `dn`) when OsmAnd's destination is the place chosen on the
   glasses; distance left stays in the header.
 - Battery line «очки N% · тел N%» drawn brighter: it was too faint to see on the HUD.
-- NavRoute log: go results, destination changes.
+- NavRoute log: go results, destination changes. NavVoice logs go timeouts, late and ignored
+  results.
+- No timed compass refresh any more (after 5 min it turned the map by 77° at once with the
+  head still), and the head alignment no longer expires after 10 min; only the GPS course or
+  menu «Выровнять по телефону» change it.
+- Place names: a named place with a house number (hotel, shop) shows its OSM name, e.g.
+  «Holiday Inn - Seaside», not «Самал микрорайон, 28/1».
+- Battery and destination line larger (21 px).
 - Temple gestures still hold the heading for 1 s but no longer absorb the yaw change of that
   second: on the device it always went the same way and added up. NavHead logs camera tilt.
 
