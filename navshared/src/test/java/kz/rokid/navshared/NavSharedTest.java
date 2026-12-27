@@ -190,4 +190,20 @@ public class NavSharedTest {
         f.onHead(-100, 4200);
         assertEquals(340, f.heading(HeadingFusion.MODE_HEAD, 4200));
     }
+
+    @Test
+    public void spokenAddresses() {
+        assertEquals("7 микрорайон дом 10", AddressWords.normalize("седьмой микрорайон, дом десять"));
+        assertEquals("25 микрорайон 3", AddressWords.normalize("двадцать пятый мкр 3"));
+        assertEquals("проспект абая 10", AddressWords.normalize("Проспект Абая десять"));
+        String[] md = AddressWords.microdistrict(AddressWords.normalize("седьмой микрорайон, дом десять"));
+        assertEquals("7", md[0]);
+        assertEquals("10", md[1]);
+        md = AddressWords.microdistrict(AddressWords.normalize("7-й микрорайон, 10"));
+        assertEquals("7", md[0]);
+        assertEquals("10", md[1]);
+        md = AddressWords.microdistrict("7-10");
+        assertEquals("10", md[1]);
+        assertEquals(null, AddressWords.microdistrict("проспект абая 10"));
+    }
 }

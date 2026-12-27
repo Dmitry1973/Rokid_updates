@@ -281,6 +281,31 @@ final class MapFetcher {
         return null;
     }
 
+    /** One quick Overpass request (address search); null on failure. Blocking. */
+    static String quickQuery(String q) {
+        for (String server : SERVERS) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(server).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(25000);
+                c.setDoOutput(true);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                c.setRequestProperty("User-Agent", "RokidNavBridge/0.5");
+                OutputStream os = c.getOutputStream();
+                os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
+                os.close();
+                if (c.getResponseCode() == 200) return readAll(c.getInputStream());
+            } catch (IOException ignored) {
+                // next server
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+        return null;
+    }
+
     static List<RawWay> parse(String json) throws Exception {
         JSONArray els = new JSONObject(json).getJSONArray("elements");
         List<RawWay> out = new ArrayList<RawWay>();

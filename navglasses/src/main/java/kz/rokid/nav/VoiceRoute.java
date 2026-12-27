@@ -25,7 +25,10 @@ final class VoiceRoute implements VoiceInput.Listener {
         void voiceSetMode(boolean drive);
     }
 
-    private static final int IDLE = 0, ASK_PLACE = 1, SEARCH = 2, PICK = 3, ASK_MODE = 4, START = 5, RESULT = 6;
+    private static final int IDLE = 0, ASK_PLACE = 1, SEARCH = 2, PICK = 3, ASK_MODE = 4, START = 5, RESULT = 6,
+            CONFIRM_FAR = 7;
+    /** Places farther than this need an explicit "да". */
+    private static final int FAR_M = 50000;
     private static final String[] MODE_ITEMS = {"Пешком", "На машине", "Транспорт"};
     private static final String[] MODE_PROFILES = {NavKeys.PROFILE_WALK, NavKeys.PROFILE_CAR, NavKeys.PROFILE_TRANSIT};
 
@@ -77,7 +80,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     // ---- ring -----------------------------------------------------------------------------
 
     void onWheel(int dir) {
-        if (items.isEmpty() || (state != PICK && state != ASK_MODE)) return;
+        if (items.isEmpty() || (state != PICK && state != ASK_MODE && state != CONFIRM_FAR)) return;
         stopAudio();
         sel = (sel + dir + items.size()) % items.size();
         status = "нажмите, чтобы выбрать";
@@ -96,6 +99,11 @@ final class VoiceRoute implements VoiceInput.Listener {
             case ASK_MODE:
                 stopAudio();
                 chooseMode(sel);
+                break;
+            case CONFIRM_FAR:
+                stopAudio();
+                if (sel == 0) confirmedPlace();
+                else start();
                 break;
             case RESULT:
                 close();
@@ -121,7 +129,8 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         for (String[] p : places) {
             int d = parse(p[4]);
-            items.add(p[0] + (d >= 0 ? " · " + Fmt.distance(d) : ""));
+            String city = p[1] == null || p[1].length() == 0 ? "" : " · " + p[1];
+            items.add(p[0] + city + (d >= 0 ? " · " + Fmt.distance(d) : ""));
         }
         items.add("Искать в OsmAnd: «" + query + "»");
         sel = 0;
@@ -134,7 +143,9 @@ final class VoiceRoute implements VoiceInput.Listener {
             return;
         }
         title = places.size() == 1 ? "Это место?" : "Какое место?";
-        askAndListen(places.size() == 1 ? places.get(0)[0] + ". Верно?" : "Нашёл " + places.size() + ". Какое?");
+        int d0 = parse(places.get(0)[4]);
+        String far = d0 > FAR_M ? ", это далеко, " + Fmt.distance(d0) : "";
+        askAndListen(places.size() == 1 ? places.get(0)[0] + far + ". Верно?" : "Нашёл " + places.size() + ". Какое?");
     }
 
     void onGoResult(NavMessage m) {
@@ -179,6 +190,12 @@ final class VoiceRoute implements VoiceInput.Listener {
             } else {
                 retry("не понял: «" + text + "»", "Скажите да, или номер");
             }
+        } else if (state == CONFIRM_FAR) {
+            int c = VoiceWords.parseChoice(text, 1);
+            // only a clear "да" goes on; anything else is not a yes
+            if (c == 0) confirmedPlace();
+            else if (c == VoiceWords.CANCEL) start();
+            else retry("не понял: «" + text + "»", "Скажите да или нет");
         } else if (state == ASK_MODE) {
             String p = VoiceWords.parseMode(text);
             int i = -1;
@@ -194,7 +211,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         if (state == ASK_PLACE) {
             status = message + " · нажмите, чтобы повторить";
             host.voiceChanged();
-        } else if (state == PICK || state == ASK_MODE) {
+        } else if (state == PICK || state == ASK_MODE || state == CONFIRM_FAR) {
             retry(message, null);
         }
     }
@@ -209,7 +226,23 @@ final class VoiceRoute implements VoiceInput.Listener {
             String[] p = places.get(i);
             places.clear();
             places.add(p);
+            int d = parse(p[4]);
+            if (d > FAR_M) {
+                state = CONFIRM_FAR;
+                misses = 0;
+                title = "Далеко: " + Fmt.distance(d);
+                items.clear();
+                items.add("Да, " + p[0] + (p[1].length() > 0 ? ", " + p[1] : ""));
+                items.add("Нет, сказать заново");
+                sel = 1; // the safe choice is preselected
+                askAndListen((p[1].length() > 0 ? p[1] + ", " : "") + Fmt.distance(d) + ". Точно туда?");
+                return;
+            }
         }
+        confirmedPlace();
+    }
+
+    private void confirmedPlace() {
         state = ASK_MODE;
         misses = 0;
         title = places.isEmpty() ? "OsmAnd: «" + query + "»" : places.get(0)[0];

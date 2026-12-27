@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## Navigation 0.5.6 + Nav bridge 0.5.6 (2026-12-27)
+- Voice place search built a route to Astrakhan for «седьмой микрорайон, дом десять» in
+  Aktau. Now: number words become digits («7 микрорайон дом 10»); the Aktau form
+  «N микрорайон, дом H» (or «N-H») first looks for OSM addresses with house number H whose
+  address names district N within 25 km (Overpass); then Nominatim inside ~15 km, then
+  ~150 km, then anywhere, with several spellings. Each option shows the city and distance.
+  A place farther than 50 km needs an explicit «да» on a separate step («Нет» is
+  preselected).
 - Bridge «Остановить» now stops only until the next boot, update or glasses connect; a new
   checkbox «Запускать мост сам» (on by default) controls auto-start.
 - Glasses without a link say «Запустите мост на телефоне» in large text.
