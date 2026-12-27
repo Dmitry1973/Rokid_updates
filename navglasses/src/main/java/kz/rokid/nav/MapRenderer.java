@@ -538,7 +538,10 @@ final class MapRenderer {
         text.setColor(GREEN);
         text.setTextSize(19);
         c.drawText("я", mx + 12, my + 22, text);
-        c.drawText("цель", fx + 22, fy - 6, text);
+        // label away from the line: on the side the route does not come from
+        float lw = text.measureText("цель");
+        boolean leftSide = fx > mx;
+        c.drawText("цель", leftSide ? fx - lw - 8 : fx + 22, fy - 32, text);
         text.setColor(LABEL);
         text.setTextSize(20);
         String head = "весь маршрут" + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + " · север вверху";

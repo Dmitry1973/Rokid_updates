@@ -35,7 +35,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private static final int ITEM_STREETS = 7;
     private static final int ITEM_NUMBERS = 8;
     private static final int ITEM_ALIGN = 9;
-    private static final int ITEM_EXIT = 10;
+    private static final int ITEM_SHARED = 10;
+    private static final int ITEM_EXIT = 11;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -279,6 +280,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
         view.menuItems.add("Выровнять по телефону");
+        view.menuItems.add(sharedRoute() ? "Маршрут голосом: общий с OsmAnd" : "Маршрут голосом: строит OsmAnd");
         view.menuItems.add("Закрыть навигацию");
         exitArmed = false;
     }
@@ -322,6 +324,9 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 else if (NavKeys.isTravelProfile(view.osmProfile)) {
                     applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
                 }
+                break;
+            case ITEM_SHARED:
+                e.putBoolean("sharedRoute", !sharedRoute());
                 break;
             case ITEM_OVERVIEW:
                 view.menuOpen = false;
@@ -397,6 +402,11 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     @Override
     public void voiceChanged() {
         view.invalidate();
+    }
+
+    @Override
+    public boolean sharedRoute() {
+        return prefs.getBoolean("sharedRoute", true);
     }
 
     @Override

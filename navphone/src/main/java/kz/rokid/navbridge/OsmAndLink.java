@@ -52,6 +52,8 @@ final class OsmAndLink implements ServiceConnection {
 
 
     private static final int TX_NAVIGATE = IBinder.FIRST_CALL_TRANSACTION + 31;
+    private static final int TX_NAVIGATE_GPX = IBinder.FIRST_CALL_TRANSACTION + 32;
+    private static final int TX_REMOVE_GPX = IBinder.FIRST_CALL_TRANSACTION + 33;
     private static final int TX_GET_PREFERENCE = IBinder.FIRST_CALL_TRANSACTION + 94;
     private static final int TX_REGISTER_NAV = IBinder.FIRST_CALL_TRANSACTION + 65;
     private static final int TX_REGISTER_VOICE = IBinder.FIRST_CALL_TRANSACTION + 71;
@@ -305,6 +307,53 @@ final class OsmAndLink implements ServiceConnection {
             data.writeInterfaceToken(API);
             writeParams(data, params);
             remote.transact(TX_NAVIGATE, data, reply, 0);
+            reply.readException();
+            return reply.readInt() != 0;
+        } catch (RemoteException e) {
+            return false;
+        } catch (RuntimeException e) {
+            return false;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /**
+     * Makes OsmAnd follow the given GPX track (our route line), so phone and glasses show the
+     * same path. OsmAnd saves it under tracks/import/ with this name (or a numbered variant).
+     */
+    boolean navigateGpx(String gpx, String fileName) {
+        Bundle params = new Bundle();
+        params.putString("data", gpx);
+        params.putParcelable("uri", null);
+        params.putBoolean("force", true);
+        params.putBoolean("needLocationPermission", false);
+        params.putBoolean("passWholeRoute", true);
+        params.putBoolean("snapToRoad", false);
+        params.putString("snapToRoadMode", null);
+        params.putInt("snapToRoadThreshold", 0);
+        params.putString("fileName", fileName);
+        return call(TX_NAVIGATE_GPX, params);
+    }
+
+    /** Deletes a GPX file that an earlier navigateGpx saved. */
+    boolean removeGpx(String fileName) {
+        Bundle params = new Bundle();
+        params.putString("fileName", fileName);
+        params.putString("relativePath", "import");
+        return call(TX_REMOVE_GPX, params);
+    }
+
+    private boolean call(int code, Bundle params) {
+        IBinder r = remote;
+        if (r == null) return false;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(API);
+            writeParams(data, params);
+            r.transact(code, data, reply, 0);
             reply.readException();
             return reply.readInt() != 0;
         } catch (RemoteException e) {

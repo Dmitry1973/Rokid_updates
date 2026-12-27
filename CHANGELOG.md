@@ -1,5 +1,21 @@
 # Changelog
 
+## Navigation 0.6.4 + Nav bridge 0.5.12 (2026-12-27)
+- One shared route for routes started from the glasses (menu «Маршрут голосом: общий с
+  OsmAnd», default on): after `navigate()` sets OsmAnd's profile and destination, the bridge
+  fetches the OSRM line and hands it to OsmAnd with `navigateGpx` (AIDL FCT+32, track
+  followed as is, no snapping). OsmAnd guides along exactly the line the glasses draw.
+  Leaving it for 30 s (> 40 m) fetches a new line from here and hands it to both. Old track
+  files (tracks/import/rokid_route_*.gpx) are removed with `removeGpx` (FCT+33). Without
+  network or if OSRM fails, OsmAnd keeps its own route from `navigate()`.
+- Routes OsmAnd computed itself (started on the phone, or offline): length alone accepted a
+  wrong line on device (2092 vs 2149 m, opposite first turns round the same block). The line
+  is now drawn only when, besides the length, OsmAnd's next left/right turn within 1 km is the
+  line's first turn (same side, distance ±30 %, at least ±40 m). The alternative is chosen by
+  that turn first, then by length; every alternative's length and first turn are logged.
+  Off-route refetches only for a line that matches.
+- Overview: the «цель» label sits on the side away from the line.
+
 ## Navigation 0.6.3 + Nav bridge 0.5.11 (2026-12-27)
 - The route line on the glasses could differ from OsmAnd's route (it led to a big crossing
   while OsmAnd went between the houses). OsmAnd's API has no route geometry, so the line is

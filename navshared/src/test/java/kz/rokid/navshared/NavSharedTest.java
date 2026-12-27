@@ -261,4 +261,20 @@ public class NavSharedTest {
         for (int i = 0; i < 50; i++) p.onPitch(-30, t += 20); // look down 20 deg
         assertTrue(p.tilt(45) > 60);
     }
+
+    @Test
+    public void firstTurnOfRouteLine() {
+        // north 100 m (in 4 points), then west 100 m: a left turn after ~100 m
+        double lat0 = 43.65, lon0 = 51.15;
+        double dLat = 100 / 111195.0;
+        double dLon = 100 / (111195.0 * Math.cos(Math.toRadians(lat0)));
+        double[] r = {lat0, lon0, lat0 + dLat / 3, lon0, lat0 + 2 * dLat / 3, lon0, lat0 + dLat, lon0,
+                lat0 + dLat, lon0 - dLon};
+        double[] t = RouteShape.firstTurn(r, lat0, lon0, 35);
+        assertEquals(100, Math.round(t[0] / 10) * 10);
+        assertEquals(-1, (int) t[1]);
+        // south first, then east: right turn
+        double[] r2 = {lat0, lon0, lat0 - dLat, lon0, lat0 - dLat, lon0 - dLon};
+        assertEquals(1, (int) RouteShape.firstTurn(r2, lat0, lon0, 35)[1]);
+    }
 }

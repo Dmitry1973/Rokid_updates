@@ -57,6 +57,8 @@ public final class NavKeys {
     /** Route message: OsmAnd's destination, E6. */
     public static final String DEST_LAT = "dla";
     public static final String DEST_LON = "dlo";
+    /** Go: 1 = one shared route (the bridge's line is handed to OsmAnd as a GPX track). */
+    public static final String SHARED = "gx";
     /** Request number of a go, echoed in its go result. */
     public static final String REQUEST = "rq";
     /** Destination name, when OsmAnd's destination is the place chosen on the glasses. */

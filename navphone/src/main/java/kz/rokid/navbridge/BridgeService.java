@@ -29,6 +29,7 @@ import kz.rokid.navshared.MapFeature;
 import kz.rokid.navshared.Maneuver;
 import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
+import kz.rokid.navshared.RouteShape;
 
 /**
  * Foreground service: OsmAnd guidance + phone GPS speed -> Bluetooth -> glasses.
@@ -141,6 +142,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private boolean routeSent;
     /** OsmAnd's distance left, meters, or -1. */
     private volatile int osmLeft = -1;
+    private volatile int osmTurnDist = -1;
+    private volatile int osmTurnType = -1;
+    /** Destination of the route we handed to OsmAnd as GPX (shared route), or NaN. */
+    private volatile double sharedLat = Double.NaN, sharedLon = Double.NaN;
+    private volatile String sharedProfile = "foot";
+    private String sharedFile;
+    private long sharedAt;
     /** Whether the line was last sent as agreeing with OsmAnd. */
     private boolean routeAgreeSent;
     private long mapFailAt;
@@ -399,6 +407,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
     private void goFromGlasses(NavMessage m) {
         final String req = m.get(NavKeys.REQUEST, "");
+        final boolean shared = m.getBool(NavKeys.SHARED);
         final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
         final boolean coords = m.has(NavKeys.LAT);
         final double lat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
@@ -441,6 +450,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     return;
                 }
                 checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, 0);
+                if (coords && shared) {
+                    final String rp = NavKeys.PROFILE_CAR.equals(profile) ? "car" : "foot";
+                    mapHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            startShared(rp, lat, lon, here);
+                        }
+                    });
+                } else {
+                    sharedLat = Double.NaN;
+                }
             }
         }, 2000);
     }
@@ -547,6 +567,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 if (turn != null) {
                     int dist = turn.getInt("next_turn_distance", -1);
                     int[] tt = Maneuver.parseXml(turn.getString("next_turn_type"));
+                    osmTurnDist = dist;
+                    osmTurnType = tt[0];
                     String street = turn.getString("next_turn_name");
                     int nextDist = -1;
                     int nextTurn = -1;
@@ -852,13 +874,30 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             routeSent = false;
             android.util.Log.i("NavRoute", "destination changed, old line cleared");
         }
+        if (sharedActive(dLat, dLon)) {
+            // OsmAnd follows our line: it is the route. Left it for 30 s → new line for both.
+            if (route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000) {
+                routeAt = now;
+                android.util.Log.i("NavRoute", "off the shared route, new line for both");
+                startShared(sharedProfile, sharedLat, sharedLon, null);
+            }
+            if (!routeSent || !routeAgreeSent) {
+                routeSent = sendRoute(route, dLat, dLon, route != null);
+                routeAgreeSent = route != null;
+            }
+            return;
+        }
+        sharedLat = Double.NaN;
         String rp = routeProfile();
         boolean profileChanged = !rp.equals(routeProfileUsed);
         int left = osmLeft;
-        boolean off = route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
-        boolean disagree = route != null && !agrees(route, lat, lon, left) && now - routeAt > 60000;
+        boolean agreeNow = route != null && agrees(route, lat, lon, left, osmTurnDist, osmTurnType);
+        // only a line that matches OsmAnd's route says anything about being off it
+        boolean off = agreeNow && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
+        boolean disagree = route != null && !agreeNow && now - routeAt > 60000;
         if ((route == null || off || disagree || profileChanged) && now - routeFailAt > 60000) {
-            double[] r = routeFetcher.fetch(rp, lat, lon, dLat, dLon, left);
+            double[] r = routeFetcher.fetch(rp, lat, lon, dLat, dLon, left,
+                    osmTurnDist <= 1000 ? osmTurnDist : -1, turnSide(osmTurnType));
             routeAt = now;
             routeProfileUsed = rp;
             if (r == null) routeFailAt = now;
@@ -869,7 +908,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 routeSent = false;
             }
         }
-        boolean agree = route != null && agrees(route, lat, lon, left);
+        boolean agree = route != null && agrees(route, lat, lon, left, osmTurnDist, osmTurnType);
         if (!routeSent || agree != routeAgreeSent) {
             routeSent = sendRoute(route, dLat, dLon, agree);
             routeAgreeSent = agree;
@@ -879,6 +918,69 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     private String routeProfileUsed = "";
 
+    /**
+     * One route for both: fetch the line and hand it to OsmAnd as a GPX track, so OsmAnd guides
+     * along exactly the line the glasses draw. Runs on the map thread. Without network OsmAnd
+     * keeps its own route from navigate() and the glasses fall back to the length check.
+     */
+    private void startShared(String rp, double dLat, double dLon, Location from) {
+        double fLat = !Double.isNaN(posLat) ? posLat : from != null ? from.getLatitude() : Double.NaN;
+        double fLon = !Double.isNaN(posLat) ? posLon : from != null ? from.getLongitude() : Double.NaN;
+        if (Double.isNaN(fLat)) return;
+        double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, -1);
+        android.util.Log.i("NavRoute", "shared route " + rp + (r == null ? " fetch failed: OsmAnd keeps its own"
+                : " " + Math.round(routeFetcher.lastLength) + " m"));
+        if (r == null) {
+            sharedLat = Double.NaN;
+            return;
+        }
+        String old = sharedFile;
+        String name = "rokid_route_" + (System.currentTimeMillis() / 1000);
+        boolean ok = osmand.navigateGpx(gpx(r, dLat, dLon), name);
+        android.util.Log.i("NavRoute", "navigateGpx " + name + ": " + ok);
+        if (!ok) {
+            sharedLat = Double.NaN;
+            return;
+        }
+        sharedFile = name;
+        sharedLat = dLat;
+        sharedLon = dLon;
+        sharedProfile = rp;
+        sharedAt = System.currentTimeMillis();
+        route = r;
+        routeAt = sharedAt;
+        routeProfileUsed = rp;
+        routeDestLat = dLat;
+        routeDestLon = dLon;
+        routeSent = false;
+        if (old != null) {
+            final String gone = old + ".gpx";
+            mapHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    android.util.Log.i("NavRoute", "removeGpx " + gone + ": " + osmand.removeGpx(gone));
+                }
+            }, 10000);
+        }
+    }
+
+    private static String gpx(double[] r, double dLat, double dLon) {
+        StringBuilder b = new StringBuilder(r.length * 24 + 300);
+        b.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+                .append("<gpx version=\"1.1\" creator=\"RokidNavBridge\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+                .append("<trk><name>Rokid route</name><trkseg>\n");
+        for (int i = 0; i + 1 < r.length; i += 2) {
+            b.append(String.format(java.util.Locale.US, "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>\n", r[i], r[i + 1]));
+        }
+        b.append("</trkseg></trk>\n</gpx>\n");
+        return b.toString();
+    }
+
+    /** OsmAnd follows our GPX towards this destination. */
+    private boolean sharedActive(double dLat, double dLon) {
+        return !Double.isNaN(sharedLat) && Geo.distance(sharedLat, sharedLon, dLat, dLon) < 300;
+    }
+
     /** OSRM profile: OsmAnd's own profile when known, else the glasses mode. */
     private String routeProfile() {
         String om = osmProfile;
@@ -887,11 +989,27 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         return profile;
     }
 
-    /** The line's length from here agrees with OsmAnd's distance left (unknown counts as no). */
-    private static boolean agrees(double[] r, double lat, double lon, int osmLeft) {
+    /**
+     * For a route OsmAnd computed itself: the line's length from here agrees with OsmAnd's
+     * distance left, and OsmAnd's next turn (left/right within 1 km) is on the line at about
+     * the same distance and to the same side. Unknown counts as no.
+     */
+    private static boolean agrees(double[] r, double lat, double lon, int osmLeft, int turnDist, int turnType) {
         if (r == null || osmLeft <= 0) return false;
         double rest = remaining(r, lat, lon);
-        return Math.abs(rest - osmLeft) <= Math.max(150, 0.15 * osmLeft);
+        if (Math.abs(rest - osmLeft) > Math.max(150, 0.15 * osmLeft)) return false;
+        int side = turnSide(turnType);
+        if (side == 0 || turnDist < 0 || turnDist > 1000) return true;
+        double[] t = RouteShape.firstTurn(r, lat, lon, 35);
+        if (t == null) return false;
+        return Math.abs(t[0] - turnDist) <= Math.max(40, 0.3 * turnDist) && (int) t[1] == side;
+    }
+
+    /** -1 left, 1 right, 0 straight or unknown. */
+    private static int turnSide(int t) {
+        if (t == Maneuver.TL || t == Maneuver.TSLL || t == Maneuver.TSHL || t == Maneuver.KL || t == Maneuver.TU) return -1;
+        if (t == Maneuver.TR || t == Maneuver.TSLR || t == Maneuver.TSHR || t == Maneuver.KR || t == Maneuver.TRU) return 1;
+        return 0;
     }
 
     /** Length of the line from the point nearest to (lat, lon) to its end, meters. */

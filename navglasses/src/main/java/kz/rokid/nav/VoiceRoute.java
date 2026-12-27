@@ -23,6 +23,9 @@ final class VoiceRoute implements VoiceInput.Listener {
 
         /** The dialog picked walk or drive; the activity switches the HUD mode. */
         void voiceSetMode(boolean drive);
+
+        /** One shared route for glasses and OsmAnd (menu «Маршрут»). */
+        boolean sharedRoute();
     }
 
     private int goAttempt;
@@ -315,6 +318,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         timedOut = false;
         final int attempt = ++goAttempt;
         go.put(NavKeys.REQUEST, String.valueOf(attempt));
+        go.put(NavKeys.SHARED, host.sharedRoute());
         if (!link.send(go)) failed("Нет связи с телефоном");
         // the phone waits up to ~2 + 24 s for OsmAnd; a stale timer of an earlier attempt
         // must not fail this one

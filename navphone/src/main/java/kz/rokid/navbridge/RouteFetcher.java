@@ -25,6 +25,15 @@ final class RouteFetcher {
      * With wantLength > 0 (OsmAnd's distance left) the alternative closest to it is taken.
      */
     double[] fetch(String profile, double fromLat, double fromLon, double toLat, double toLon, int wantLength) {
+        return fetch(profile, fromLat, fromLon, toLat, toLon, wantLength, -1, 0);
+    }
+
+    /**
+     * As above; with OsmAnd's next turn (distance, side -1/1) the alternative whose first turn
+     * matches it wins, then the one closest in length. Every alternative is logged.
+     */
+    double[] fetch(String profile, double fromLat, double fromLon, double toLat, double toLon, int wantLength,
+                   int turnDist, int turnSide) {
         String host = "car".equals(profile) ? "routed-car" : "routed-foot";
         String url = String.format(Locale.US,
                 "https://routing.openstreetmap.de/%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&alternatives=3",
@@ -42,21 +51,33 @@ final class RouteFetcher {
             JSONObject root = new JSONObject(MapFetcher.readAll(c.getInputStream()));
             JSONArray routes = root.getJSONArray("routes");
             int pick = 0;
-            if (wantLength > 0) {
-                for (int i = 1; i < routes.length(); i++) {
-                    double d = Math.abs(routes.getJSONObject(i).optDouble("distance", 0) - wantLength);
-                    if (d < Math.abs(routes.getJSONObject(pick).optDouble("distance", 0) - wantLength)) pick = i;
+            double bestScore = Double.MAX_VALUE;
+            double[] out = null;
+            for (int k = 0; k < routes.length(); k++) {
+                JSONObject rt = routes.getJSONObject(k);
+                JSONArray coords = rt.getJSONObject("geometry").getJSONArray("coordinates");
+                double[] line = new double[coords.length() * 2];
+                for (int i = 0; i < coords.length(); i++) {
+                    JSONArray p = coords.getJSONArray(i);
+                    line[2 * i] = p.getDouble(1);
+                    line[2 * i + 1] = p.getDouble(0);
+                }
+                double len = rt.optDouble("distance", -1);
+                double[] t = kz.rokid.navshared.RouteShape.firstTurn(line, fromLat, fromLon, 35);
+                boolean turnOk = turnSide == 0 || turnDist < 0 || (t != null && (int) t[1] == turnSide
+                        && Math.abs(t[0] - turnDist) <= Math.max(40, 0.3 * turnDist));
+                double score = (turnOk ? 0 : 1e6) + (wantLength > 0 ? Math.abs(len - wantLength) : k);
+                android.util.Log.i("NavRoute", "alternative " + k + ": " + Math.round(len) + " m, first turn "
+                        + (t == null ? "none" : (t[1] > 0 ? "right" : "left") + " at " + Math.round(t[0]) + " m")
+                        + (turnSide != 0 ? ", OsmAnd " + (turnSide > 0 ? "right" : "left") + " at " + turnDist + " m" : ""));
+                if (score < bestScore) {
+                    bestScore = score;
+                    pick = k;
+                    out = line;
                 }
             }
             lastLength = routes.getJSONObject(pick).optDouble("distance", -1);
-            JSONArray coords = routes.getJSONObject(pick)
-                    .getJSONObject("geometry").getJSONArray("coordinates");
-            double[] out = new double[coords.length() * 2];
-            for (int i = 0; i < coords.length(); i++) {
-                JSONArray p = coords.getJSONArray(i);
-                out[2 * i] = p.getDouble(1);
-                out[2 * i + 1] = p.getDouble(0);
-            }
+            JSONArray coords = routes.getJSONObject(pick).getJSONObject("geometry").getJSONArray("coordinates");
             status = "линия маршрута: " + coords.length() + " точек";
             return out;
         } catch (IOException e) {
