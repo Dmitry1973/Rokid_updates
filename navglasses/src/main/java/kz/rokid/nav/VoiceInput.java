@@ -12,6 +12,7 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Base64;
+import android.util.Log;
 
 import java.util.ArrayList;
 
@@ -184,57 +185,173 @@ final class VoiceInput {
         recorder.start();
     }
 
-    private void record(final int id) {
-        int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+    /** Capture formats to try, best first: {source, mask, maskIsIndex(1/0)}. */
+    private static final int[][] FORMATS = {
+            // what the stock assistant uses: MIC, 8 channels (positional mask 0x6000fc)
+            {MediaRecorder.AudioSource.MIC, 0x6000fc, 0},
+            {MediaRecorder.AudioSource.MIC, 0xff, 1},
+            {MediaRecorder.AudioSource.VOICE_RECOGNITION, 0x6000fc, 0},
+            {MediaRecorder.AudioSource.MIC, 0x0f, 1},
+            {MediaRecorder.AudioSource.MIC, AudioFormat.CHANNEL_IN_STEREO, 0},
+            {MediaRecorder.AudioSource.VOICE_RECOGNITION, AudioFormat.CHANNEL_IN_MONO, 0},
+            {MediaRecorder.AudioSource.MIC, AudioFormat.CHANNEL_IN_MONO, 0},
+    };
+    private static final String TAG = "NavVoice";
+    /** Index of the format that delivered sound last time; tried first. */
+    private static int goodFormat = -1;
+
+    /** An open capture that delivers real (non-zero) samples, with its first audio. */
+    private static final class Capture {
         AudioRecord rec;
-        try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, RATE * 2));
-            if (rec.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("init");
-            rec.startRecording();
-        } catch (RuntimeException e) {
+        int channels;
+        String name;
+        short[] first;
+        int firstLen;
+    }
+
+    private static AudioRecord build(int[] f) {
+        AudioFormat.Builder fb = new AudioFormat.Builder()
+                .setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT);
+        if (f[2] == 1) fb.setChannelIndexMask(f[1]);
+        else fb.setChannelMask(f[1]);
+        AudioFormat fmt = fb.build();
+        int channels = fmt.getChannelCount();
+        return new AudioRecord.Builder()
+                .setAudioSource(f[0])
+                .setAudioFormat(fmt)
+                .setBufferSizeInBytes(RATE * 2 * Math.max(1, channels)) // 1 s, sized by hand
+                .build();
+    }
+
+    /** Tries the formats until one gives non-zero samples in its first ~300 ms. */
+    private Capture open(int id) {
+        int n = FORMATS.length;
+        for (int k = -1; k < n; k++) {
+            int i = k < 0 ? goodFormat : k;
+            if (i < 0 || (k >= 0 && i == goodFormat)) continue;
+            int[] f = FORMATS[i];
+            String name = "src " + f[0] + (f[2] == 1 ? " idx 0x" : " mask 0x") + Integer.toHexString(f[1]);
+            AudioRecord rec = null;
+            try {
+                rec = build(f);
+                if (rec.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("not initialized");
+                rec.startRecording();
+                int ch = Math.max(1, rec.getChannelCount());
+                short[] probe = new short[RATE * 3 / 10 * ch];
+                int got = 0;
+                boolean nonZero = false;
+                long until = System.currentTimeMillis() + 600;
+                while (got < probe.length && System.currentTimeMillis() < until && id == session) {
+                    int r = rec.read(probe, got, probe.length - got);
+                    if (r <= 0) break;
+                    for (int j = got; j < got + r; j++) if (probe[j] != 0) nonZero = true;
+                    got += r;
+                }
+                Log.i(TAG, name + ": channels " + ch + ", read " + got + ", sound " + nonZero);
+                if (nonZero) {
+                    goodFormat = i;
+                    Capture c = new Capture();
+                    c.rec = rec;
+                    c.channels = ch;
+                    c.name = name + " x" + ch;
+                    c.first = probe;
+                    c.firstLen = got;
+                    return c;
+                }
+            } catch (RuntimeException e) {
+                Log.i(TAG, name + ": " + e);
+            }
+            if (rec != null) {
+                try {
+                    rec.stop();
+                } catch (RuntimeException ignored) {
+                    // not started
+                }
+                rec.release();
+            }
+            if (id != session) return null;
+        }
+        return null;
+    }
+
+    private void record(final int id) {
+        Capture cap = open(id);
+        if (cap == null) {
             recording = false;
-            postFail("Микрофон очков недоступен");
+            postFail(id == session ? "Микрофон не запустился" : "Отменено");
             return;
         }
+        AudioRecord rec = cap.rec;
+        int ch = cap.channels;
+        path = "телефон, " + cap.name;
+        Log.i(TAG, "capture " + cap.name);
         if (!link.send(new NavMessage(NavMessage.TYPE_ASR_START).put("r", RATE))) {
+            rec.stop();
             rec.release();
             recording = false;
             postFail("Нет связи с телефоном");
             return;
         }
-        short[] frame = new short[FRAME];
+        short[] frame = new short[FRAME * ch];
         byte[] chunk = new byte[FRAME * 2 * CHUNK_FRAMES];
         int inChunk = 0;
+        double[] energy = new double[ch]; // per channel, smoothed: pick the loudest one
+        int pick = -1;
         long start = System.currentTimeMillis();
         long lastVoice = 0;
         double noise = -1;
         int loudFrames = 0;
         boolean speech = false;
-        boolean silent = true; // all-zero input = microphone taken by another app
+        int sentBytes = 0;
+        // the probe audio first, then live frames
+        short[] pending = cap.first;
+        int pendingLen = cap.firstLen;
         try {
             while (recording && id == session) {
-                int n = rec.read(frame, 0, FRAME);
-                if (n <= 0) break;
+                int n;
+                short[] buf;
+                if (pending != null) {
+                    buf = pending;
+                    n = pendingLen;
+                    pending = null;
+                } else {
+                    buf = frame;
+                    n = rec.read(frame, 0, frame.length);
+                    if (n <= 0) break;
+                }
+                int frames = n / ch;
+                // channel choice: smoothed energy per channel, switch only to a clearly louder one
+                for (int c = 0; c < ch; c++) {
+                    double e = 0;
+                    for (int f = 0; f < frames; f++) {
+                        double v = buf[f * ch + c];
+                        e += v * v;
+                    }
+                    energy[c] = energy[c] * 0.7 + (frames > 0 ? e / frames : 0) * 0.3;
+                }
+                int best = 0;
+                for (int c = 1; c < ch; c++) if (energy[c] > energy[best]) best = c;
+                if (pick < 0 || energy[best] > energy[pick] * 2.0) pick = best;
                 double sum = 0;
-                for (int i = 0; i < n; i++) {
-                    sum += (double) frame[i] * frame[i];
-                    if (frame[i] != 0) silent = false;
-                    chunk[inChunk++] = (byte) frame[i];
-                    chunk[inChunk++] = (byte) (frame[i] >> 8);
+                for (int f = 0; f < frames; f++) {
+                    short v = buf[f * ch + pick];
+                    sum += (double) v * v;
+                    chunk[inChunk++] = (byte) v;
+                    chunk[inChunk++] = (byte) (v >> 8);
+                    if (inChunk >= chunk.length) {
+                        link.send(new NavMessage(NavMessage.TYPE_ASR_DATA)
+                                .put(NavKeys.AUDIO, Base64.encodeToString(chunk, 0, inChunk, Base64.NO_WRAP)));
+                        sentBytes += inChunk;
+                        inChunk = 0;
+                    }
                 }
-                if (inChunk >= chunk.length) {
-                    link.send(new NavMessage(NavMessage.TYPE_ASR_DATA)
-                            .put(NavKeys.AUDIO, Base64.encodeToString(chunk, 0, inChunk, Base64.NO_WRAP)));
-                    inChunk = 0;
-                }
-                double rms = Math.sqrt(sum / n);
+                double rms = frames > 0 ? Math.sqrt(sum / frames) : 0;
                 long now = System.currentTimeMillis();
                 if (now - start < 300) {
                     noise = noise < 0 ? rms : (noise * 0.8 + rms * 0.2);
                     continue;
                 }
-                double thr = Math.max(400, noise * 3);
+                double thr = Math.max(150, noise * 3);
                 if (rms > thr) {
                     if (++loudFrames >= 3) {
                         speech = true;
@@ -255,6 +372,8 @@ final class VoiceInput {
             }
             rec.release();
         }
+        Log.i(TAG, "end: speech " + speech + ", channel " + pick + "/" + ch + ", noise " + Math.round(noise)
+                + ", sent " + sentBytes + " B");
         if (!recording || id != session) return; // cancelled or answered early
         recording = false;
         if (inChunk > 0) {
@@ -263,7 +382,7 @@ final class VoiceInput {
         }
         if (!speech) {
             link.send(new NavMessage(NavMessage.TYPE_ASR_END).put(NavKeys.CANCEL, true));
-            postFail(silent ? "Микрофон занят (Hi Rokid?)" : "Не слышу речь");
+            postFail("Не слышу речь");
             return;
         }
         link.send(new NavMessage(NavMessage.TYPE_ASR_END));

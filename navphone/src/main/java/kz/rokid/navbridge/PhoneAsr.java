@@ -15,6 +15,7 @@ import android.speech.RecognitionService;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Base64;
+import android.util.Log;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -162,6 +163,7 @@ final class PhoneAsr {
             i.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, rate);
             recognizer.startListening(i);
             status = "слушаю очки" + (google != null ? " (Google)" : "") + "…";
+            Log.i("NavVoice", "start #" + my + " rate " + rate + " service " + google);
         } catch (RuntimeException e) {
             fail(my, "Распознавание не запустилось: " + e.getClass().getSimpleName());
         }
@@ -176,6 +178,7 @@ final class PhoneAsr {
 
     /** Main thread: the glasses stopped sending audio. */
     private void end(boolean cancelled) {
+        Log.i("NavVoice", "audio end #" + session + (cancelled ? " (cancelled)" : ""));
         if (answered) return;
         if (cancelled) {
             answered = true;
@@ -243,6 +246,7 @@ final class PhoneAsr {
         private final java.util.concurrent.LinkedBlockingQueue<byte[]> queue =
                 new java.util.concurrent.LinkedBlockingQueue<byte[]>(400); // ~40 s of audio
         private final OutputStream out;
+        private long written;
 
         Writer(OutputStream out) {
             super("asr-writer");
@@ -266,12 +270,14 @@ final class PhoneAsr {
                     byte[] b = queue.take();
                     if (b == END) break;
                     out.write(b);
+                    written += b.length;
                 }
-            } catch (IOException ignored) {
-                // recognizer closed its end; its callback reports the error
+            } catch (IOException e) {
+                Log.i("NavVoice", "pipe write: " + e.getMessage()); // recognizer closed its end
             } catch (InterruptedException ignored) {
                 // stopping
             }
+            Log.i("NavVoice", "pipe closed after " + written + " B");
             closeOut(out);
         }
     }
@@ -280,6 +286,7 @@ final class PhoneAsr {
         if (my != session || answered) return;
         answered = true;
         status = "распознано: «" + text + "»";
+        Log.i("NavVoice", "result #" + my + ": " + text);
         sink.sendToGlasses(new NavMessage(NavMessage.TYPE_ASR_RESULT).put(NavKeys.TEXT, text));
         releaseSession();
     }
@@ -288,6 +295,7 @@ final class PhoneAsr {
         if (my != session || answered) return;
         answered = true;
         status = "ошибка: " + why;
+        Log.i("NavVoice", "fail #" + my + ": " + why);
         sink.sendToGlasses(new NavMessage(NavMessage.TYPE_ASR_RESULT).put(NavKeys.ERROR, why));
         releaseSession();
     }

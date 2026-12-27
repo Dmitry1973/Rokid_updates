@@ -1,5 +1,14 @@
 # Changelog
 
+## Navigation 0.5.4 + Nav bridge 0.5.3 (2026-12-27)
+- «Микрофон занят» was wrong: nobody held the microphone, the glasses audio HAL just cannot
+  start a mono capture and delivers zeros (AGM graph open failed -19, found over USB logcat).
+  The glasses now try capture formats in order (MIC 8 channels mask 0x6000fc as the stock
+  assistant uses, 8-channel index mask, VOICE_RECOGNITION 8ch, 4ch, stereo, mono), take the
+  first one that gives non-zero samples within ~300 ms, remember it, and send the loudest
+  channel as mono to the phone. All zeros now reads «Микрофон не запустился».
+- Voice logging under the tag NavVoice in both apps (format, channel, bytes, results).
+
 ## Navigation 0.5.3 + Nav bridge 0.5.2 (2026-12-27)
 - Voice route always failed with «Ошибка канала звука»: the bridge closed the audio pipe it
   had just opened. Phone recognition rewritten with one session per phrase (stale callbacks
