@@ -165,6 +165,14 @@ public final class MainActivity extends Activity {
     private boolean recorderStarted;
     private boolean stopVideoRequested;
     private boolean stopVideoScheduled;
+    /**
+     * The preview session that includes the photo ImageReader surface; null while a
+     * recording session (preview + recorder only) is current or being replaced.
+     * A still capture is only sent to this session: sending it to the recording
+     * session crashed with "CaptureRequest contains unconfigured Input/Output Surface"
+     * when OK was pressed while a stopped video was still being saved.
+     */
+    private volatile CameraCaptureSession photoSession;
     private boolean videoStartPending;
     /** Renders the camera into the recorder in the chosen shape; null for native video. */
     private VideoGlRenderer videoRenderer;
@@ -822,6 +830,7 @@ public final class MainActivity extends Activity {
         try { device.close(); } catch (RuntimeException ignored) {}
         if (camera == device) camera = null;
         session = null;
+        photoSession = null;
         takingPhoto = false;
         runOnUiThread(new Runnable() {
             @Override public void run() {
@@ -850,6 +859,7 @@ public final class MainActivity extends Activity {
         SurfaceTexture texture = preview.getSurfaceTexture();
         if (device == null || texture == null || previewSize == null || cameraHandler == null || imageReader == null) return;
         try {
+            photoSession = null;
             if (session != null) session.close();
             session = null;
             texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
@@ -862,6 +872,7 @@ public final class MainActivity extends Activity {
                 @Override public void onConfigured(CameraCaptureSession value) {
                     if (camera == null || recording) { value.close(); return; }
                     session = value;
+                    photoSession = value;
                     try {
                         value.setRepeatingRequest(repeatingBuilder.build(), null, cameraHandler);
                         if (!settingsOpen) setStatus("Готово");
@@ -870,7 +881,7 @@ public final class MainActivity extends Activity {
                                 @Override public void run() { startVideo(); }
                             });
                         }
-                    } catch (CameraAccessException | IllegalStateException error) {
+                    } catch (CameraAccessException | RuntimeException error) {
                         setStatus("Не удалось запустить превью");
                     }
                 }
@@ -878,7 +889,7 @@ public final class MainActivity extends Activity {
                     setStatus("Не удалось настроить превью");
                 }
             }, cameraHandler);
-        } catch (CameraAccessException | IllegalStateException error) {
+        } catch (CameraAccessException | RuntimeException error) {
             Log.e(TAG, "Preview session failed", error);
             setStatus("Не удалось запустить превью");
         }
@@ -946,6 +957,9 @@ public final class MainActivity extends Activity {
     private void applyZoomToCamera() {
         CaptureRequest.Builder builder = repeatingBuilder;
         CameraCaptureSession current = session;
+        // Between a stopped video and the rebuilt preview the builder still targets the
+        // released recorder surface; skip, the new preview session picks up the zoom.
+        if (!recording && (current == null || current != photoSession)) return;
         if (builder != null && current != null && cameraHandler != null) {
             try {
                 // During recording the same crop goes to the recorder surface, so
@@ -953,7 +967,7 @@ public final class MainActivity extends Activity {
                 if (recording) setVideoControls(builder, recordingFps);
                 else setCommonControls(builder, true);
                 current.setRepeatingRequest(builder.build(), null, cameraHandler);
-            } catch (CameraAccessException | IllegalStateException ignored) {}
+            } catch (CameraAccessException | RuntimeException ignored) {}
         }
     }
 
@@ -1036,10 +1050,16 @@ public final class MainActivity extends Activity {
 
     private void takePhoto() {
         CameraDevice device = camera;
-        CameraCaptureSession current = session;
-        Log.d(TAG, "takePhoto camera=" + (device != null) + " session=" + (current != null) +
+        CameraCaptureSession current = photoSession;
+        Log.d(TAG, "takePhoto camera=" + (device != null) + " photoSession=" + (current != null) +
                 " busy=" + takingPhoto + " recording=" + recording);
-        if (device == null || current == null || takingPhoto || recording || imageReader == null) return;
+        if (device == null || takingPhoto || recording || imageReader == null) return;
+        if (current == null || current != session) {
+            // Right after a video the recording session is still current until the
+            // preview session is rebuilt (~1 s). Ignore OK instead of crashing.
+            setStatus("Камера готовится, нажмите ещё раз");
+            return;
+        }
         takingPhoto = true;
         photoZoom = effectiveZoom();
         photoAspect = options.photoAspect();
@@ -1070,7 +1090,10 @@ public final class MainActivity extends Activity {
                     setStatus("Не удалось сделать снимок");
                 }
             }, cameraHandler);
-        } catch (CameraAccessException | IllegalStateException error) {
+        } catch (CameraAccessException | RuntimeException error) {
+            // RuntimeException covers IllegalStateException (session closed) and
+            // IllegalArgumentException (surface not in the session).
+            Log.w(TAG, "Still capture not sent", error);
             takingPhoto = false;
             setStatus("Не удалось сделать снимок");
         }
@@ -1255,6 +1278,7 @@ public final class MainActivity extends Activity {
             recorder.setOrientationHint(viaGl ? 0 : rotation);
             recorder.prepare();
 
+            photoSession = null;
             session.close();
             session = null;
             texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
@@ -1277,6 +1301,7 @@ public final class MainActivity extends Activity {
             device.createCaptureSession(Arrays.asList(previewSurface, cameraRecordSurface), new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession value) {
                     if (!recording || camera == null) { value.close(); return; }
+                    photoSession = null;
                     session = value;
                     try {
                         value.setRepeatingRequest(repeatingBuilder.build(), null, cameraHandler);
@@ -1488,6 +1513,7 @@ public final class MainActivity extends Activity {
 
     private void closeCamera() {
         opening = false;
+        photoSession = null;
         if (session != null) { try { session.close(); } catch (RuntimeException ignored) {} session = null; }
         if (camera != null) { camera.close(); camera = null; }
         if (imageReader != null) { imageReader.close(); imageReader = null; }
