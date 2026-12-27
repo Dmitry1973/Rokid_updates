@@ -7,7 +7,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -32,13 +31,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     static final String ACTION_STOP = "kz.rokid.navbridge.STOP";
     static final String ACTION_GO = "kz.rokid.navbridge.GO";
-    static final String ACTION_DEVICE = "kz.rokid.navbridge.DEVICE";
     static final String EXTRA_QUERY = "q";
     static final String EXTRA_PROFILE = "p";
-    static final String EXTRA_ADDRESS = "addr";
-
-    static final String PREFS = "bridge";
-    static final String PREF_ADDRESS = "glasses";
 
     private static final String CHANNEL = "bridge";
     private static final int NOTIFICATION_ID = 1;
@@ -74,12 +68,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         startForeground(NOTIFICATION_ID, buildNotification("Запуск…"));
         osmand = new OsmAndLink(this, handler, this);
         glasses = new GlassesLink(this);
-        glasses.setAddress(getSharedPreferences(PREFS, MODE_PRIVATE).getString(PREF_ADDRESS, null));
         osmand.start();
         glasses.start();
         startGps();
         handler.postDelayed(tick, SEND_EVERY_MS);
-        statusGlasses = "подключаюсь…";
+        statusGlasses = "открываю Bluetooth-порт…";
     }
 
     @Override
@@ -88,10 +81,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             String a = intent.getAction();
             if (ACTION_STOP.equals(a)) {
                 stopSelf();
-            } else if (ACTION_DEVICE.equals(a)) {
-                String addr = intent.getStringExtra(EXTRA_ADDRESS);
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(PREF_ADDRESS, addr).apply();
-                glasses.setAddress(addr);
             } else if (ACTION_GO.equals(a)) {
                 go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
             }

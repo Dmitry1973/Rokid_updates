@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -16,13 +15,10 @@ import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -37,10 +33,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView status;
     private Button startStop;
-    private Spinner devices;
     private EditText query;
-    private final List<String> addresses = new ArrayList<String>();
-    private boolean spinnerReady;
 
     private final Runnable refresh = new Runnable() {
         @Override
@@ -64,9 +57,6 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        root.addView(label("Очки (сопряжённое Bluetooth-устройство):"));
-        devices = new Spinner(this);
-        root.addView(devices);
 
         startStop = new Button(this);
         startStop.setOnClickListener(new View.OnClickListener() {
@@ -97,8 +87,8 @@ public class MainActivity extends Activity {
         root.addView(row);
 
         TextView help = label("Как пользоваться:\n"
-                + "1. Выберите очки и нажмите «Запустить мост».\n"
-                + "2. На очках откройте приложение «Навигация».\n"
+                + "1. Нажмите «Запустить мост».\n"
+                + "2. На очках откройте приложение «Навигация»: очки сами подключатся к телефону.\n"
                 + "3. Постройте маршрут в OsmAnd и нажмите «Старт» (или введите адрес здесь).\n"
                 + "Первый раз OsmAnd спросит разрешение. Если не спросил: OsmAnd → Меню → Плагины → "
                 + "«Мост навигации» → включить и разрешить «Навигация».");
@@ -115,7 +105,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        fillDevices();
         handler.post(refresh);
     }
 
@@ -177,12 +166,12 @@ public class MainActivity extends Activity {
         boolean btOn = adapter != null && adapter.isEnabled();
         boolean perm = Build.VERSION.SDK_INT < 31
                 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
-        String saved = getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).getString(BridgeService.PREF_ADDRESS, null);
         check(sb, btOn, btOn ? "Bluetooth включён" : "Bluetooth выключен: включите его");
         check(sb, perm, perm ? "Разрешение «Устройства поблизости» есть"
                 : "Нет разрешения «Устройства поблизости»: Настройки → Приложения → Мост навигации → Разрешения");
-        check(sb, saved != null, saved != null ? "Очки выбраны: " + deviceName(adapter, saved)
-                : "Очки не выбраны в списке выше");
+        boolean paired = isGlassesPaired(adapter);
+        if (paired) check(sb, true, "Очки Rokid сопряжены с телефоном");
+        else sb.append("\n⚠️ Не вижу в Bluetooth телефона устройства с именем Rokid");
         check(sb, BridgeService.running, BridgeService.running ? "Мост запущен" : "Мост остановлен: нажмите «Запустить мост»");
         if (BridgeService.running) {
             check(sb, BridgeService.glassesConnected, "Очки: " + BridgeService.statusGlasses);
@@ -198,78 +187,17 @@ public class MainActivity extends Activity {
         sb.append(ok ? "✅ " : "❌ ").append(text);
     }
 
-    private String deviceName(BluetoothAdapter adapter, String addr) {
+    private boolean isGlassesPaired(BluetoothAdapter adapter) {
         try {
-            if (adapter != null) {
-                String n = adapter.getRemoteDevice(addr).getName();
-                if (n != null) return n + " (" + addr + ")";
+            if (adapter == null) return false;
+            for (BluetoothDevice d : adapter.getBondedDevices()) {
+                String n = d.getName();
+                if (n != null && n.toLowerCase(Locale.ROOT).contains("rokid")) return true;
             }
         } catch (SecurityException ignored) {
-            // no permission to read the name
-        } catch (IllegalArgumentException ignored) {
-            // bad address
+            // no permission: the permission line already says so
         }
-        return addr;
-    }
-
-    private void fillDevices() {
-        addresses.clear();
-        List<String> names = new ArrayList<String>();
-        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        try {
-            if (adapter != null) {
-                for (BluetoothDevice d : adapter.getBondedDevices()) {
-                    String n = d.getName();
-                    addresses.add(d.getAddress());
-                    names.add((n == null ? "?" : n) + "  " + d.getAddress());
-                }
-            }
-        } catch (SecurityException e) {
-            names.add("нет разрешения Bluetooth");
-        }
-        if (addresses.isEmpty() && names.isEmpty()) names.add("нет сопряжённых устройств");
-        ArrayAdapter<String> a = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, names);
-        spinnerReady = false;
-        devices.setAdapter(a);
-
-        SharedPreferences prefs = getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE);
-        String saved = prefs.getString(BridgeService.PREF_ADDRESS, null);
-        int sel = saved == null ? -1 : addresses.indexOf(saved);
-        if (sel < 0) {
-            for (int i = 0; i < names.size() && i < addresses.size(); i++) {
-                String n = names.get(i).toLowerCase(Locale.ROOT);
-                if (n.contains("rokid") || n.contains("glass")) {
-                    sel = i;
-                    break;
-                }
-            }
-        }
-        if (sel >= 0) {
-            devices.setSelection(sel);
-            if (saved == null || !saved.equals(addresses.get(sel))) saveDevice(addresses.get(sel));
-        }
-        devices.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (!spinnerReady) {
-                    spinnerReady = true; // the first call is the initial selection
-                    return;
-                }
-                if (position < addresses.size()) saveDevice(addresses.get(position));
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
-    }
-
-    private void saveDevice(String addr) {
-        getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit().putString(BridgeService.PREF_ADDRESS, addr).apply();
-        if (BridgeService.running) {
-            startService(new Intent(this, BridgeService.class).setAction(BridgeService.ACTION_DEVICE)
-                    .putExtra(BridgeService.EXTRA_ADDRESS, addr));
-        }
+        return false;
     }
 
     private void askPermissions() {
@@ -288,7 +216,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        fillDevices();
+        renderStatus();
     }
 
     private int dp(int v) {

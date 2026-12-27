@@ -1,7 +1,7 @@
 package kz.rokid.navbridge;
 
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothServerSocket;
 import android.bluetooth.BluetoothSocket;
 
 import java.io.BufferedReader;
@@ -14,17 +14,21 @@ import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
 
 /**
- * Bluetooth RFCOMM client to the glasses. The glasses app listens on {@link NavKeys#SPP_UUID};
- * this side connects, reconnects every few seconds on failure and reads lines back.
+ * Bluetooth RFCOMM server on the phone; the glasses connect to it.
+ *
+ * The phone is the server because the glasses firmware does not accept incoming RFCOMM
+ * connections from the phone (0.1 tried that and never connected), while outgoing
+ * connections from the glasses to a bonded phone work (same layout as Rokid-Maps).
+ * Secure and insecure listeners run side by side; the glasses try insecure first.
  */
 final class GlassesLink {
 
     interface Listener {
-        /** Called on the link thread. */
+        /** Called on a link thread. */
         void onGlassesMessage(NavMessage m);
 
         /**
-         * Called on the link thread.
+         * Called on a link thread.
          *
          * @param detail human-readable state in Russian for the status screen
          */
@@ -34,21 +38,15 @@ final class GlassesLink {
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
     private final Listener listener;
-    private volatile String address;
     private volatile boolean running;
-    private volatile BluetoothSocket socket;
     private volatile OutputStream out;
-    private Thread thread;
-    private volatile int attempts;
+    private volatile BluetoothSocket client;
+    private volatile String clientName;
+    private final Acceptor secure = new Acceptor(true);
+    private final Acceptor insecure = new Acceptor(false);
 
     GlassesLink(Listener listener) {
         this.listener = listener;
-    }
-
-    void setAddress(String address) {
-        if (address != null && address.equals(this.address)) return;
-        this.address = address;
-        closeSocket(); // reconnect to the new device
     }
 
     boolean isConnected() {
@@ -58,19 +56,15 @@ final class GlassesLink {
     void start() {
         if (running) return;
         running = true;
-        thread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                loop();
-            }
-        }, "glasses-link");
-        thread.start();
+        secure.start();
+        insecure.start();
     }
 
     void stop() {
         running = false;
-        closeSocket();
-        if (thread != null) thread.interrupt();
+        secure.shutdown();
+        insecure.shutdown();
+        closeClient(client);
     }
 
     /** Sends one message; returns false if not connected. Safe from any thread. */
@@ -85,114 +79,139 @@ final class GlassesLink {
             }
             return true;
         } catch (IOException e) {
-            closeSocket();
+            closeClient(client);
             return false;
         }
     }
 
-    private void loop() {
-        while (running) {
-            String addr = address;
-            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-            if (adapter == null) {
-                listener.onGlassesState(false, "на телефоне нет Bluetooth");
-                sleep(5000);
-                continue;
-            }
-            if (!adapter.isEnabled()) {
-                listener.onGlassesState(false, "Bluetooth на телефоне выключен");
-                sleep(3000);
-                continue;
-            }
-            if (addr == null) {
-                listener.onGlassesState(false, "очки не выбраны в списке");
-                sleep(3000);
-                continue;
-            }
-            attempts++;
-            String error;
-            try {
-                BluetoothDevice dev = adapter.getRemoteDevice(addr);
-                adapter.cancelDiscovery();
-                BluetoothSocket s = connect(dev);
-                socket = s;
-                out = s.getOutputStream();
-                attempts = 0;
-                listener.onGlassesState(true, "подключены");
-                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
-                String line;
-                while (running && (line = in.readLine()) != null) {
-                    NavMessage m = NavMessage.decode(line);
-                    if (m != null) listener.onGlassesMessage(m);
-                }
-                error = "связь прервалась";
-            } catch (IOException e) {
-                error = "не отвечают (" + shortMessage(e) + "). Открыто ли приложение «Навигация» на очках?";
-            } catch (SecurityException e) {
-                error = "нет разрешения «Устройства поблизости» для моста";
-            } catch (IllegalArgumentException e) {
-                error = "неверный адрес устройства";
-            }
-            closeSocket();
-            if (running) listener.onGlassesState(false, "попытка " + attempts + ": " + error);
-            sleep(4000);
+    private void report() {
+        if (out != null) return;
+        String s = secure.state;
+        String i = insecure.state;
+        String detail;
+        if (s.startsWith("ок") || i.startsWith("ок")) {
+            detail = "жду подключения очков (откройте «Навигация» на очках)";
+        } else {
+            detail = "не могу открыть Bluetooth-порт: " + s + " / " + i;
         }
+        listener.onGlassesState(false, detail);
     }
 
-    /** Secure RFCOMM first, then insecure (some firmwares refuse one of them). */
-    private BluetoothSocket connect(BluetoothDevice dev) throws IOException {
-        IOException first;
-        BluetoothSocket s = dev.createRfcommSocketToServiceRecord(NavKeys.SPP_UUID);
+    private void handle(BluetoothSocket s) {
+        BluetoothSocket old = client;
+        client = s;
+        closeClient(old);
+        String name;
         try {
-            s.connect();
-            return s;
-        } catch (IOException e) {
-            first = e;
-            try {
-                s.close();
-            } catch (IOException ignored) {
-                // closing a failed socket
-            }
+            name = s.getRemoteDevice().getName();
+        } catch (SecurityException e) {
+            name = null;
         }
-        if (!running) throw first;
-        BluetoothSocket s2 = dev.createInsecureRfcommSocketToServiceRecord(NavKeys.SPP_UUID);
+        clientName = name;
         try {
-            s2.connect();
-            return s2;
+            out = s.getOutputStream();
+            listener.onGlassesState(true, "подключены" + (name != null ? " (" + name + ")" : ""));
+            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
+            String line;
+            while (running && (line = in.readLine()) != null) {
+                NavMessage m = NavMessage.decode(line);
+                if (m != null) listener.onGlassesMessage(m);
+            }
         } catch (IOException e) {
-            try {
-                s2.close();
-            } catch (IOException ignored) {
-                // closing a failed socket
-            }
-            throw first;
+            // glasses gone
+        }
+        if (client == s) {
+            client = null;
+            out = null;
+            closeClient(s);
+            if (running) report();
         }
     }
 
-    private static String shortMessage(Exception e) {
-        String m = e.getMessage();
-        if (m == null || m.length() == 0) return e.getClass().getSimpleName();
-        return m.length() > 80 ? m.substring(0, 80) : m;
-    }
-
-    private void closeSocket() {
-        out = null;
-        BluetoothSocket s = socket;
-        socket = null;
-        if (s != null) {
-            try {
-                s.close();
-            } catch (IOException ignored) {
-                // already closed
-            }
+    private static void closeClient(BluetoothSocket s) {
+        if (s == null) return;
+        try {
+            s.close();
+        } catch (IOException ignored) {
+            // already closed
         }
     }
 
-    private void sleep(long ms) {
+    private static void pause(long ms) {
         try {
             Thread.sleep(ms);
         } catch (InterruptedException ignored) {
-            // stop() interrupts the wait
+            // shutdown interrupts the wait
+        }
+    }
+
+    /** One listening socket (secure or insecure) with its own accept loop. */
+    private final class Acceptor extends Thread {
+        private final boolean isSecure;
+        private volatile BluetoothServerSocket server;
+        volatile String state = "…";
+
+        Acceptor(boolean isSecure) {
+            super(isSecure ? "glasses-link-secure" : "glasses-link-insecure");
+            this.isSecure = isSecure;
+        }
+
+        void shutdown() {
+            interrupt();
+            BluetoothServerSocket sv = server;
+            server = null;
+            if (sv != null) {
+                try {
+                    sv.close();
+                } catch (IOException ignored) {
+                    // already closed
+                }
+            }
+        }
+
+        @Override
+        public void run() {
+            while (running) {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                if (adapter == null) {
+                    listener.onGlassesState(false, "на телефоне нет Bluetooth");
+                    pause(5000);
+                    continue;
+                }
+                if (!adapter.isEnabled()) {
+                    listener.onGlassesState(false, "Bluetooth на телефоне выключен");
+                    pause(3000);
+                    continue;
+                }
+                try {
+                    if (server == null) {
+                        server = isSecure
+                                ? adapter.listenUsingRfcommWithServiceRecord(NavKeys.SPP_NAME + "S", NavKeys.SPP_UUID)
+                                : adapter.listenUsingInsecureRfcommWithServiceRecord(NavKeys.SPP_NAME, NavKeys.SPP_UUID);
+                    }
+                    state = "ок";
+                    report();
+                    BluetoothSocket s = server.accept();
+                    handle(s);
+                } catch (IOException e) {
+                    state = "ошибка " + (e.getMessage() == null ? "" : e.getMessage());
+                    BluetoothServerSocket sv = server;
+                    server = null;
+                    if (sv != null) {
+                        try {
+                            sv.close();
+                        } catch (IOException ignored) {
+                            // reopening below
+                        }
+                    }
+                    report();
+                    pause(2000);
+                } catch (SecurityException e) {
+                    state = "нет разрешения";
+                    listener.onGlassesState(false, "нет разрешения «Устройства поблизости» для моста");
+                    pause(5000);
+                }
+            }
         }
     }
 }

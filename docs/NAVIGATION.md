@@ -13,7 +13,7 @@ The glasses have no GPS and no magnetometer, so routing and position come from t
 ## Data path
 
 ```
-OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) --Bluetooth RFCOMM--> Navigation (glasses)
+OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFCOMM-- Navigation (glasses, connects)
                               ^ phone GPS speed
 ```
 
@@ -32,8 +32,10 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) --Bluetooth RFCO
   The phrase OsmAnd speaks (`played`) is shown as a small line in Walk mode.
 - **Destination search.** `navigateSearch` needs OsmAnd's map screen open and a non-zero search
   location, so the bridge brings OsmAnd to the front first and passes the phone's last fix.
-- **Bluetooth.** The glasses listen on RFCOMM UUID `6b1f3a52-9d0e-4c41-8f7e-2a5c0d7e9b11`;
-  the phone connects to the bonded device chosen in the bridge app and reconnects every 4 s.
+- **Bluetooth.** The phone bridge listens on RFCOMM UUID `6b1f3a52-9d0e-4c41-8f7e-2a5c0d7e9b11`
+  (secure and insecure listeners). The glasses connect to it: every bonded device of major
+  class PHONE (or every bonded device if none is marked as a phone), insecure socket first,
+  retry every 4 s. The opposite direction (glasses as server) never connected on RV101.
 - **Protocol.** One UTF-8 line per message, `key=value` fields separated by TAB, first field
   `t=nav|hello|go`. Keys are in `NavKeys`. The phone sends `nav` on every OsmAnd update and every
   2 s. Arrival time is computed on the phone because the glasses clock runs on Beijing time.

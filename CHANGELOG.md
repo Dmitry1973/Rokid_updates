@@ -1,5 +1,12 @@
 # Changelog
 
+## Navigation 0.1.2 + Nav bridge 0.1.2 (2026-12-27)
+- Bluetooth roles swapped: the phone bridge now listens (secure + insecure RFCOMM) and the
+  glasses connect to it, trying every bonded phone. The glasses never accepted the phone's
+  connection in 0.1 / 0.1.1; this layout matches Rokid-Maps, which works on the same glasses.
+- The bridge no longer needs the glasses picked from a list.
+- The glasses HUD shows which phone it tries, the attempt number and the last error.
+
 ## Navigation 0.1.1 + Nav bridge 0.1.1 (2026-12-27)
 - First device test showed «Нет связи с телефоном» with no way to tell why. The bridge screen
   now shows a checklist (Bluetooth on, "Nearby devices" permission, glasses selected, bridge
