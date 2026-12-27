@@ -19,11 +19,14 @@ public final class VoiceWords {
         if (s.isEmpty()) return null;
         boolean walk = has(s, "пешк", "пеший", "пешеход", "иду", "ногами", "пройд", "прогул");
         boolean transit = has(s, "транспорт", "автобус", "метро", "трамва", "троллейбус", "маршрутк", "электричк", "общ");
-        boolean car = has(s, "машин", "автомоб", "такси", "рул", "еду", "поеду", "колес") || word(s, "авто");
+        boolean bike = has(s, "велосипед", "велик", "вело", "байк");
+        boolean car = has(s, "машин", "автомоб", "такси", "рул", "колес") || word(s, "авто")
+                || (!bike && has(s, "еду", "поеду"));
         // more than one mode = an echo of our own question («пешком, на машине или…»): no answer
-        int count = (walk ? 1 : 0) + (transit ? 1 : 0) + (car ? 1 : 0);
+        int count = (walk ? 1 : 0) + (transit ? 1 : 0) + (car ? 1 : 0) + (bike ? 1 : 0);
         if (count != 1) return null;
-        return walk ? NavKeys.PROFILE_WALK : transit ? NavKeys.PROFILE_TRANSIT : NavKeys.PROFILE_CAR;
+        return walk ? NavKeys.PROFILE_WALK : transit ? NavKeys.PROFILE_TRANSIT : bike ? NavKeys.PROFILE_BIKE
+                : NavKeys.PROFILE_CAR;
     }
 
     /** True if the heard text is mostly our own spoken prompt (the glasses mic hears the speaker). */

@@ -293,4 +293,16 @@ public class NavSharedTest {
         // standing on the line: the next turn itself is compared
         assertTrue(RouteShape.turnMatches(r, lat0 + 100 * m, lon0 + 60 * e, 100, 1, -1, 0));
     }
+
+    @Test
+    public void bicycleMode() {
+        assertEquals(NavKeys.PROFILE_BIKE, VoiceWords.parseMode("на велосипеде"));
+        assertEquals(NavKeys.PROFILE_BIKE, VoiceWords.parseMode("еду на велике"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("поеду на машине"));
+        assertNull(VoiceWords.parseMode("пешком, на велосипеде, на машине, или на транспорте"));
+        assertEquals("bike", NavKeys.lineProfile("bicycle"));
+        assertEquals("car", NavKeys.lineProfile("motorcycle"));
+        assertEquals("foot", NavKeys.lineProfile("pedestrian"));
+        assertNull(NavKeys.lineProfile("public_transport"));
+    }
 }

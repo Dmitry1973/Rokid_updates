@@ -46,6 +46,9 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     static final int MODE_SET_AUTO = 0;
     static final int MODE_SET_WALK = 1;
     static final int MODE_SET_DRIVE = 2;
+    static final int MODE_SET_BIKE = 3;
+    /** Menu order: как в OsmAnd → пешком → на велосипеде → на машине. */
+    private static final int[] MODE_CYCLE = {MODE_SET_AUTO, MODE_SET_WALK, MODE_SET_BIKE, MODE_SET_DRIVE};
     private static final int REQ_MIC = 7;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -88,6 +91,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         prefs = getSharedPreferences("nav", MODE_PRIVATE);
         view = new NavView(this);
         view.mode = prefs.getInt("mode", NavView.MODE_WALK);
+        view.bike = prefs.getBoolean("bike", false);
         modeSetting = prefs.getInt("modeSetting", MODE_SET_AUTO);
         view.modeAuto = modeSetting == MODE_SET_AUTO;
         if (!prefs.getBoolean("tiltHeadOffered", false)) { // 0.6: head pitch becomes the default
@@ -239,7 +243,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 view.fusion.onCourse(m.getInt(NavKeys.COURSE, -1), m.getInt(NavKeys.SPEED, -1), view.lastAt);
                 view.osmProfile = m.get(NavKeys.OSM_PROFILE);
                 if (modeSetting == MODE_SET_AUTO && NavKeys.isTravelProfile(view.osmProfile)) {
-                    applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
+                    // follows OsmAnd: never a change by the user, the bridge already knows
+                    applyOsm(false);
                 }
                 view.invalidate();
             }
@@ -268,7 +273,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("‹ К карте");
         view.menuItems.add("Весь маршрут");
         view.menuItems.add("Маршрут голосом");
-        String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : "пешком";
+        String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : view.bike ? "велосипед" : "пешком";
         view.menuItems.add(modeSetting == MODE_SET_AUTO ? "Режим: как в OsmAnd (" + cur + ")" : "Режим: " + cur);
         String map = view.mapView == MapRenderer.VIEW_TOP ? "сверху"
                 : view.mapView == MapRenderer.VIEW_FORWARD ? "3D вперёд" : "выкл";
@@ -316,14 +321,16 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 return;
             case ITEM_MODE:
                 // как в OsmAnd -> пешком -> на машине -> как в OsmAnd
-                modeSetting = (modeSetting + 1) % 3;
+                int k = 0;
+                for (int j = 0; j < MODE_CYCLE.length; j++) if (MODE_CYCLE[j] == modeSetting) k = j;
+                modeSetting = MODE_CYCLE[(k + 1) % MODE_CYCLE.length];
                 e.putInt("modeSetting", modeSetting);
                 view.modeAuto = modeSetting == MODE_SET_AUTO;
-                if (modeSetting == MODE_SET_WALK) applyMode(NavView.MODE_WALK);
-                else if (modeSetting == MODE_SET_DRIVE) applyMode(NavView.MODE_DRIVE);
-                else if (NavKeys.isTravelProfile(view.osmProfile)) {
-                    applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
-                }
+                // a fixed mode chosen here rebuilds a running route with that profile
+                if (modeSetting == MODE_SET_WALK) applyMode(NavView.MODE_WALK, false, true);
+                else if (modeSetting == MODE_SET_BIKE) applyMode(NavView.MODE_WALK, true, true);
+                else if (modeSetting == MODE_SET_DRIVE) applyMode(NavView.MODE_DRIVE, false, true);
+                else if (NavKeys.isTravelProfile(view.osmProfile)) applyOsm(false);
                 break;
             case ITEM_SHARED:
                 e.putBoolean("sharedRoute", !sharedRoute());
@@ -410,28 +417,46 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     }
 
     @Override
-    public void voiceSetMode(boolean drive) {
-        // the route's profile becomes OsmAnd's active one; a fixed setting follows the choice
+    public void voiceSetMode(String profile) {
+        // the route's profile becomes OsmAnd's active one; a fixed setting follows the choice.
+        // Not a "change" for the phone: the voice route itself goes with this profile.
+        boolean drive = NavKeys.PROFILE_CAR.equals(profile);
+        boolean bike = NavKeys.PROFILE_BIKE.equals(profile);
         if (modeSetting != MODE_SET_AUTO) {
-            modeSetting = drive ? MODE_SET_DRIVE : MODE_SET_WALK;
+            modeSetting = drive ? MODE_SET_DRIVE : bike ? MODE_SET_BIKE : MODE_SET_WALK;
             prefs.edit().putInt("modeSetting", modeSetting).apply();
         }
-        applyMode(drive ? NavView.MODE_DRIVE : NavView.MODE_WALK);
+        applyMode(drive ? NavView.MODE_DRIVE : NavView.MODE_WALK, bike, false);
     }
 
-    /** Switches the walk / drive layout and tells the phone (route line profile). */
-    private void applyMode(int mode) {
-        if (view.mode == mode) return;
+    private void applyOsm(boolean changed) {
+        String lp = NavKeys.lineProfile(view.osmProfile);
+        applyMode("car".equals(lp) ? NavView.MODE_DRIVE : NavView.MODE_WALK, "bike".equals(lp), changed);
+    }
+
+    /**
+     * Switches the layout (walk / drive; bike uses the walk layout) and tells the phone.
+     * changed = the user picked it now: the phone rebuilds a running route with it.
+     */
+    private void applyMode(int mode, boolean bike, boolean changed) {
+        if (view.mode == mode && view.bike == bike) return;
         view.mode = mode;
-        prefs.edit().putInt("mode", mode).apply();
-        sendMode();
+        view.bike = bike;
+        prefs.edit().putInt("mode", mode).putBoolean("bike", bike).apply();
+        sendMode(changed);
         rebuildMenu();
         view.invalidate();
     }
 
     private void sendMode() {
-        link.send(new NavMessage(NavMessage.TYPE_MODE)
-                .put(NavKeys.MODE, view.mode == NavView.MODE_DRIVE ? "drive" : "walk"));
+        sendMode(false);
+    }
+
+    private void sendMode(boolean changed) {
+        NavMessage m = new NavMessage(NavMessage.TYPE_MODE)
+                .put(NavKeys.MODE, view.mode == NavView.MODE_DRIVE ? "drive" : view.bike ? "bike" : "walk");
+        if (changed) m.put(NavKeys.CHANGED, true);
+        link.send(m);
     }
 
     private void onWheel(int dir) {

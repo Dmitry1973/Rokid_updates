@@ -130,6 +130,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     // map worker
     private HandlerThread mapThread;
+    /** Downloads along the route: never in the way of searches and route hand-overs. */
+    private HandlerThread tileThread;
+    private Handler tileHandler;
     private Handler mapHandler;
     private MapFetcher mapFetcher;
     private AreaStore areaStore;
@@ -218,6 +221,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         mapThread = new HandlerThread("map");
         mapThread.start();
         mapHandler = new Handler(mapThread.getLooper());
+        tileThread = new HandlerThread("tiles");
+        tileThread.start();
+        tileHandler = new Handler(tileThread.getLooper());
         mapHandler.postDelayed(mapTick, 3000);
         handler.postDelayed(tick, SEND_EVERY_MS);
         handler.postDelayed(poll, 1000);
@@ -306,6 +312,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         handler.removeCallbacksAndMessages(null);
         stopGps();
         if (mapThread != null) mapThread.quit();
+        if (tileThread != null) tileThread.quit();
         osmand.stop();
         glasses.stop();
         statusOsmAnd = "—";
@@ -460,7 +467,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
                 checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, 0);
                 if (coords && shared) {
-                    final String rp = NavKeys.PROFILE_CAR.equals(profile) ? "car" : "foot";
+                    final String rp = NavKeys.PROFILE_CAR.equals(profile) ? "car"
+                            : NavKeys.PROFILE_BIKE.equals(profile) ? "bike" : "foot";
                     mapHandler.post(new Runnable() {
                         @Override
                         public void run() {
@@ -555,7 +563,28 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 appInfoRefused = false;
                 if (now - osmProfileAt > 4000) {
                     osmProfileAt = now;
+                    String prevOm = osmProfile;
                     osmProfile = osmand.getPreference("application_mode");
+                    String lp = NavKeys.lineProfile(osmProfile);
+                    if (prevOm != null && osmProfile != null && !osmProfile.equals(prevOm) && lp != null
+                            && !Double.isNaN(sharedLat) && !lp.equals(sharedProfile) && reroutingTo == null
+                            && now - sharedAt > 10000) {
+                        // profile switched in OsmAnd: new line for both with that profile
+                        final String nlp = lp;
+                        android.util.Log.i("NavRoute", "OsmAnd profile now " + osmProfile + ", new shared line");
+                        reroutingTo = nlp;
+                        sharedAt = now;
+                        mapHandler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    startShared(nlp, sharedLat, sharedLon, null, true);
+                                } finally {
+                                    reroutingTo = null;
+                                }
+                            }
+                        }, 1000);
+                    }
                     statusOsmProfile = osmProfile == null ? "профиль OsmAnd не читается" : osmProfile;
                 }
                 lastAppInfoAt = now;
@@ -685,12 +714,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
             });
         } else if (NavMessage.TYPE_MODE.equals(m.type())) {
-            String p = "drive".equals(m.get(NavKeys.MODE)) ? "car" : "foot";
+            String mm = m.get(NavKeys.MODE, "walk");
+            String p = "drive".equals(mm) ? "car" : "bike".equals(mm) ? "bike" : "foot";
+            boolean changed = m.getBool(NavKeys.CHANGED);
+            android.util.Log.i("NavRoute", "glasses mode " + mm + (changed ? " (changed by user)" : "")
+                    + ", shared " + (Double.isNaN(sharedLat) ? "no" : sharedProfile));
             if (!p.equals(profile)) { // the glasses resend their mode on every connect
                 profile = p;
-                route = null; // recompute with the new profile
-                routeFailAt = 0;
+                if (Double.isNaN(sharedLat)) {
+                    route = null; // recompute with the new profile
+                    routeFailAt = 0;
+                }
             }
+            if (changed) requestReroute(p, "glasses mode");
         } else if (NavMessage.TYPE_HELLO.equals(m.type())) {
             handler.post(new Runnable() {
                 @Override
@@ -730,15 +766,25 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         NavMessage msg = guidance.toMessage(now, minutes);
         double sp = sharedSpeed;
         int ldm = msg.getInt(NavKeys.LEFT_DIST, -1);
+        boolean fixedTime = false;
         if (!Double.isNaN(sharedLat) && sp > 0.3 && ldm > 0) {
             // on a GPX track OsmAnd counts time only to the start of the track
             msg.put(NavKeys.LEFT_TIME, (int) Math.round(ldm / sp));
+            fixedTime = true;
         } else if (ldm > 0 && msg.getInt(NavKeys.LEFT_TIME, -1) >= 0) {
             // any track-following route has the same fault: an implausible speed → typical one
-            boolean drive = NavKeys.isDriveProfile(osmProfile);
+            String lp = NavKeys.lineProfile(osmProfile);
+            boolean drive = "car".equals(lp);
+            boolean bike = "bike".equals(lp);
             int lts = msg.getInt(NavKeys.LEFT_TIME, -1);
             double v = lts > 0 ? ldm / (double) lts : 1e9;
-            if (v > (drive ? 45 : 3.5)) msg.put(NavKeys.LEFT_TIME, (int) Math.round(ldm / (drive ? 11.0 : 1.3)));
+            if (v > (drive ? 45 : bike ? 12 : 3.5)) {
+                msg.put(NavKeys.LEFT_TIME, (int) Math.round(ldm / (drive ? 11.0 : bike ? 4.0 : 1.3)));
+                fixedTime = true;
+            }
+        }
+        if (fixedTime && msg.has(NavKeys.ETA)) {
+            msg.put(NavKeys.ETA, Guidance.clock(minutes + (msg.getInt(NavKeys.LEFT_TIME, 0) + 30) / 60));
         }
         if (!Double.isNaN(posLat) && now - posAt < 30000) {
             msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
@@ -949,10 +995,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             }
         }
         boolean agree = route != null && agrees(route, lat, lon, left);
-        if (agree) {
-            sendOverviewRoads(route, dLat, dLon);
-            prefetchAlong(route);
-        }
+        if (agree) backgroundFor(route, dLat, dLon);
         if (!routeSent || agree != routeAgreeSent) {
             routeSent = sendRoute(route, dLat, dLon, agree);
             routeAgreeSent = agree;
@@ -996,6 +1039,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** OsmAnd follows our track: our line is the route. Map thread. */
     private void sharedWork(double lat, double lon, double dLat, double dLon, long now) {
+        if (reroutingTo != null) return; // a profile change is being handed over
         if (route == null && now - routeAt > 30000) {
             // line lost (bridge restart, failed renewal): fetch and hand it over again
             routeAt = now;
@@ -1027,8 +1071,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             routeSent = sendRoute(route, dLat, dLon, true);
             routeAgreeSent = true;
         }
-        sendOverviewRoads(route, dLat, dLon);
-        prefetchAlong(route);
+        backgroundFor(route, dLat, dLon);
+    }
+
+    private volatile boolean backgroundBusy;
+
+    /** Overview roads and tiles along the line on the tile thread (one job at a time). */
+    private void backgroundFor(final double[] r, final double dLat, final double dLon) {
+        if (backgroundBusy || tileHandler == null) return;
+        backgroundBusy = true;
+        tileHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    sendOverviewRoads(r, dLat, dLon);
+                    prefetchAlong(r);
+                } finally {
+                    backgroundBusy = false;
+                }
+            }
+        });
     }
     private double ovLat = Double.NaN, ovLon = Double.NaN;
     private long ovFailAt;
@@ -1227,10 +1289,61 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** OSRM profile: OsmAnd's own profile when known, else the glasses mode. */
     private String routeProfile() {
-        String om = osmProfile;
-        if (NavKeys.isDriveProfile(om)) return "car";
-        if (NavKeys.isTravelProfile(om)) return "foot";
-        return profile;
+        String lp = NavKeys.lineProfile(osmProfile);
+        return lp != null ? lp : profile;
+    }
+
+    private Runnable pendingReroute;
+    private volatile String reroutingTo;
+
+    /**
+     * The mode changed with a route running: the same destination again with the new profile,
+     * in OsmAnd and (shared) for the glasses line. Debounced: only the last of quick switches
+     * runs, and never two at once.
+     */
+    private void requestReroute(final String rp, final String why) {
+        if (Double.isNaN(destLat) && Double.isNaN(sharedLat)) return;
+        if (pendingReroute != null) handler.removeCallbacks(pendingReroute);
+        pendingReroute = new Runnable() {
+            @Override
+            public void run() {
+                pendingReroute = null;
+                if (reroutingTo != null) { // one at a time: try again when it is done
+                    requestReroute(rp, why);
+                    return;
+                }
+                final boolean shared = !Double.isNaN(sharedLat);
+                final double dLat = shared ? sharedLat : destLat;
+                final double dLon = shared ? sharedLon : destLon;
+                if (Double.isNaN(dLat)) return;
+                String key = "car".equals(rp) ? NavKeys.PROFILE_CAR : "bike".equals(rp) ? NavKeys.PROFILE_BIKE
+                        : NavKeys.PROFILE_WALK;
+                String nm = goName != null && !Double.isNaN(goLat) && Geo.distance(goLat, goLon, dLat, dLon) < 300
+                        ? goName : "";
+                reroutingTo = rp;
+                if (shared) sharedProfile = rp; // a renewal meanwhile uses the new profile
+                android.util.Log.i("NavRoute", "reroute (" + why + ") as " + key + (shared ? ", shared" : ""));
+                bringOsmAndToFront();
+                boolean ok = osmand.navigate(nm, dLat, dLon, key);
+                android.util.Log.i("NavRoute", "reroute navigate: " + ok);
+                if (!ok || !shared) {
+                    reroutingTo = null;
+                    return;
+                }
+                sharedAt = System.currentTimeMillis(); // OsmAnd switches over: wait, keep our line
+                mapHandler.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            startShared(rp, dLat, dLon, null, true);
+                        } finally {
+                            reroutingTo = null;
+                        }
+                    }
+                }, 4000); // let OsmAnd compute its own route with the new profile first
+            }
+        };
+        handler.postDelayed(pendingReroute, 2500);
     }
 
     /**

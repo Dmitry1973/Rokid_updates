@@ -177,7 +177,7 @@ public final class Guidance {
         return m;
     }
 
-    static String clock(int minutes) {
+    public static String clock(int minutes) {
         int m = ((minutes % 1440) + 1440) % 1440;
         return String.format(Locale.US, "%02d:%02d", m / 60, m % 60);
     }

@@ -22,7 +22,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         void voiceChanged();
 
         /** The dialog picked walk or drive; the activity switches the HUD mode. */
-        void voiceSetMode(boolean drive);
+        void voiceSetMode(String profile);
 
         /** One shared route for glasses and OsmAnd (menu «Маршрут»). */
         boolean sharedRoute();
@@ -34,8 +34,9 @@ final class VoiceRoute implements VoiceInput.Listener {
             CONFIRM_FAR = 7;
     /** Places farther than this need an explicit "да". */
     private static final int FAR_M = 50000;
-    private static final String[] MODE_ITEMS = {"Пешком", "На машине", "Транспорт"};
-    private static final String[] MODE_PROFILES = {NavKeys.PROFILE_WALK, NavKeys.PROFILE_CAR, NavKeys.PROFILE_TRANSIT};
+    private static final String[] MODE_ITEMS = {"Пешком", "На велосипеде", "На машине", "Транспорт"};
+    private static final String[] MODE_PROFILES = {NavKeys.PROFILE_WALK, NavKeys.PROFILE_BIKE, NavKeys.PROFILE_CAR,
+            NavKeys.PROFILE_TRANSIT};
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final PhoneLink link;
@@ -245,7 +246,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             int i = -1;
             for (int k = 0; k < MODE_PROFILES.length; k++) if (MODE_PROFILES[k].equals(p)) i = k;
             if (i >= 0) chooseMode(i);
-            else retry("не понял: «" + text + "»", "Пешком, на машине или транспорт?");
+            else retry("не понял: «" + text + "»", "Пешком, велосипед, машина или транспорт?");
         }
     }
 
@@ -296,13 +297,13 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         for (String s : MODE_ITEMS) items.add(s);
         sel = 0;
-        askAndListen("Пешком, на машине, или на транспорте?");
+        askAndListen("Пешком, на велосипеде, на машине, или на транспорте?");
     }
 
     private void chooseMode(int i) {
         String profile = MODE_PROFILES[i];
         android.util.Log.i("NavVoice", "mode " + profile + ", go");
-        if (i < 2) host.voiceSetMode(i == 1);
+        if (i < 3) host.voiceSetMode(profile);
         NavMessage go = new NavMessage(NavMessage.TYPE_GO).put(NavKeys.PROFILE, profile);
         if (places.isEmpty()) {
             go.put(NavKeys.QUERY, query);

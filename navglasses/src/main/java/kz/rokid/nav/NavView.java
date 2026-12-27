@@ -35,6 +35,8 @@ final class NavView extends View {
 
     // state, set from the activity on the main thread
     int mode = MODE_WALK;
+    /** Bicycle: walk layout and zoom, its own name and route profile. */
+    boolean bike;
     boolean linked;
     String linkProblem;
     NavMessage last;
@@ -99,7 +101,8 @@ final class NavView extends View {
         long now = System.currentTimeMillis();
         boolean stale = last == null || now - lastAt > STALE_MS;
 
-        String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : "ПЕШКОМ") + (modeAuto ? " · OsmAnd" : "");
+        String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : bike ? "НА ВЕЛОСИПЕДЕ" : "ПЕШКОМ")
+                + (modeAuto ? " · OsmAnd" : "");
         if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             int heading = fusion.heading(rotateMode, now);

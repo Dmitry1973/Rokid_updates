@@ -1,5 +1,24 @@
 # Changelog
 
+## Navigation 0.6.7 + Nav bridge 0.5.15 (2026-12-27)
+- Mode change with a route running: choosing a fixed mode in the glasses menu now sends the
+  mode with `ch=1`; the bridge (debounced 2.5 s, one at a time) calls `navigate()` to the same
+  destination with the new OsmAnd profile and, for a shared route, hands over a new line with
+  that profile 4 s later. Before, the glasses showed «НА МАШИНЕ» over a walking route: the
+  mode message dropped the line and the renewal used the old profile. A profile switched in
+  OsmAnd with a shared route running also renews the line with that profile. Logged.
+- Bicycle: voice («на велосипеде», «на велике»), menu (как в OsmAnd → пешком → на велосипеде →
+  на машине), OsmAnd profile `bicycle`, line from OSRM `routed-bike`. Other OsmAnd profiles:
+  AIDL `navigate()` accepts only car, bicycle and pedestrian; a motorcycle, truck etc. profile
+  active in OsmAnd gets the car line, public transport stays with Google Maps.
+- Tiles along the line and overview roads run on their own thread: a voice search waited 48 s
+  behind them.
+- Arrival time follows the corrected time left.
+- Places: an unnamed POI shows its type («полиция · улица, дом»), a named one «name · address».
+  When nothing matches, a loose search (Overpass, names within 30 km sharing word starts or
+  ≤ 1/3 edits, Latin ⇄ Cyrillic) offers candidates under «Точно не нашёл. Похоже на:».
+- Overview: «цель» on a black patch, on the side away from the arriving line.
+
 ## Navigation 0.6.6 + Nav bridge 0.5.14 (2026-12-27)
 - A shared route would have ended after ~50 s: OsmAnd adds its own leg from the yard to the
   start of the track, with a turn our line does not have (OsmAnd right at 57 m, line's first

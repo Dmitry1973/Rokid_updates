@@ -36,7 +36,7 @@ final class RouteFetcher {
      */
     double[] fetch(String profile, double fromLat, double fromLon, double toLat, double toLon, int wantLength,
                    int turnDist, int turnSide, int turn2Dist, int turn2Side) {
-        String host = "car".equals(profile) ? "routed-car" : "routed-foot";
+        String host = "car".equals(profile) ? "routed-car" : "bike".equals(profile) ? "routed-bike" : "routed-foot";
         String url = String.format(Locale.US,
                 "https://routing.openstreetmap.de/%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&alternatives=3",
                 host, fromLon, fromLat, toLon, toLat);

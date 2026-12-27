@@ -40,6 +40,8 @@ final class PlaceFinder {
         double lat;
         double lon;
         int dist;
+        /** Loose-match score (0..1), 1 for exact searches. */
+        double score = 1;
     }
 
     /** Returns the places message for the glasses. */
@@ -79,6 +81,14 @@ final class PlaceFinder {
             }
         } catch (Exception e) {
             Log.i(TAG, "find: " + e);
+        }
+        if (found.isEmpty() && havePos) {
+            List<Place> l = loose(query, lat, lon);
+            if (l != null) {
+                netOk = true;
+                found.addAll(l);
+                if (!found.isEmpty()) note = "Точно не нашёл. Похоже на:";
+            }
         }
         if (found.isEmpty() && !netOk) {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
@@ -285,10 +295,13 @@ final class PlaceFinder {
                     String road = a.optString("road", a.optString("suburb", a.optString("quarter",
                             a.optString("neighbourhood", ""))));
                     String addr = (road.length() > 0 ? road + ", " : "") + a.optString("house_number");
-                    // a named place (hotel, shop) keeps its name; the address is the fallback
-                    p.name = nm.length() > 0 ? nm : addr;
+                    // a named place (hotel, shop) keeps its name; an unnamed one shows its type;
+                    // the address comes after
+                    String kind = kindName(o.optString("type", ""));
+                    p.name = nm.length() > 0 ? nm + " · " + addr : kind != null ? kind + " · " + addr : addr;
                 } else {
-                    p.name = nm.length() > 0 ? nm : parts[0];
+                    String kind = kindName(o.optString("type", ""));
+                    p.name = nm.length() > 0 ? nm : kind != null ? kind + " · " + parts[0] : parts[0];
                 }
                 if (a != null) {
                     p.city = a.optString("city", a.optString("town", a.optString("village",
@@ -303,5 +316,145 @@ final class PlaceFinder {
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    /** Russian word for common OSM place types (Nominatim "type"), or null. */
+    static String kindName(String t) {
+        String[][] k = {{"police", "полиция"}, {"fire_station", "пожарная часть"}, {"hospital", "больница"},
+                {"clinic", "поликлиника"}, {"pharmacy", "аптека"}, {"cafe", "кафе"}, {"restaurant", "ресторан"},
+                {"fast_food", "фастфуд"}, {"hotel", "гостиница"}, {"fuel", "АЗС"}, {"bank", "банк"},
+                {"atm", "банкомат"}, {"school", "школа"}, {"kindergarten", "детский сад"},
+                {"supermarket", "супермаркет"}, {"mall", "торговый центр"}, {"marketplace", "рынок"},
+                {"post_office", "почта"}, {"bus_station", "автовокзал"}, {"station", "вокзал"},
+                {"place_of_worship", "храм"}, {"mosque", "мечеть"}, {"parking", "парковка"},
+                {"townhall", "администрация"}, {"university", "университет"}, {"dentist", "стоматология"}};
+        for (String[] e : k) if (e[0].equals(t)) return e[1];
+        return null;
+    }
+
+    // ---- loose search: when nothing matched exactly ---------------------------------------
+
+    /**
+     * Named places within 30 km whose name shares word starts with the query, in Latin or
+     * Cyrillic ("Holiday in syside" → «Holiday Inn Seaside»). Scored by how many query words
+     * match a name word loosely; at least half. Shown with a note so he confirms. Blocking.
+     */
+    static List<Place> loose(String query, double lat, double lon) {
+        List<String> words = new ArrayList<String>();
+        for (String w : query.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() >= 3 && !CITY_WORDS.contains(w)) words.add(w);
+        }
+        if (words.isEmpty()) return null;
+        Set<String> stems = new LinkedHashSet<String>();
+        for (String w : words) {
+            stems.add(stem(w));
+            stems.add(stem(translit(w)));
+        }
+        StringBuilder alt = new StringBuilder();
+        for (String st : stems) {
+            if (st.length() < 3) continue;
+            if (alt.length() > 0) alt.append('|');
+            alt.append(st); // letters and digits only
+        }
+        String q = String.format(java.util.Locale.US, "[out:json][timeout:20];nwr[\"name\"~\"(%s)\",i](around:30000,%.5f,%.5f);out center 300;",
+                alt, lat, lon);
+        String json = MapFetcher.quickQuery(q);
+        if (json == null) return null;
+        List<Place> out = new ArrayList<Place>();
+        try {
+            org.json.JSONArray els = new org.json.JSONObject(json).getJSONArray("elements");
+            for (int i = 0; i < els.length(); i++) {
+                org.json.JSONObject e = els.getJSONObject(i);
+                org.json.JSONObject tags = e.optJSONObject("tags");
+                if (tags == null) continue;
+                String name = tags.optString("name", "");
+                double score = score(words, name + " " + tags.optString("name:en", "") + " " + tags.optString("name:ru", ""));
+                if (score < 0.5) continue;
+                Place p = new Place();
+                p.name = name;
+                p.lat = e.has("lat") ? e.optDouble("lat") : e.optJSONObject("center") != null ? e.optJSONObject("center").optDouble("lat") : Double.NaN;
+                p.lon = e.has("lon") ? e.optDouble("lon") : e.optJSONObject("center") != null ? e.optJSONObject("center").optDouble("lon") : Double.NaN;
+                if (Double.isNaN(p.lat)) continue;
+                p.city = tags.optString("addr:city", "");
+                p.dist = (int) Math.round(Geo.distance(lat, lon, p.lat, p.lon));
+                p.score = score;
+                out.add(p);
+            }
+        } catch (Exception ex) {
+            return null;
+        }
+        Collections.sort(out, new Comparator<Place>() {
+            @Override
+            public int compare(Place x, Place y) {
+                if (x.score != y.score) return x.score > y.score ? -1 : 1;
+                return x.dist - y.dist;
+            }
+        });
+        Log.i(TAG, "loose «" + query + "»: " + out.size() + " candidates");
+        return out;
+    }
+
+    private static final Set<String> CITY_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "актау", "aktau", "баку", "baku", "город", "в", "на", "отель", "гостиница", "hotel"));
+
+    private static String stem(String w) {
+        return w.length() > 4 ? w.substring(0, 4) : w;
+    }
+
+    /** Share of query words matching some name word: same 4-letter start, or ≤ 1/3 edits. */
+    static double score(List<String> words, String name) {
+        String[] nw = name.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+");
+        int hit = 0;
+        for (String w : words) {
+            boolean ok = false;
+            for (String cand : new String[] {w, translit(w)}) {
+                for (String n : nw) {
+                    if (n.length() < 2) continue;
+                    if ((cand.length() >= 4 && n.startsWith(cand.substring(0, 4)))
+                            || edits(cand, n) <= Math.max(1, Math.max(cand.length(), n.length()) / 3)) {
+                        ok = true;
+                    }
+                }
+            }
+            if (ok) hit++;
+        }
+        return words.isEmpty() ? 0 : hit / (double) words.size();
+    }
+
+    static int edits(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int c = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + c);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return prev[b.length()];
+    }
+
+    /** Cyrillic → Latin or Latin → Cyrillic, letter by letter (rough, for matching only). */
+    static String translit(String w) {
+        String[] cyr = {"щ", "ш", "ч", "ж", "ю", "я", "х", "ц", "а", "б", "в", "г", "д", "е", "ё", "з", "и", "й", "к",
+                "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "ы", "э", "ъ", "ь"};
+        String[] lat = {"sch", "sh", "ch", "zh", "yu", "ya", "kh", "ts", "a", "b", "v", "g", "d", "e", "e", "z", "i", "y", "k",
+                "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "y", "e", "", ""};
+        boolean cyrillic = w.matches(".*[а-яё].*");
+        String r = w;
+        if (cyrillic) {
+            for (int i = 0; i < cyr.length; i++) r = r.replace(cyr[i], lat[i]);
+        } else {
+            String[] l2 = {"sch", "sh", "ch", "zh", "yu", "ya", "kh", "ts", "x", "w", "q", "c", "a", "b", "v", "g", "d", "e",
+                    "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "h", "j"};
+            String[] c2 = {"щ", "ш", "ч", "ж", "ю", "я", "х", "ц", "кс", "в", "к", "к", "а", "б", "в", "г", "д", "е",
+                    "з", "и", "й", "к", "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "х", "дж"};
+            for (int i = 0; i < l2.length; i++) r = r.replace(l2[i], c2[i]);
+        }
+        return r;
     }
 }

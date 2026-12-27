@@ -99,6 +99,18 @@ public final class NavKeys {
 
     public static final String PROFILE_WALK = "pedestrian";
     public static final String PROFILE_CAR = "car";
+    public static final String PROFILE_BIKE = "bicycle";
+    /** Mode message: 1 = the user changed the mode now (rebuild a running route). */
+    public static final String CHANGED = "ch";
+
+    /** OSRM line profile for an OsmAnd profile key: "car", "bike" or "foot" (null = unknown). */
+    public static String lineProfile(String key) {
+        if (key == null) return null;
+        if (key.startsWith("bicycle") || key.startsWith("mtb") || key.startsWith("e_bike")) return "bike";
+        if (isDriveProfile(key)) return "car";
+        if (key.startsWith("pedestrian") || key.startsWith("hiking") || key.startsWith("walk")) return "foot";
+        return null;
+    }
     public static final String PROFILE_TRANSIT = "transit";
 
     /** True if an OsmAnd profile key is a vehicle one (drive layout). */

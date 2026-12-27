@@ -544,10 +544,23 @@ final class MapRenderer {
         text.setColor(GREEN);
         text.setTextSize(19);
         c.drawText("я", mx + 12, my + 22, text);
-        // label away from the line: on the side the route does not come from
+        // label on a black patch above the flag, on the side away from where the line arrives
         float lw = text.measureText("цель");
-        boolean leftSide = fx > mx;
-        c.drawText("цель", leftSide ? fx - lw - 8 : fx + 22, fy - 32, text);
+        float ax = fx, ay = fy;
+        if (line && r.xy.length >= 4) {
+            int k = r.xy.length - 4; // second-to-last point: where the line comes from
+            ax = (float) (240 + (r.xy[k] + ox - cxw) * sc);
+            ay = (float) (midY - (r.xy[k + 1] + oy - cyw) * sc);
+        } else {
+            ax = mx;
+            ay = my;
+        }
+        float lx = ax > fx ? fx - lw - 10 : fx + 22;
+        float ly = ay < fy ? fy + 28 : fy - 32;
+        Paint bg = new Paint();
+        bg.setColor(Color.BLACK);
+        c.drawRect(lx - 4, ly - 19, lx + lw + 4, ly + 5, bg);
+        c.drawText("цель", lx, ly, text);
         text.setColor(LABEL);
         text.setTextSize(20);
         String head = "весь маршрут" + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + " · север вверху";
