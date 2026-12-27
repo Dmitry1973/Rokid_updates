@@ -445,21 +445,23 @@ final class NavView extends View {
         text.setTextSize(22);
         text.setColor(DIM);
         c.drawText("МЕНЮ", 16, 32, text);
-        float y = 80;
+        float y = 72;
+        float step = menuItems.size() > 10 ? 40 : 44;
         for (int i = 0; i < menuItems.size(); i++) {
             boolean sel = i == menuIndex;
             text.setTypeface(sel ? bold : normal);
-            String item = (sel ? "› " : "  ") + menuItems.get(i);
-            text.setTextSize(fit(item, 32, 448, sel ? bold : normal));
+            String item = menuItems.get(i);
+            text.setTextSize(fit("› " + item, 28, 448, sel ? bold : normal));
             text.setColor(sel ? GREEN : DIM);
-            c.drawText(item, 16, y, text);
-            y += 44;
+            if (sel) c.drawText("›", 16, y, text);
+            c.drawText(item, 40, y, text); // every item starts at the same x
+            y += step;
         }
         text.setTypeface(normal);
-        text.setTextSize(20);
-        text.setColor(FAINT);
-        c.drawText("листать — выбор, нажать — изменить", 16, y + 10, text);
-        c.drawText("вне меню листание — масштаб карты", 16, y + 36, text);
+        text.setTextSize(19);
+        text.setColor(DIM);
+        c.drawText("листать — выбор, нажать — изменить", 16, Math.min(y + 4, 612), text);
+        c.drawText("вне меню листание — масштаб карты", 16, Math.min(y + 30, 636), text);
     }
 
     // ---- arrows ---------------------------------------------------------------------------

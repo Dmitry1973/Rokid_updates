@@ -280,7 +280,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
         view.menuItems.add("Выровнять по телефону");
-        view.menuItems.add(sharedRoute() ? "Маршрут голосом: общий с OsmAnd" : "Маршрут голосом: строит OsmAnd");
+        view.menuItems.add(sharedRoute() ? "Путь: общий с OsmAnd" : "Путь: строит OsmAnd");
         view.menuItems.add("Закрыть навигацию");
         exitArmed = false;
     }

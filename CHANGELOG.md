@@ -1,5 +1,19 @@
 # Changelog
 
+## Navigation 0.6.6 + Nav bridge 0.5.14 (2026-12-27)
+- A shared route would have ended after ~50 s: OsmAnd adds its own leg from the yard to the
+  start of the track, with a turn our line does not have (OsmAnd right at 57 m, line's first
+  turn at 238 m), so the turn check failed. Turn matching (`RouteShape.turnMatches`) now skips
+  OsmAnd's next turn while the user is off the line and that turn comes before or at the line,
+  and compares OsmAnd's turn after it (`after_nextturn_*`) instead. The shared route checks
+  turns only once the user is on the line (< 25 m). The same rule picks the alternative and
+  checks OsmAnd's own routes; the log shows both OsmAnd turns and the distance to the line.
+- Time left: an implausible OsmAnd time on any route (speed > 3.5 m/s on foot, 45 m/s by car)
+  is replaced by distance / typical speed (1.3 / 11 m/s).
+- The destination name is saved and survives a bridge restart.
+- Menu: items start at the same x with a separate «›» marker, 40 px apart when there are more
+  than 10, hints stay on screen; «Путь: общий с OsmAnd / строит OsmAnd».
+
 ## Navigation 0.6.5 + Nav bridge 0.5.13 (2026-12-27)
 - Second shared route (new destination while one runs) lost its line 3 s after the hand-over:
   OsmAnd reports the end of the track (> 20 m from the place) as destination, and the

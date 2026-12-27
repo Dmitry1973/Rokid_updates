@@ -277,4 +277,20 @@ public class NavSharedTest {
         double[] r2 = {lat0, lon0, lat0 - dLat, lon0, lat0 - dLat, lon0 - dLon};
         assertEquals(1, (int) RouteShape.firstTurn(r2, lat0, lon0, 35)[1]);
     }
+
+    @Test
+    public void turnMatchSkipsTheLegOntoTheLine() {
+        // line starts 60 m east of the user and goes north 200 m, then turns right
+        double lat0 = 43.65, lon0 = 51.15;
+        double m = 1 / 111195.0;
+        double e = 1 / (111195.0 * Math.cos(Math.toRadians(lat0)));
+        double[] r = {lat0, lon0 + 60 * e, lat0 + 100 * m, lon0 + 60 * e, lat0 + 200 * m, lon0 + 60 * e,
+                lat0 + 200 * m, lon0 + 160 * e};
+        // OsmAnd: left onto the street at 60 m (leg from the yard), then right after 260 m
+        assertTrue(RouteShape.turnMatches(r, lat0, lon0, 60, -1, 260, 1));
+        // the line goes another way at its first turn: no match
+        assertFalse(RouteShape.turnMatches(r, lat0, lon0, 60, -1, 260, -1));
+        // standing on the line: the next turn itself is compared
+        assertTrue(RouteShape.turnMatches(r, lat0 + 100 * m, lon0 + 60 * e, 100, 1, -1, 0));
+    }
 }

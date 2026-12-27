@@ -144,6 +144,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private volatile int osmLeft = -1;
     private volatile int osmTurnDist = -1;
     private volatile int osmTurnType = -1;
+    /** OsmAnd's turn after the next one: distance from here, type. */
+    private volatile int osmTurn2Dist = -1;
+    private volatile int osmTurn2Type = -1;
     /** Destination of the route we handed to OsmAnd as GPX (shared route), or NaN. */
     private volatile double sharedLat = Double.NaN, sharedLon = Double.NaN;
     private volatile String sharedProfile = "foot";
@@ -443,6 +446,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             goName = name;
             goLat = lat;
             goLon = lon;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("goName", name)
+                    .putString("goLat", Double.toString(lat)).putString("goLon", Double.toString(lon)).apply();
         }
         handler.postDelayed(new Runnable() {
             @Override
@@ -582,6 +587,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     int[] tt = Maneuver.parseXml(turn.getString("next_turn_type"));
                     osmTurnDist = dist;
                     osmTurnType = tt[0];
+                    osmTurn2Type = turn.containsKey("after_nextturn_type")
+                            ? Maneuver.parseXml(turn.getString("after_nextturn_type"))[0] : -1;
+                    osmTurn2Dist = turn.getInt("after_nextturn_distance", -1);
                     String street = turn.getString("next_turn_name");
                     int nextDist = -1;
                     int nextTurn = -1;
@@ -721,9 +729,16 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         int minutes = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
         NavMessage msg = guidance.toMessage(now, minutes);
         double sp = sharedSpeed;
-        if (!Double.isNaN(sharedLat) && sp > 0.3 && msg.has(NavKeys.LEFT_DIST)) {
+        int ldm = msg.getInt(NavKeys.LEFT_DIST, -1);
+        if (!Double.isNaN(sharedLat) && sp > 0.3 && ldm > 0) {
             // on a GPX track OsmAnd counts time only to the start of the track
-            msg.put(NavKeys.LEFT_TIME, (int) Math.round(msg.getInt(NavKeys.LEFT_DIST, 0) / sp));
+            msg.put(NavKeys.LEFT_TIME, (int) Math.round(ldm / sp));
+        } else if (ldm > 0 && msg.getInt(NavKeys.LEFT_TIME, -1) >= 0) {
+            // any track-following route has the same fault: an implausible speed → typical one
+            boolean drive = NavKeys.isDriveProfile(osmProfile);
+            int lts = msg.getInt(NavKeys.LEFT_TIME, -1);
+            double v = lts > 0 ? ldm / (double) lts : 1e9;
+            if (v > (drive ? 45 : 3.5)) msg.put(NavKeys.LEFT_TIME, (int) Math.round(ldm / (drive ? 11.0 : 1.3)));
         }
         if (!Double.isNaN(posLat) && now - posAt < 30000) {
             msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
@@ -916,13 +931,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         String rp = routeProfile();
         boolean profileChanged = !rp.equals(routeProfileUsed);
         int left = osmLeft;
-        boolean agreeNow = route != null && agrees(route, lat, lon, left, osmTurnDist, osmTurnType);
+        boolean agreeNow = route != null && agrees(route, lat, lon, left);
         // only a line that matches OsmAnd's route says anything about being off it
         boolean off = agreeNow && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
         boolean disagree = route != null && !agreeNow && now - routeAt > 60000;
         if ((route == null || off || disagree || profileChanged) && now - routeFailAt > 60000) {
             double[] r = routeFetcher.fetch(rp, lat, lon, dLat, dLon, left,
-                    osmTurnDist <= 1000 ? osmTurnDist : -1, turnSide(osmTurnType));
+                    osmTurnDist, turnSide(osmTurnType), osmTurn2Dist, turnSide(osmTurn2Type));
             routeAt = now;
             routeProfileUsed = rp;
             if (r == null) routeFailAt = now;
@@ -933,7 +948,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 routeSent = false;
             }
         }
-        boolean agree = route != null && agrees(route, lat, lon, left, osmTurnDist, osmTurnType);
+        boolean agree = route != null && agrees(route, lat, lon, left);
         if (agree) {
             sendOverviewRoads(route, dLat, dLon);
             prefetchAlong(route);
@@ -991,7 +1006,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (route == null) return;
         // OsmAnd may have replaced our track with its own route: its next turn must still be
         // on our line, else after 30 s the shared route counts as ended
-        if (now - sharedAt > 20000 && !agrees(route, lat, lon, osmLeft, osmTurnDist, osmTurnType)) {
+        // only on the line: before it, OsmAnd's own leg from the yard has turns our line lacks
+        boolean onLine = RouteShape.distanceTo(route, lat, lon) < 25;
+        if (now - sharedAt > 20000 && onLine && !agrees(route, lat, lon, osmLeft)) {
             if (sharedMismatchAt == 0) sharedMismatchAt = now;
             else if (now - sharedMismatchAt > 30000) {
                 dropShared("OsmAnd no longer follows our line");
@@ -1062,7 +1079,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         double fLat = !Double.isNaN(posLat) ? posLat : from != null ? from.getLatitude() : Double.NaN;
         double fLon = !Double.isNaN(posLat) ? posLon : from != null ? from.getLongitude() : Double.NaN;
         if (Double.isNaN(fLat)) return;
-        int want = -1, tDist = -1, tSide = 0;
+        int want = -1, tDist = -1, tSide = 0, t2Dist = -1, t2Side = 0;
         if (fresh) {
             // let OsmAnd finish its own route from navigate(): the alternative that matches it
             // (first turn, then length) is the one handed over; else the shortest
@@ -1070,8 +1087,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 double ol = destLat;
                 if (!Double.isNaN(ol) && Geo.distance(ol, destLon, dLat, dLon) < 300 && osmLeft > 0) {
                     want = osmLeft;
-                    tDist = osmTurnDist <= 1000 ? osmTurnDist : -1;
+                    tDist = osmTurnDist;
                     tSide = turnSide(osmTurnType);
+                    t2Dist = osmTurn2Dist;
+                    t2Side = turnSide(osmTurn2Type);
                     break;
                 }
                 try {
@@ -1083,7 +1102,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             android.util.Log.i("NavRoute", "shared: OsmAnd's own route " + (want > 0 ? want + " m, next turn "
                     + tSide + " at " + tDist + " m" : "not seen, taking the shortest"));
         }
-        double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, want, tDist, tSide);
+        double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, want, tDist, tSide, t2Dist, t2Side);
         android.util.Log.i("NavRoute", "shared route " + rp + (r == null ? " fetch failed: OsmAnd keeps its own"
                 : " " + Math.round(routeFetcher.lastLength) + " m"));
         if (r == null) {
@@ -1169,6 +1188,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             sharedLat = Double.NaN;
         }
         sharedProfile = p.getString("sharedProfile", "foot");
+        goName = p.getString("goName", null);
+        try {
+            goLat = Double.parseDouble(p.getString("goLat", "NaN"));
+            goLon = Double.parseDouble(p.getString("goLon", "NaN"));
+        } catch (NumberFormatException e) {
+            goName = null;
+        }
     }
 
     private void dropShared(String why) {
@@ -1212,15 +1238,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
      * distance left, and OsmAnd's next turn (left/right within 1 km) is on the line at about
      * the same distance and to the same side. Unknown counts as no.
      */
-    private static boolean agrees(double[] r, double lat, double lon, int osmLeft, int turnDist, int turnType) {
+    private boolean agrees(double[] r, double lat, double lon, int osmLeft) {
         if (r == null || osmLeft <= 0) return false;
         double rest = remaining(r, lat, lon);
         if (Math.abs(rest - osmLeft) > Math.max(150, 0.15 * osmLeft)) return false;
-        int side = turnSide(turnType);
-        if (side == 0 || turnDist < 0 || turnDist > 1000) return true;
-        double[] t = RouteShape.firstTurn(r, lat, lon, 35);
-        if (t == null) return false;
-        return Math.abs(t[0] - turnDist) <= Math.max(40, 0.3 * turnDist) && (int) t[1] == side;
+        return RouteShape.turnMatches(r, lat, lon, osmTurnDist, turnSide(osmTurnType),
+                osmTurn2Dist, turnSide(osmTurn2Type));
     }
 
     /** -1 left, 1 right, 0 straight or unknown. */

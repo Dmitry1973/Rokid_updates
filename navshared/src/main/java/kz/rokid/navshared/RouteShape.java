@@ -46,6 +46,33 @@ public final class RouteShape {
         return null;
     }
 
+    /** Distance from (lat, lon) to the nearest point of the line, meters. */
+    public static double distanceTo(double[] r, double lat, double lon) {
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i + 1 < r.length; i += 2) best = Math.min(best, Geo.distance(lat, lon, r[i], r[i + 1]));
+        return best;
+    }
+
+    /**
+     * Whether OsmAnd's next turn (t1) is the line's first turn. OsmAnd's route starts where the
+     * user stands and may first lead out of a yard onto the line (a turn the line does not
+     * have, as the line starts on the road): while the user is off the line and t1 comes before
+     * or at the line, OsmAnd's turn after that (t2) is compared instead. Sides -1/1, 0 = none.
+     */
+    public static boolean turnMatches(double[] r, double lat, double lon, int t1Dist, int t1Side,
+                                      int t2Dist, int t2Side) {
+        double off = distanceTo(r, lat, lon);
+        int d = t1Dist;
+        int side = t1Side;
+        if (off > 15 && t1Dist >= 0 && t1Dist <= off + 40) {
+            d = t2Dist;
+            side = t2Side;
+        }
+        if (side == 0 || d < 0 || d > 1000) return true; // nothing to compare
+        double[] t = firstTurn(r, lat, lon, 35);
+        return t != null && (int) t[1] == side && Math.abs(t[0] - d) <= Math.max(40, 0.3 * d);
+    }
+
     static double bearing(double lat1, double lon1, double lat2, double lon2) {
         double e = Geo.east(lat1, lon1, lon2);
         double nn = Geo.north(lat1, lat2);
