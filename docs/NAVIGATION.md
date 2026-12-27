@@ -4,8 +4,8 @@ Two apps work together:
 
 | Module | App | ID | Runs on |
 |---|---|---|---|
-| `navglasses` | «Навигация» 0.1 | `kz.rokid.nav` | Rokid RV101 glasses |
-| `navphone` | «Мост навигации» 0.1 | `kz.rokid.navbridge` | Android phone |
+| `navglasses` | «Навигация» 0.5.8 | `kz.rokid.nav` | Rokid RV101 glasses |
+| `navphone` | «Мост навигации» 0.5.7 | `kz.rokid.navbridge` | Android phone |
 | `navshared` | protocol, maneuver texts, formatting | (source set of both) | — |
 
 The glasses have no GPS and no magnetometer, so routing and position come from the phone.
@@ -80,32 +80,53 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   learned from the GPS course while moving ≥ 3 km/h with a steady head; dropped after 10 min
   (gyro drift). Falls back to the last GPS course, then north up with a hint.
 
-## Voice route (0.4)
+## Voice route (0.4, reworked in 0.5.x)
 
 Glasses menu → «Маршрут голосом». The glasses ask «Куда?», the phone looks the place up, the
-glasses list up to three places (nearest first) plus «Искать в OsmAnd», then ask «Пешком, на
-машине или на транспорте?». Every step also works with the ring (wheel = choose, press = yes,
-Back = stop); after two misheard answers the dialog stops listening and waits for the ring.
+glasses list up to three places (nearest first, with city and distance), then ask «Пешком, на
+машине или на транспорте?». Every step also works with the temple or ring (swipe = choose,
+tap = yes, Back = stop); after two misheard answers the dialog stops listening and waits for a
+tap. A route never starts without a place shown on the glasses and chosen by voice or tap.
 
-- **Speech.** The glasses microphone is always used. If the glasses have an Android
-  `SpeechRecognizer`, it runs there. Otherwise the glasses record 16 kHz mono PCM (simple
-  energy VAD, max 10 s), stream it as base64 chunks (`as` / `ad` / `ae`), and the phone feeds
-  it to its own recognizer through `RecognizerIntent.EXTRA_AUDIO_SOURCE` (Android 13+), answering
-  with `asr`. The phone needs the microphone permission and a foreground service of type
-  microphone, which Android only grants when the service (re)starts while the bridge screen
-  is visible, so the bridge re-enters the foreground on every visit to its screen.
-  An all-zero recording is reported as «Микрофон занят» (stock Hi Rokid assistant).
-- **Prompts** go through the glasses `TextToSpeech` if a Russian voice exists; otherwise a beep.
-  Listening starts after the prompt ends.
-- **Places.** `find` → Nominatim, first inside ±0.2° of the phone, then anywhere → `pl`.
-- **Start.** `go` with la/lo/nm (or q for OsmAnd's own search) and p. Walk and car call
-  OsmAnd `navigate` (AIDL code FIRST_CALL_TRANSACTION + 31) after bringing OsmAnd to the front;
-  OsmAnd handles it only while its map screen exists, and a background app may open OsmAnd only
-  with «Поверх других приложений». The bridge then watches `getAppInfo` for the new destination
-  (up to ~24 s) and answers `gr`. OsmAnd's API accepts only car, bicycle and pedestrian, so
-  «транспорт» opens Google Maps transit directions on the phone instead.
+- **Capture (glasses).** The RV101 audio HAL cannot start a mono capture (AGM graph open
+  failed -19, zeros delivered). `VoiceInput` tries formats in order and keeps the first that
+  gives non-zero samples within ~300 ms: MIC with channel mask 0x6000fc (8 channels, as the
+  stock assistant), index mask 0xff, VOICE_RECOGNITION, 4 ch, stereo, mono. Channel 0 is the
+  main mic (ch0/1 loudest, ch2–5 other mics, ch6/7 playback reference); only ch0 is sent and
+  used for speech detection. VAD: noise floor = quietest 20 ms frame in the first 300 ms,
+  threshold max(150, min(3 × noise, 900)), end after 1 s of silence, max 10 s. The glasses'
+  own `SpeechRecognizer` is not used (it may be the stock assistant, which acts on the words).
+- **Recognition (phone).** Audio goes over Bluetooth as base64 chunks (`as` / `ad` / `ae`) into
+  a pipe on its own writer thread, and into the phone recognizer via
+  `RecognizerIntent.EXTRA_AUDIO_SOURCE` (Android 13+), with partial results on. The Google
+  recognizer (`com.google.android.tts`) delivers the final text in a *partial* callback and an
+  empty `onResults`, so the last non-blank partial or segment text is used. One session per
+  phrase; stale callbacks and timeouts are ignored; answer `asr`.
+- **Microphone permission.** Android grants a foreground service the microphone only when it
+  entered the foreground while the app was visible. When the bridge started by itself, it
+  flashes the invisible `MicTrampoline` activity (allowed by «Поверх других приложений») on
+  glasses connect or voice request, then re-enters the foreground as location|microphone.
+- **Prompts.** The glasses have no TTS engine. They send `say`; the phone synthesizes the text
+  (`SpeechOut`, cached), returns PCM16 in `sa`, and the glasses play it as navigation guidance.
+  The mic opens 0.5 s after the prompt; an answer that echoes the prompt or names more than
+  one mode is ignored; a tap within 1.2 s of a new choice is ignored.
+- **Places** (`PlaceFinder`). Number words become digits (`AddressWords`). Aktau-style
+  «N микрорайон, дом H» first looks for OSM addresses of district N within 25 km (Overpass); if
+  house H is missing, the two numerically closest houses and the district centre are offered
+  with «Дома H нет на карте». Then Nominatim within ~15 km, ~150 km, then anywhere, with a few
+  spellings. Places beyond 50 km need an explicit «да». OsmAnd's own blind search is offered
+  only when the phone has no network.
+- **Start.** `go` with la/lo/nm and p. Walk and car call OsmAnd `navigate` (AIDL code
+  FIRST_CALL_TRANSACTION + 31) after bringing OsmAnd to the front; the bridge watches
+  `getAppInfo` for the new destination (up to ~24 s) and answers `gr`. OsmAnd's API accepts
+  only car, bicycle and pedestrian, so «транспорт» opens Google Maps transit on the phone.
+- **Logs.** Both apps log the voice path under the tag `NavVoice`.
 
 ## Auto-start
+
+The checkbox «Запускать мост сам» (default on) enables auto-start; «Остановить» stops the
+bridge only until the next boot, update or glasses connect. Glasses named «Glasses…» or
+«Rokid…» trigger it even when their Bluetooth class is audio.
 
 `BootReceiver` starts the service on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` and
 `ACL_CONNECTED` (non-audio, non-phone devices), if the user started the bridge once and did

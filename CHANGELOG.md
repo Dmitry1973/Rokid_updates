@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Places whose OSM address has no city show the phone's city (Nominatim reverse, cached).
+
 ## Navigation 0.5.8 + Nav bridge 0.5.7 (2026-12-27)
 - Spoken prompts: the glasses have no TTS engine (only a beep played). The phone now
   synthesizes each prompt (Google TTS, Russian), sends the PCM over Bluetooth and the glasses

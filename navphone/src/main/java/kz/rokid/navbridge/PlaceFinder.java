@@ -93,6 +93,15 @@ final class PlaceFinder {
             });
         }
         int n = Math.min(MAX, found.size());
+        // places without a city (OSM address lacks addr:city): use the phone's city if near
+        String here = null;
+        for (int i = 0; i < n; i++) {
+            Place p = found.get(i);
+            if ((p.city == null || p.city.length() == 0) && havePos && p.dist >= 0 && p.dist < 30000) {
+                if (here == null) here = cityAt(lat, lon);
+                p.city = here;
+            }
+        }
         Log.i(TAG, "find «" + query + "» → «" + norm + "»: " + found.size() + " places");
         m.put(NavKeys.COUNT, n);
         if (note != null) m.put(NavKeys.NOTE, note);
@@ -209,6 +218,38 @@ final class PlaceFinder {
         while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
         if (i == 0 || i > 6) return -1;
         return Integer.parseInt(s.substring(0, i));
+    }
+
+    private static String cachedCity;
+    private static double cachedLat = 999;
+    private static double cachedLon = 999;
+
+    /** City name at a point (Nominatim reverse, zoom 10), cached within 5 km; "" if unknown. */
+    private static String cityAt(double lat, double lon) {
+        if (cachedCity != null && Geo.distance(lat, lon, cachedLat, cachedLon) < 5000) return cachedCity;
+        HttpURLConnection c = null;
+        try {
+            String url = String.format(Locale.US,
+                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ru&lat=%.5f&lon=%.5f",
+                    lat, lon);
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "RokidNavBridge/0.5");
+            if (c.getResponseCode() != 200) return "";
+            JSONObject o = new JSONObject(MapFetcher.readAll(c.getInputStream()));
+            JSONObject a = o.optJSONObject("address");
+            String city = a == null ? o.optString("name", "") : a.optString("city", a.optString("town",
+                    a.optString("village", o.optString("name", ""))));
+            cachedCity = city;
+            cachedLat = lat;
+            cachedLon = lon;
+            return city;
+        } catch (Exception e) {
+            return "";
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     /** Nominatim search; span = half size of the bounding box in degrees, 0 = anywhere. */
