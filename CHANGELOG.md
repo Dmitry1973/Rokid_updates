@@ -1,5 +1,16 @@
 # Changelog
 
+## Nav bridge 0.5.20 (2026-12-27)
+- Fix: standing still 42–50 m from the nearest road (home, yard, mall, car park) renewed the
+  shared route every 30 s without end, and OsmAnd spoke each time. A fresh router line starts on
+  that road, so "more than 40 m off the line" was always true. New `OffRouteRule` (navshared):
+  a renewal needs the distance to the line above its distance when the line was made + 40 m,
+  more than 40 m of real movement since then, the condition held for 10 s, and a pause since
+  the last renewal that grows 30 s → 60 s → 120 s → 300 s (back to 30 s after following a line
+  for 2 min). Same rule for re-fetching the line on OsmAnd's own routes. Tests: 30 min standing
+  50 m from the road with GPS noise (no renewal), walking away (one renewal at 30–60 s, then
+  none while standing), walking off every new line (renewals spaced out).
+
 ## Nav bridge 0.5.19 (2026-12-27)
 - 2GIS API search and the key field removed (the user will not register for a key). The
   phone's Android Geocoder (Google data, no key) stays as the fallback for houses OSM lacks.

@@ -351,4 +351,75 @@ public class NavSharedTest {
         double[] shared = lineM(60, 0, 60, 218, 60, 219, 300, 219);
         assertTrue(RouteShape.turnMatches(shared, latM(0), lonM(0), 57, 1, 240, 1));
     }
+
+    // ---- OffRouteRule: the 30 s renewal loop seen at home (12-28 00:48) -----------------
+
+    private static final double M_LAT = 1 / 111320.0;
+
+    @Test
+    public void standingFiftyMetresFromTheRoadNeverRenews() {
+        OffRouteRule rule = new OffRouteRule();
+        java.util.Random rnd = new java.util.Random(7);
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        int renewals = 0;
+        for (int t = 0; t < 1800; t++) { // 30 min, one fix a second
+            double nLat = (rnd.nextGaussian() * 8) * M_LAT;
+            double off = 48 + rnd.nextGaussian() * 6; // 42..55 m, as in the log
+            if (rule.check(line, t * 1000L, lat0 + nLat, lon0, off)) {
+                renewals++;
+                line = new Object(); // the new line again starts on the same road
+            }
+        }
+        assertEquals(0, renewals);
+    }
+
+    @Test
+    public void walkingAwayFromTheLineRenewsOnceThenWaits() {
+        OffRouteRule rule = new OffRouteRule();
+        java.util.Random rnd = new java.util.Random(3);
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        long firstAt = -1;
+        int renewals = 0;
+        for (int t = 0; t < 120; t++) { // walks straight away from the line at 1.3 m/s
+            double away = 1.3 * t;
+            double off = away + rnd.nextGaussian() * 4;
+            if (rule.check(line, t * 1000L, lat0 + (away + rnd.nextGaussian() * 4) * M_LAT, lon0, Math.max(0, off))) {
+                renewals++;
+                if (firstAt < 0) firstAt = t;
+                line = new Object();
+                break;
+            }
+        }
+        assertEquals(1, renewals);
+        assertTrue("renewed at " + firstAt + " s", firstAt >= 30 && firstAt <= 60);
+        // the new line starts ~156 m away on the nearest road; he stops there: no more renewals
+        double here = lat0 + 156 * M_LAT;
+        for (int t = 120; t < 1200; t++) {
+            assertFalse(rule.check(line, t * 1000L, here + rnd.nextGaussian() * 8 * M_LAT, lon0,
+                    60 + rnd.nextGaussian() * 6));
+        }
+    }
+
+    @Test
+    public void walkingOnAwayFromRenewedLinesSpacesRenewalsOut() {
+        OffRouteRule rule = new OffRouteRule();
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        java.util.List<Integer> at = new java.util.ArrayList<Integer>();
+        double baseAway = 0;
+        for (int t = 0; t < 900; t++) { // keeps walking off every new line (wrong road on the map)
+            double away = 1.3 * t;
+            if (rule.check(line, t * 1000L, lat0 + away * M_LAT, lon0, away - baseAway)) {
+                at.add(t);
+                line = new Object();
+                baseAway = away - 20; // the new line starts 20 m from him
+            }
+        }
+        assertTrue(at.toString(), at.size() >= 3);
+        for (int k = 1; k < at.size(); k++) {
+            assertTrue(at.toString(), at.get(k) - at.get(k - 1) >= (k == 1 ? 30 : 60));
+        }
+    }
 }

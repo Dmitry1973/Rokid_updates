@@ -70,6 +70,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Guidance guidance = new Guidance();
+    /** When leaving a line means a new one: separate for the shared line and OsmAnd's own route. */
+    private final kz.rokid.navshared.OffRouteRule sharedOff = new kz.rokid.navshared.OffRouteRule();
+    private final kz.rokid.navshared.OffRouteRule ownOff = new kz.rokid.navshared.OffRouteRule();
     private OsmAndLink osmand;
     private PhoneAsr asr;
     private android.hardware.SensorManager sensorManager;
@@ -1003,7 +1006,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         int left = osmLeft;
         boolean agreeNow = route != null && agrees(route, lat, lon, left);
         // only a line that matches OsmAnd's route says anything about being off it
-        boolean off = agreeNow && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
+        // standing in a yard 50 m from the road must not refetch the line forever (OffRouteRule)
+        boolean offRule = route != null && ownOff.check(route, now, lat, lon, offRoute(route, lat, lon));
+        boolean off = agreeNow && offRule;
         boolean disagree = route != null && !agreeNow && now - routeAt > 60000;
         if ((route == null || off || disagree || profileChanged) && now - routeFailAt > 60000) {
             double[] r = routeFetcher.fetch(rp, lat, lon, dLat, dLon, left,
@@ -1091,9 +1096,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             sharedMismatchAt = 0;
         }
         // left the line for 30 s → a new line for both
-        if (offRoute(route, lat, lon) > 40 && now - routeAt > 30000) {
+        double offM = offRoute(route, lat, lon);
+        if (sharedOff.check(route, now, lat, lon, offM)) {
             routeAt = now;
-            android.util.Log.i("NavRoute", "off the shared route, new line for both");
+            android.util.Log.i("NavRoute", "off the shared route, new line for both: " + Math.round(offM)
+                    + " m from the line, " + sharedOff.debug());
             startShared(sharedProfile, sharedLat, sharedLon, null, false);
         }
         if (!routeSent || !routeAgreeSent) {
