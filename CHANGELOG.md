@@ -1,5 +1,15 @@
 # Changelog
 
+## Navigation 0.5.5 + Nav bridge 0.5.5 (2026-12-27)
+- Voice: the recognizer heard speech but we answered «Не расслышал». The bridge now asks for
+  partial results, also takes segment results (API 33 callbacks), keeps the last non-blank
+  text and uses it when the final result is blank or ends in no-match; it no longer calls
+  stopListening() after the audio ends. Every callback is logged under NavVoice.
+- Glasses VAD: noise floor = quietest 20 ms in the first 300 ms, threshold capped at 900,
+  speech judged on the loudest channel, the sent channel is locked when speech starts, RMS of
+  all channels logged every 500 ms. The phone decides whether there was speech; the glasses no
+  longer cancel with «Не слышу речь».
+
 ## Nav bridge 0.5.4 (2026-12-27)
 - No more «откройте мост» for voice: when the bridge started by itself, it now flashes an
   invisible one-frame activity (allowed by «Поверх других приложений») when the glasses connect

@@ -295,21 +295,25 @@ final class VoiceInput {
         short[] frame = new short[FRAME * ch];
         byte[] chunk = new byte[FRAME * 2 * CHUNK_FRAMES];
         int inChunk = 0;
-        double[] energy = new double[ch]; // per channel, smoothed: pick the loudest one
+        double[] energy = new double[ch]; // per channel, smoothed
+        double[] report = new double[ch]; // per channel, summed for the 500 ms log line
+        int reportFrames = 0;
+        long reportAt = System.currentTimeMillis();
         int pick = -1;
+        boolean locked = false; // the channel is fixed once speech starts
         long start = System.currentTimeMillis();
         long lastVoice = 0;
-        double noise = -1;
+        double noise = Double.MAX_VALUE; // quietest 20 ms frame in the first 300 ms
+        double thr = 0;
         int loudFrames = 0;
         boolean speech = false;
         int sentBytes = 0;
-        // the probe audio first, then live frames
         short[] pending = cap.first;
         int pendingLen = cap.firstLen;
         try {
             while (recording && id == session) {
-                int n;
                 short[] buf;
+                int n;
                 if (pending != null) {
                     buf = pending;
                     n = pendingLen;
@@ -320,46 +324,71 @@ final class VoiceInput {
                     if (n <= 0) break;
                 }
                 int frames = n / ch;
-                // channel choice: smoothed energy per channel, switch only to a clearly louder one
-                for (int c = 0; c < ch; c++) {
-                    double e = 0;
-                    for (int f = 0; f < frames; f++) {
-                        double v = buf[f * ch + c];
-                        e += v * v;
+                // work in 20 ms steps so the probe audio is judged like live audio
+                for (int f0 = 0; f0 < frames; f0 += FRAME) {
+                    int f1 = Math.min(frames, f0 + FRAME);
+                    int len = f1 - f0;
+                    if (len <= 0) break;
+                    double loudest = 0;
+                    int best = 0;
+                    for (int c = 0; c < ch; c++) {
+                        double e = 0;
+                        for (int f = f0; f < f1; f++) {
+                            double v = buf[f * ch + c];
+                            e += v * v;
+                        }
+                        e /= len;
+                        report[c] += e;
+                        energy[c] = energy[c] * 0.7 + e * 0.3;
+                        if (energy[c] > energy[best]) best = c;
+                        loudest = Math.max(loudest, Math.sqrt(e));
                     }
-                    energy[c] = energy[c] * 0.7 + (frames > 0 ? e / frames : 0) * 0.3;
-                }
-                int best = 0;
-                for (int c = 1; c < ch; c++) if (energy[c] > energy[best]) best = c;
-                if (pick < 0 || energy[best] > energy[pick] * 2.0) pick = best;
-                double sum = 0;
-                for (int f = 0; f < frames; f++) {
-                    short v = buf[f * ch + pick];
-                    sum += (double) v * v;
-                    chunk[inChunk++] = (byte) v;
-                    chunk[inChunk++] = (byte) (v >> 8);
-                    if (inChunk >= chunk.length) {
-                        link.send(new NavMessage(NavMessage.TYPE_ASR_DATA)
-                                .put(NavKeys.AUDIO, Base64.encodeToString(chunk, 0, inChunk, Base64.NO_WRAP)));
-                        sentBytes += inChunk;
-                        inChunk = 0;
+                    reportFrames++;
+                    if (!locked && (pick < 0 || energy[best] > energy[pick] * 2.0)) pick = best;
+                    for (int f = f0; f < f1; f++) {
+                        short v = buf[f * ch + pick];
+                        chunk[inChunk++] = (byte) v;
+                        chunk[inChunk++] = (byte) (v >> 8);
+                        if (inChunk >= chunk.length) {
+                            link.send(new NavMessage(NavMessage.TYPE_ASR_DATA)
+                                    .put(NavKeys.AUDIO, Base64.encodeToString(chunk, 0, inChunk, Base64.NO_WRAP)));
+                            sentBytes += inChunk;
+                            inChunk = 0;
+                        }
+                    }
+                    long now = System.currentTimeMillis();
+                    if (now - reportAt >= 500 && reportFrames > 0) {
+                        StringBuilder sb = new StringBuilder("rms");
+                        for (int c = 0; c < ch; c++) {
+                            sb.append(' ').append(Math.round(Math.sqrt(report[c] / reportFrames)));
+                            report[c] = 0;
+                        }
+                        Log.i(TAG, sb + " | pick " + pick + (locked ? " locked" : "") + ", thr " + Math.round(thr)
+                                + ", speech " + speech);
+                        reportFrames = 0;
+                        reportAt = now;
+                    }
+                    if (now - start < 300) {
+                        noise = Math.min(noise, loudest);
+                        continue;
+                    }
+                    if (noise == Double.MAX_VALUE) noise = loudest;
+                    // VAD on the loudest channel; capped so a loud start cannot deafen it
+                    thr = Math.max(150, Math.min(noise * 3, 900));
+                    if (loudest > thr) {
+                        if (++loudFrames >= 3) {
+                            if (!speech) {
+                                locked = true;
+                                pick = best;
+                            }
+                            speech = true;
+                            lastVoice = now;
+                        }
+                    } else {
+                        loudFrames = 0;
                     }
                 }
-                double rms = frames > 0 ? Math.sqrt(sum / frames) : 0;
                 long now = System.currentTimeMillis();
-                if (now - start < 300) {
-                    noise = noise < 0 ? rms : (noise * 0.8 + rms * 0.2);
-                    continue;
-                }
-                double thr = Math.max(150, noise * 3);
-                if (rms > thr) {
-                    if (++loudFrames >= 3) {
-                        speech = true;
-                        lastVoice = now;
-                    }
-                } else {
-                    loudFrames = 0;
-                }
                 if (speech && now - lastVoice > END_SILENCE_MS) break;
                 if (!speech && now - start > NO_SPEECH_MS) break;
                 if (now - start > MAX_MS) break;
@@ -380,11 +409,7 @@ final class VoiceInput {
             link.send(new NavMessage(NavMessage.TYPE_ASR_DATA)
                     .put(NavKeys.AUDIO, Base64.encodeToString(chunk, 0, inChunk, Base64.NO_WRAP)));
         }
-        if (!speech) {
-            link.send(new NavMessage(NavMessage.TYPE_ASR_END).put(NavKeys.CANCEL, true));
-            postFail("Не слышу речь");
-            return;
-        }
+        // the phone's recognizer decides whether there was speech; our VAD only ends the phrase
         link.send(new NavMessage(NavMessage.TYPE_ASR_END));
         main.postDelayed(new Runnable() {
             @Override

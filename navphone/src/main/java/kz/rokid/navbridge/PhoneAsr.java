@@ -63,6 +63,8 @@ final class PhoneAsr {
     private boolean answered = true;
     private SpeechRecognizer recognizer;
     private ParcelFileDescriptor pipeIn;
+    /** Last non-blank text from partial or segment results of the current phrase. */
+    private String lastText;
 
     PhoneAsr(Context context, Handler main, Sink sink) {
         this.context = context;
@@ -145,6 +147,7 @@ final class PhoneAsr {
         releaseSession();
         final int my = ++session;
         answered = false;
+        lastText = null;
         pipeIn = readEnd;
         if (Build.VERSION.SDK_INT < 33) {
             fail(my, "Нужен Android 13+ на телефоне");
@@ -171,6 +174,7 @@ final class PhoneAsr {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             i.putExtra(EXTRA_AUDIO_SOURCE, readEnd);
             i.putExtra(EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
             i.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, ENCODING_PCM_16BIT);
@@ -200,13 +204,8 @@ final class PhoneAsr {
             status = "отменено на очках";
             return;
         }
-        if (recognizer != null) {
-            try {
-                recognizer.stopListening();
-            } catch (RuntimeException ignored) {
-                // finishing anyway
-            }
-        }
+        // no stopListening(): the end of the pipe ends the stream, and stopping early can
+        // drop the last segment. The 25 s timeout covers a recognizer that never answers.
     }
 
     /** Google's recognizer understands EXTRA_AUDIO_SOURCE; prefer it when installed. */
@@ -335,6 +334,18 @@ final class PhoneAsr {
         }
     }
 
+    private static String first(Bundle b) {
+        if (b == null) return null;
+        ArrayList<String> list = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        if (list == null) return null;
+        for (String t : list) if (t != null && t.trim().length() > 0) return t.trim();
+        return null;
+    }
+
+    private static String keys(Bundle b) {
+        return b == null ? "null" : b.keySet().toString();
+    }
+
     private final class Listener implements RecognitionListener {
         private final int my;
 
@@ -342,25 +353,57 @@ final class PhoneAsr {
             this.my = my;
         }
 
+        private void remember(String kind, Bundle b) {
+            String t = first(b);
+            Log.i("NavVoice", kind + " #" + my + " keys " + keys(b) + " text " + (t == null ? "-" : "«" + t + "»"));
+            if (t != null && my == session) {
+                // segments of one phrase add up; partials replace each other
+                if ("segment".equals(kind) && lastText != null && !lastText.endsWith(t)) lastText = lastText + " " + t;
+                else lastText = t;
+            }
+        }
+
         @Override
         public void onResults(Bundle results) {
-            ArrayList<String> list = results == null ? null
-                    : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            if (list == null || list.isEmpty() || list.get(0).trim().isEmpty()) fail(my, "Не расслышал");
-            else result(my, list.get(0).trim());
+            remember("results", results);
+            String t = first(results);
+            if (t == null && my == session) t = lastText;
+            if (t == null) fail(my, "Не расслышал");
+            else result(my, t);
+        }
+
+        @Override
+        public void onPartialResults(Bundle partialResults) {
+            remember("partial", partialResults);
+        }
+
+        // API 33 callbacks; we compile against API 32, so no @Override
+        public void onSegmentResults(Bundle segmentResults) {
+            remember("segment", segmentResults);
+        }
+
+        public void onEndOfSegmentedSession() {
+            Log.i("NavVoice", "end of segmented session #" + my);
+            if (my == session && lastText != null) result(my, lastText);
         }
 
         @Override
         public void onError(int error) {
-            fail(my, errorText(error));
+            Log.i("NavVoice", "error #" + my + " code " + error + (lastText != null ? ", have «" + lastText + "»" : ""));
+            if (my == session && lastText != null
+                    && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    || error == SpeechRecognizer.ERROR_CLIENT)) {
+                result(my, lastText);
+            } else {
+                fail(my, errorText(error));
+            }
         }
 
-        @Override public void onReadyForSpeech(Bundle params) { }
-        @Override public void onBeginningOfSpeech() { }
+        @Override public void onReadyForSpeech(Bundle params) { Log.i("NavVoice", "ready #" + my); }
+        @Override public void onBeginningOfSpeech() { Log.i("NavVoice", "speech begins #" + my); }
         @Override public void onRmsChanged(float rmsdB) { }
         @Override public void onBufferReceived(byte[] buffer) { }
-        @Override public void onEndOfSpeech() { }
-        @Override public void onPartialResults(Bundle partialResults) { }
-        @Override public void onEvent(int eventType, Bundle params) { }
+        @Override public void onEndOfSpeech() { Log.i("NavVoice", "speech ends #" + my); }
+        @Override public void onEvent(int eventType, Bundle params) { Log.i("NavVoice", "event #" + my + " " + eventType); }
     }
 }
