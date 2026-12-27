@@ -19,6 +19,8 @@ final class RouteFetcher {
 
     /** Length in meters of the last route returned. */
     volatile double lastLength;
+    /** Duration in seconds of the last route returned. */
+    volatile double lastDuration;
 
     /**
      * Blocking; profile "foot" or "car". Returns {lat0, lon0, lat1, lon1, ...} or null.
@@ -66,7 +68,8 @@ final class RouteFetcher {
                 double[] t = kz.rokid.navshared.RouteShape.firstTurn(line, fromLat, fromLon, 35);
                 boolean turnOk = turnSide == 0 || turnDist < 0 || (t != null && (int) t[1] == turnSide
                         && Math.abs(t[0] - turnDist) <= Math.max(40, 0.3 * turnDist));
-                double score = (turnOk ? 0 : 1e6) + (wantLength > 0 ? Math.abs(len - wantLength) : k);
+                // match OsmAnd's own route (turn, then length); without it, the shortest
+                double score = (turnOk ? 0 : 1e6) + (wantLength > 0 ? Math.abs(len - wantLength) : len);
                 android.util.Log.i("NavRoute", "alternative " + k + ": " + Math.round(len) + " m, first turn "
                         + (t == null ? "none" : (t[1] > 0 ? "right" : "left") + " at " + Math.round(t[0]) + " m")
                         + (turnSide != 0 ? ", OsmAnd " + (turnSide > 0 ? "right" : "left") + " at " + turnDist + " m" : ""));
@@ -77,6 +80,8 @@ final class RouteFetcher {
                 }
             }
             lastLength = routes.getJSONObject(pick).optDouble("distance", -1);
+            lastDuration = routes.getJSONObject(pick).optDouble("duration", -1);
+            android.util.Log.i("NavRoute", "picked alternative " + pick);
             JSONArray coords = routes.getJSONObject(pick).getJSONObject("geometry").getJSONArray("coordinates");
             status = "линия маршрута: " + coords.length() + " точек";
             return out;

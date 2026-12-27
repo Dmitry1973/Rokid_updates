@@ -150,6 +150,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private String sharedFile;
     private long sharedAt;
     private long sharedMismatchAt;
+    /** OSRM's average speed on the shared line, m/s: OsmAnd's time left on a track is wrong. */
+    private volatile double sharedSpeed;
     /** Whether the line was last sent as agreeing with OsmAnd. */
     private boolean routeAgreeSent;
     private long mapFailAt;
@@ -457,7 +459,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     mapHandler.post(new Runnable() {
                         @Override
                         public void run() {
-                            startShared(rp, lat, lon, here);
+                            startShared(rp, lat, lon, here, true);
                         }
                     });
                 } else {
@@ -552,6 +554,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     statusOsmProfile = osmProfile == null ? "профиль OsmAnd не читается" : osmProfile;
                 }
                 lastAppInfoAt = now;
+                if (!tracksCleaned) {
+                    tracksCleaned = true;
+                    mapHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            cleanupTracks();
+                        }
+                    });
+                }
                 osmLeft = info.containsKey("leftDistance") ? info.getInt("leftDistance") : -1;
                 Parcelable dest = info.getParcelable("destinationLocation");
                 if (dest instanceof ALatLon) {
@@ -709,6 +720,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         Calendar c = Calendar.getInstance();
         int minutes = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
         NavMessage msg = guidance.toMessage(now, minutes);
+        double sp = sharedSpeed;
+        if (!Double.isNaN(sharedLat) && sp > 0.3 && msg.has(NavKeys.LEFT_DIST)) {
+            // on a GPX track OsmAnd counts time only to the start of the track
+            msg.put(NavKeys.LEFT_TIME, (int) Math.round(msg.getInt(NavKeys.LEFT_DIST, 0) / sp));
+        }
         if (!Double.isNaN(posLat) && now - posAt < 30000) {
             msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
         }
@@ -826,6 +842,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 sentCell = null;
                 routeSent = false;
+                ovLat = Double.NaN;
                 mapWork(); // send map and route right away, not on the next 5 s tick
             }
         });
@@ -857,54 +874,45 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         // OsmAnd's distance left
         double dLat = destLat;
         double dLon = destLon;
+        long now = System.currentTimeMillis();
+        if (!Double.isNaN(sharedLat)) {
+            if (Double.isNaN(dLat) || !sharedActive(dLat, dLon)) {
+                // just handed over (OsmAnd still shows the old route), or a short gap with no
+                // destination: keep our line and wait
+                if (sharedGoneAt == 0) {
+                    sharedGoneAt = now;
+                    android.util.Log.i("NavRoute", "shared: OsmAnd destination "
+                            + (Double.isNaN(dLat) ? "none" : Math.round(Geo.distance(sharedLat, sharedLon, dLat, dLon)) + " m away")
+                            + ", waiting");
+                }
+                if (now - sharedAt < 45000 || now - sharedGoneAt < 15000) return;
+                dropShared(Double.isNaN(dLat) ? "no destination in OsmAnd" : "destination changed in OsmAnd");
+            } else {
+                sharedGoneAt = 0;
+                sharedWork(lat, lon, dLat, dLon, now);
+                return;
+            }
+        }
         if (Double.isNaN(dLat)) {
-            dropShared("no destination in OsmAnd");
             if (route != null || !Double.isNaN(routeDestLat)) {
                 route = null;
                 routeDestLat = Double.NaN;
                 glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // clear
+                android.util.Log.i("NavRoute", "no destination in OsmAnd, line cleared");
             }
             return;
         }
-        long now = System.currentTimeMillis();
         boolean destChanged = Double.isNaN(routeDestLat) || Geo.distance(routeDestLat, routeDestLon, dLat, dLon) > 20;
         if (destChanged) {
             // new destination: drop the old line at once, never show it towards the old place
+            android.util.Log.i("NavRoute", "destination changed by " + (Double.isNaN(routeDestLat) ? "-"
+                    : String.valueOf(Math.round(Geo.distance(routeDestLat, routeDestLon, dLat, dLon)))) + " m, old line cleared");
             route = null;
             routeFailAt = 0;
             routeDestLat = dLat;
             routeDestLon = dLon;
             routeSent = false;
-            android.util.Log.i("NavRoute", "destination changed, old line cleared");
         }
-        if (sharedActive(dLat, dLon) && route == null && now - sharedAt > 60000) {
-            // after a bridge restart: the destination is ours, the line is gone → renew both
-            startShared(sharedProfile, sharedLat, sharedLon, null);
-        }
-        if (sharedActive(dLat, dLon) && route != null) {
-            // OsmAnd may have replaced our track with its own route: its next turn must still
-            // be on our line, else after 30 s the shared route counts as ended
-            if (now - sharedAt > 20000 && !agrees(route, lat, lon, osmLeft, osmTurnDist, osmTurnType)) {
-                if (sharedMismatchAt == 0) sharedMismatchAt = now;
-                else if (now - sharedMismatchAt > 30000) dropShared("OsmAnd no longer follows our line");
-            } else {
-                sharedMismatchAt = 0;
-            }
-        }
-        if (sharedActive(dLat, dLon)) {
-            // OsmAnd follows our line: it is the route. Left it for 30 s → new line for both.
-            if (route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000) {
-                routeAt = now;
-                android.util.Log.i("NavRoute", "off the shared route, new line for both");
-                startShared(sharedProfile, sharedLat, sharedLon, null);
-            }
-            if (!routeSent || !routeAgreeSent) {
-                routeSent = sendRoute(route, dLat, dLon, route != null);
-                routeAgreeSent = route != null;
-            }
-            return;
-        }
-        if (!Double.isNaN(sharedLat)) dropShared("destination changed in OsmAnd");
         String rp = routeProfile();
         boolean profileChanged = !rp.equals(routeProfileUsed);
         int left = osmLeft;
@@ -926,6 +934,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             }
         }
         boolean agree = route != null && agrees(route, lat, lon, left, osmTurnDist, osmTurnType);
+        if (agree) {
+            sendOverviewRoads(route, dLat, dLon);
+            prefetchAlong(route);
+        }
         if (!routeSent || agree != routeAgreeSent) {
             routeSent = sendRoute(route, dLat, dLon, agree);
             routeAgreeSent = agree;
@@ -934,17 +946,144 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     private String routeProfileUsed = "";
+    private long sharedGoneAt;
+    private volatile boolean tracksCleaned;
+    private double pfLat = Double.NaN, pfLon = Double.NaN;
+
+    /**
+     * Downloads the 1 km map tiles along the line (once per destination), so the map on the
+     * glasses is there all the way. Map thread; at most 40 tiles.
+     */
+    private void prefetchAlong(double[] r) {
+        int n = r.length / 2;
+        double eLat = r[2 * n - 2], eLon = r[2 * n - 1];
+        if (!Double.isNaN(pfLat) && Geo.distance(pfLat, pfLon, eLat, eLon) < 50) return;
+        pfLat = eLat;
+        pfLon = eLon;
+        java.util.LinkedHashSet<String> want = new java.util.LinkedHashSet<String>();
+        java.util.List<long[]> tiles = new java.util.ArrayList<long[]>();
+        for (int i = 0; i < n; i++) {
+            for (long[] t : MapFetcher.tilesAround(r[2 * i], r[2 * i + 1], 300)) {
+                if (want.add(MapFetcher.tileId(t[0], t[1]))) tiles.add(t);
+            }
+        }
+        int requested = 0, loaded = 0, failed = 0;
+        for (long[] t : tiles) {
+            if (requested >= 40) break;
+            if (mapFetcher.hasTile(MapFetcher.tileId(t[0], t[1]))) continue;
+            requested++;
+            if (mapFetcher.downloadTiles(t[0], t[1], 1, null)) loaded++;
+            else failed++;
+        }
+        android.util.Log.i("NavRoute", "tiles along the line: " + tiles.size() + " needed, " + requested
+                + " requested, " + loaded + " loaded, " + failed + " failed");
+    }
+
+    /** OsmAnd follows our track: our line is the route. Map thread. */
+    private void sharedWork(double lat, double lon, double dLat, double dLon, long now) {
+        if (route == null && now - routeAt > 30000) {
+            // line lost (bridge restart, failed renewal): fetch and hand it over again
+            routeAt = now;
+            android.util.Log.i("NavRoute", "shared: no line, renewing for both");
+            startShared(sharedProfile, sharedLat, sharedLon, null, false);
+            return;
+        }
+        if (route == null) return;
+        // OsmAnd may have replaced our track with its own route: its next turn must still be
+        // on our line, else after 30 s the shared route counts as ended
+        if (now - sharedAt > 20000 && !agrees(route, lat, lon, osmLeft, osmTurnDist, osmTurnType)) {
+            if (sharedMismatchAt == 0) sharedMismatchAt = now;
+            else if (now - sharedMismatchAt > 30000) {
+                dropShared("OsmAnd no longer follows our line");
+                return;
+            }
+        } else {
+            sharedMismatchAt = 0;
+        }
+        // left the line for 30 s → a new line for both
+        if (offRoute(route, lat, lon) > 40 && now - routeAt > 30000) {
+            routeAt = now;
+            android.util.Log.i("NavRoute", "off the shared route, new line for both");
+            startShared(sharedProfile, sharedLat, sharedLon, null, false);
+        }
+        if (!routeSent || !routeAgreeSent) {
+            routeSent = sendRoute(route, dLat, dLon, true);
+            routeAgreeSent = true;
+        }
+        sendOverviewRoads(route, dLat, dLon);
+        prefetchAlong(route);
+    }
+    private double ovLat = Double.NaN, ovLon = Double.NaN;
+    private long ovFailAt;
+    private int ovCount;
+
+    /**
+     * Main roads around the whole route (the 400 m map cells cover only the surroundings), for
+     * the overview on the glasses. Once per destination; map thread.
+     */
+    private void sendOverviewRoads(double[] r, double dLat, double dLon) {
+        if (!Double.isNaN(ovLat) && Geo.distance(ovLat, ovLon, dLat, dLon) < 50) return;
+        long now = System.currentTimeMillis();
+        if (now - ovFailAt < 60000) return;
+        double latMin = 90, latMax = -90, lonMin = 180, lonMax = -180;
+        for (int i = 0; i + 1 < r.length; i += 2) {
+            latMin = Math.min(latMin, r[i]);
+            latMax = Math.max(latMax, r[i]);
+            lonMin = Math.min(lonMin, r[i + 1]);
+            lonMax = Math.max(lonMax, r[i + 1]);
+        }
+        double pad = 0.003; // ~300 m
+        latMin -= pad; latMax += pad; lonMin -= pad; lonMax += pad;
+        double lat0 = (latMin + latMax) / 2;
+        double lon0 = (lonMin + lonMax) / 2;
+        java.util.List<MapFeature> roads = MapFetcher.mainRoads(latMin, lonMin, latMax, lonMax, lat0, lon0);
+        android.util.Log.i("NavRoute", "overview roads: " + (roads == null ? "failed" : roads.size()));
+        if (roads == null) {
+            ovFailAt = now;
+            return;
+        }
+        String id = "ov:" + (++ovCount);
+        boolean ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_BEGIN).put(NavKeys.MAP_ID, id)
+                .put(NavKeys.LAT, Geo.e6(lat0)).put(NavKeys.LON, Geo.e6(lon0)));
+        for (int i = 0; ok && i < roads.size(); i++) ok = glasses.send(roads.get(i).toMessage());
+        if (ok) ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_END).put(NavKeys.MAP_ID, id));
+        if (ok) {
+            ovLat = dLat;
+            ovLon = dLon;
+        }
+    }
 
     /**
      * One route for both: fetch the line and hand it to OsmAnd as a GPX track, so OsmAnd guides
      * along exactly the line the glasses draw. Runs on the map thread. Without network OsmAnd
      * keeps its own route from navigate() and the glasses fall back to the length check.
      */
-    private void startShared(String rp, double dLat, double dLon, Location from) {
+    private void startShared(String rp, double dLat, double dLon, Location from, boolean fresh) {
         double fLat = !Double.isNaN(posLat) ? posLat : from != null ? from.getLatitude() : Double.NaN;
         double fLon = !Double.isNaN(posLat) ? posLon : from != null ? from.getLongitude() : Double.NaN;
         if (Double.isNaN(fLat)) return;
-        double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, -1);
+        int want = -1, tDist = -1, tSide = 0;
+        if (fresh) {
+            // let OsmAnd finish its own route from navigate(): the alternative that matches it
+            // (first turn, then length) is the one handed over; else the shortest
+            for (int i = 0; i < 12; i++) {
+                double ol = destLat;
+                if (!Double.isNaN(ol) && Geo.distance(ol, destLon, dLat, dLon) < 300 && osmLeft > 0) {
+                    want = osmLeft;
+                    tDist = osmTurnDist <= 1000 ? osmTurnDist : -1;
+                    tSide = turnSide(osmTurnType);
+                    break;
+                }
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+            android.util.Log.i("NavRoute", "shared: OsmAnd's own route " + (want > 0 ? want + " m, next turn "
+                    + tSide + " at " + tDist + " m" : "not seen, taking the shortest"));
+        }
+        double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, want, tDist, tSide);
         android.util.Log.i("NavRoute", "shared route " + rp + (r == null ? " fetch failed: OsmAnd keeps its own"
                 : " " + Math.round(routeFetcher.lastLength) + " m"));
         if (r == null) {
@@ -960,6 +1099,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             return;
         }
         sharedFile = name;
+        sharedSpeed = routeFetcher.lastDuration > 0 ? routeFetcher.lastLength / routeFetcher.lastDuration : 0;
         sharedLat = dLat;
         sharedLon = dLon;
         sharedProfile = rp;
@@ -973,13 +1113,40 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         routeDestLon = dLon;
         routeSent = false;
         if (old != null) {
-            final String gone = old + ".gpx";
+            final String gone = old;
             mapHandler.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    android.util.Log.i("NavRoute", "removeGpx " + gone + ": " + osmand.removeGpx(gone));
+                    removeTrack(gone);
                 }
             }, 10000);
+        }
+    }
+
+    /** Removes one of our track files from OsmAnd; remembered until it succeeds. */
+    private void removeTrack(String name) {
+        boolean ok = osmand.removeGpx(name + ".gpx");
+        android.util.Log.i("NavRoute", "removeGpx " + name + ": " + ok);
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        java.util.Set<String> left = new java.util.HashSet<String>(p.getStringSet("tracksToRemove",
+                new java.util.HashSet<String>()));
+        if (ok) left.remove(name);
+        else left.add(name);
+        p.edit().putStringSet("tracksToRemove", left).apply();
+    }
+
+    /** Retries removing old track files (two were left by 0.5.12). Map thread. */
+    private void cleanupTracks() {
+        android.content.SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        java.util.Set<String> left = new java.util.HashSet<String>(p.getStringSet("tracksToRemove",
+                new java.util.HashSet<String>()));
+        if (!p.getBoolean("leftoversAdded", false)) {
+            left.add("rokid_route_1798397589");
+            left.add("rokid_route_1798397728");
+            p.edit().putBoolean("leftoversAdded", true).putStringSet("tracksToRemove", left).apply();
+        }
+        for (String n : left) {
+            if (!n.equals(sharedFile)) removeTrack(n);
         }
     }
 
@@ -1006,6 +1173,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     private void dropShared(String why) {
         if (Double.isNaN(sharedLat)) return;
+        if (System.currentTimeMillis() - sharedAt < 45000) return; // OsmAnd still switching over
         sharedLat = Double.NaN;
         sharedLon = Double.NaN;
         saveShared();

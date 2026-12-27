@@ -82,6 +82,8 @@ final class MapStore {
     }
 
     volatile Region region;
+    /** Main roads around the whole route, for the overview. */
+    volatile Region overview;
     volatile Route route;
     /** When a route to a new destination arrived (the glasses show the overview then). */
     volatile long newDestAt;
@@ -110,7 +112,8 @@ final class MapStore {
         }
         if (NavMessage.TYPE_MAP_END.equals(t)) {
             if (building != null && buildingId != null && buildingId.equals(m.get(NavKeys.MAP_ID))) {
-                region = new Region(buildingLat, buildingLon, building);
+                if (buildingId.startsWith("ov:")) overview = new Region(buildingLat, buildingLon, building);
+                else region = new Region(buildingLat, buildingLon, building);
             }
             building = null;
             return true;

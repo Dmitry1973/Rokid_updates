@@ -1,11 +1,26 @@
 # Changelog
 
-## Unreleased
-- Shared route ends when OsmAnd has no destination, a different one, or (30 s) no longer
-  turns where our line turns (OsmAnd replaced the track); then the normal turn check applies.
-- Shared-route state (track file, destination, profile) is kept across a bridge restart: the
-  old track file is still removed and the line is renewed for both.
-- «линия пути недоступна» drawn on a black band.
+## Navigation 0.6.5 + Nav bridge 0.5.13 (2026-12-27)
+- Second shared route (new destination while one runs) lost its line 3 s after the hand-over:
+  OsmAnd reports the end of the track (> 20 m from the place) as destination, and the
+  "destination changed" branch cleared the line before the shared check. The shared route is
+  now handled first: destination moves under 300 m are ours, a short gap (15 s) or the
+  hand-over (45 s) is waited out, a missing line is renewed for both. It ends when OsmAnd has
+  no or another destination after that, or (30 s) no longer turns where our line turns.
+  State survives a bridge restart. All of it logged (NavRoute).
+- Alternative handed to OsmAnd: the bridge waits (≤ 12 s) for OsmAnd's own route from
+  `navigate()` and takes the OSRM alternative matching its first turn and length (his
+  preferred way between the houses); without it the shortest.
+- Time left on a shared route from OSRM's average speed (OsmAnd counted only the leg to the
+  start of the track: «2,2 км · 1 мин»).
+- Old track files are removed: `removeGpx` needs relativePath `import/<name>.gpx` (the bare
+  folder failed with EISDIR); failures are retried later, the two files left by 0.5.12 too.
+- Map along the whole route: 1 km tiles within 300 m of the line are downloaded (≤ 40, once
+  per destination, logged), and the overview gets the main roads of the route's box.
+- Layout: battery as glasses/phone icons with % at the very top, mode on the left; second
+  line «→ place · до цели N · time»; turn arrow, distance and texts about half the size; the
+  map starts at y 196 instead of 300/330. Drive speed sits at the right of the turn distance.
+- «линия пути недоступна» on a black band; overview «цель» label away from the line.
 
 ## Navigation 0.6.4 + Nav bridge 0.5.12 (2026-12-27)
 - One shared route for routes started from the glasses (menu «Маршрут голосом: общий с

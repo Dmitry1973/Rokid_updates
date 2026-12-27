@@ -341,7 +341,8 @@ final class OsmAndLink implements ServiceConnection {
     boolean removeGpx(String fileName) {
         Bundle params = new Bundle();
         params.putString("fileName", fileName);
-        params.putString("relativePath", "import");
+        // OsmAnd takes relativePath as the path under tracks/ ("import" alone is the folder)
+        params.putString("relativePath", "import/" + fileName);
         return call(TX_REMOVE_GPX, params);
     }
 

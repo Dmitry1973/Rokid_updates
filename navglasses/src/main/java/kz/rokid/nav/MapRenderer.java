@@ -501,7 +501,8 @@ final class MapRenderer {
         final float midY = boxTop + boxH / 2;
         c.save();
         c.clipRect(0, top, 480, 640);
-        MapStore.Region region = store.region;
+        for (int layer = 0; layer < 2; layer++) {
+        MapStore.Region region = layer == 0 ? store.overview : store.region;
         if (region != null) {
             double rx0 = Geo.east(lat, lon, region.lon0);
             double ry0 = Geo.north(lat, region.lat0);
@@ -516,6 +517,7 @@ final class MapRenderer {
                             this.line);
                 }
             }
+        }
         }
         float mx = (float) (240 + (0 - cxw) * sc);
         float my = (float) (midY + cyw * sc);
