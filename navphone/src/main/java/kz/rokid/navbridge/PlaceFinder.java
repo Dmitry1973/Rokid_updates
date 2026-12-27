@@ -165,15 +165,23 @@ final class PlaceFinder {
                 "addr:neighbourhood", "addr:district"}) {
             q.append("nwr[\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num).append("\"]")
                     .append(around).append(';');
+            // some Aktau houses carry the number in addr:unit only (12 мкр 74, 74/1)
+            q.append("nwr[\"addr:unit\"][!\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num)
+                    .append("\"]").append(around).append(';');
         }
         q.append("nwr[\"place\"~\"neighbourhood|suburb|quarter|locality|city_block\"][\"name\"~\"").append(num)
                 .append("\"]").append(around).append(';');
         q.append("way[\"landuse\"=\"residential\"][\"name\"~\"").append(num).append("\"]").append(around).append(';');
-        q.append(");out center tags 300;");
+        q.append(");out center tags ").append(DISTRICT_LIMIT).append(';');
         String json = MapFetcher.quickQuery(q.toString());
         if (json == null) return null;
         JSONArray els = new JSONObject(json).getJSONArray("elements");
+        if (els.length() >= DISTRICT_LIMIT) {
+            Log.i(TAG, "district " + d + ": Overpass limit " + DISTRICT_LIMIT + " reached, some houses may be missing");
+        }
         List<Place> exact = new ArrayList<Place>();
+        List<Place> siblings = new ArrayList<Place>(); // 74/1 for 74 and the other way round
+        String hKey = houseKey(h);
         List<Place> houses = new ArrayList<Place>();
         List<Integer> houseNums = new ArrayList<Integer>();
         Place district = null;
@@ -198,6 +206,7 @@ final class PlaceFinder {
             p.lon = plon;
             p.dist = (int) Math.round(Geo.distance(lat, lon, plat, plon));
             String house = tags.optString("addr:housenumber", "");
+            if (house.length() == 0) house = tags.optString("addr:unit", "");
             if (house.length() == 0) {
                 if (district == null || p.dist < district.dist) {
                     p.name = tags.optString("name", d + " микрорайон") + " (центр)";
@@ -211,16 +220,30 @@ final class PlaceFinder {
             String own = tags.optString("name", "");
             p.name = own.length() > 0 ? own : where + ", " + house;
             p.city = tags.optString("addr:city", "");
-            if (house.equalsIgnoreCase(h) || (hn >= 0 && leadingInt(house) == hn && house.matches("\\d+"))) {
+            String key = houseKey(house);
+            if (key.equals(hKey)) {
                 exact.add(p);
+            } else if (hn >= 0 && leadingInt(house) == hn) {
+                siblings.add(p);
             } else if (leadingInt(house) >= 0) {
                 houses.add(p);
                 houseNums.add(leadingInt(house));
             }
         }
-        Log.i(TAG, "district " + d + ": exact " + exact.size() + ", houses " + houses.size()
-                + ", centre " + (district != null));
-        if (!exact.isEmpty()) return exact;
+        Log.i(TAG, "district " + d + ": " + els.length() + " objects, exact " + exact.size() + ", same number "
+                + siblings.size() + ", houses " + houses.size() + ", centre " + (district != null));
+        if (!exact.isEmpty()) {
+            // the exact house first, then e.g. 74/1 as a near one
+            for (int k = 0; k < siblings.size() && exact.size() < MAX; k++) exact.add(siblings.get(k));
+            note = exact.size() > 1 ? "Нашёл. Рядом тот же номер:" : null;
+            return exact;
+        }
+        if (!siblings.isEmpty()) {
+            note = "Дома " + h + " нет на карте. Тот же номер:";
+            List<Place> out = new ArrayList<Place>(siblings);
+            if (district != null) out.add(district);
+            return out;
+        }
         List<Place> out = new ArrayList<Place>();
         if (hn >= 0 && !houses.isEmpty()) {
             // the two numerically closest houses: "дома 10 нет, есть 9 и 11"
@@ -236,6 +259,15 @@ final class PlaceFinder {
         if (district != null) out.add(district);
         if (!out.isEmpty()) note = "Дома " + h + " нет на карте. Рядом:";
         return out;
+    }
+
+    static final int DISTRICT_LIMIT = 1000;
+
+    /** House number for comparing: lower case, no spaces, "74 к 1" / "74-1" → "74/1". */
+    static String houseKey(String s) {
+        String k = s.toLowerCase(Locale.ROOT).replace(" ", "");
+        k = k.replaceAll("(корпус|корп|к|-|\\\\)", "/");
+        return k;
     }
 
     private static int leadingInt(String s) {

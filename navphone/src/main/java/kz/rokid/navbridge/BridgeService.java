@@ -275,8 +275,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         try {
             startForeground(NOTIFICATION_ID, n, type);
             if ((type & 128) != 0) micReady = true;
+            android.util.Log.i("NavBridge", "foreground, type " + type);
         } catch (RuntimeException e) {
-            startForeground(NOTIFICATION_ID, n, 8);
+            android.util.Log.w("NavBridge", "foreground type " + type + " refused: " + e);
+            try {
+                startForeground(NOTIFICATION_ID, n, 8);
+                android.util.Log.i("NavBridge", "foreground, location only");
+            } catch (RuntimeException e2) {
+                // location from the background needs the app to have been visible: open it once
+                android.util.Log.w("NavBridge", "foreground refused, bridge stops: " + e2);
+                stopSelf();
+            }
         }
     }
 

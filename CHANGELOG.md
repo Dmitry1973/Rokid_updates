@@ -1,5 +1,15 @@
 # Changelog
 
+## Nav bridge 0.5.22 (2026-12-27)
+- Microdistrict search also finds buildings whose number is only in `addr:unit` (no
+  `addr:housenumber`), e.g. Aktau 12 мкр 74 and 74/1. After an exact match, houses with the same
+  number (74/1 for 74 and the other way round) are offered as near ones; if only those exist they
+  come before the closest numbers. House numbers compare without spaces, «к»/«-» = «/».
+- Overpass limit 300 → 1000 objects per district, logged when reached.
+- Start diagnostics: the boot/update/Bluetooth receiver logs each start request and refusal; the
+  service logs its foreground type and stops cleanly (with a log line) if Android refuses even
+  the location type.
+
 ## Nav bridge 0.5.21 (2026-12-27)
 - OffRouteRule: the base distance is now the smallest distance to the line since it was made,
   so after reaching the line, leaving it by 40 m is enough (was base at fetch + 40 m, e.g. 88 m
