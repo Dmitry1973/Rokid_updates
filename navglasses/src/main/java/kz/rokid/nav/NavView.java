@@ -61,6 +61,16 @@ final class NavView extends View {
     int tilt = MapRenderer.DEFAULT_TILT;
     int rotateMode = kz.rokid.navshared.HeadingFusion.MODE_HEAD;
     final kz.rokid.navshared.HeadingFusion fusion = new kz.rokid.navshared.HeadingFusion();
+    /** Head pitch moves the 3D camera when the tilt setting is «по голове». */
+    final kz.rokid.navshared.PitchCamera pitchCam = new kz.rokid.navshared.PitchCamera();
+    private String note;
+    private long noteAt;
+
+    /** Short hint at the top for a few seconds. */
+    void toast(String text) {
+        note = text;
+        noteAt = System.currentTimeMillis();
+    }
 
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shape = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -91,10 +101,15 @@ final class NavView extends View {
             renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
                     mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
-                    mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000, tilt,
+                    mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000,
+                    tilt >= MapRenderer.TILTS.length ? pitchCam.tilt(MapRenderer.HEAD_BASE_TILT) : MapRenderer.TILTS[tilt],
                     fusion.source());
         }
         if ((voice == null || !voice.isOpen()) && !menuOpen) drawBattery(c, now);
+        if (note != null && now - noteAt < 5000 && !menuOpen && (voice == null || !voice.isOpen())) {
+            line(c, note, 84, 20, GREEN, false);
+            postInvalidateDelayed(1000);
+        }
         if (voice != null && voice.isOpen()) {
             drawVoice(c);
         } else if (menuOpen) {

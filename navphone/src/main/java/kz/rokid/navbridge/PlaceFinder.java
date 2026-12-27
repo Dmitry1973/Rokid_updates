@@ -102,7 +102,7 @@ final class PlaceFinder {
                 p.city = here;
             }
         }
-        Log.i(TAG, "find «" + query + "» → «" + norm + "»: " + found.size() + " places");
+        Log.i(TAG, "find «" + query + "» → «" + norm + "»: " + found.size() + " found (up to 3 sent)");
         m.put(NavKeys.COUNT, n);
         if (note != null) m.put(NavKeys.NOTE, note);
         for (int i = 0; i < n; i++) {

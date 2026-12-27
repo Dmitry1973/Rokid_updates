@@ -1,5 +1,20 @@
 # Changelog
 
+## Navigation 0.6 (2026-12-27, bridge stays 0.5.8)
+- Map turned by itself while zooming with the temple: the phone compass pulled the heading
+  20 % towards the phone direction on every update whenever the head was still. The compass
+  now only gives the first alignment (and refreshes one older than 5 min, or on menu
+  «Выровнять по телефону»); afterwards the gyro alone turns the map, corrected by the GPS
+  course while walking.
+- Temple gestures hold the shown heading for 1 s; a yaw change of up to 15° in that second
+  (finger nudging the frame) is kept out of the map.
+- Head pitch moves the 3D camera (new default «Наклон 3D: по голове»): looking up flattens
+  the camera to see farther, looking down shows the ground nearby. Neutral pitch follows the
+  head over ~30 s, 4° dead zone, 300 ms smoothing, tilt 20–80° around 45°. No effect in the
+  top view. Fixed tilts 30/45/60° remain in the menu.
+- Log tag NavHead: yaw, pitch, offset and its source, phone azimuth, heading, once a second
+  and on every temple key; alignment events.
+
 ## Navigation 0.5.9 + Nav bridge 0.5.8 (2026-12-27)
 - Map did not turn while standing (indoors no GPS course, so no head alignment). The bridge
   now sends the phone compass heading while the phone screen is on (phone in the hand points

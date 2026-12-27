@@ -231,4 +231,36 @@ public class NavSharedTest {
         f.onPhoneCompass(300, 6000);
         assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 6000));
     }
+
+    @Test
+    public void compassAlignsOnceAndTouchNudgeIsKeptOut() {
+        HeadingFusion f = new HeadingFusion();
+        for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
+        f.onPhoneCompass(200, 2000);
+        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 2000));
+        // head turns, phone stays: the compass must not pull the map back
+        for (int t = 2100; t <= 6000; t += 100) f.onHead(70, t);
+        f.onPhoneCompass(200, 6000);
+        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6000));
+        // a temple swipe nudges the glasses by 8 deg: map holds, then the nudge stays out
+        f.hold(6100);
+        f.onHead(78, 6200);
+        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6300));
+        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 7200));
+        f.onHead(88, 7300); // real head turn afterwards still turns the map
+        assertEquals(270, f.heading(HeadingFusion.MODE_HEAD, 7300));
+    }
+
+    @Test
+    public void headPitchMovesCameraWithDeadZone() {
+        PitchCamera p = new PitchCamera();
+        long t = 0;
+        p.onPitch(-10, t);
+        for (int i = 0; i < 50; i++) p.onPitch(-10 + (i % 2 == 0 ? 2 : -2), t += 20); // walking bob
+        assertEquals(45, Math.round(p.tilt(45)));
+        for (int i = 0; i < 50; i++) p.onPitch(5, t += 20); // look up 15 deg
+        assertTrue(p.tilt(45) < 35);
+        for (int i = 0; i < 50; i++) p.onPitch(-30, t += 20); // look down 20 deg
+        assertTrue(p.tilt(45) > 60);
+    }
 }

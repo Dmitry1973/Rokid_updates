@@ -35,7 +35,9 @@ final class MapRenderer {
 
     /** 3D view: camera pitch below the horizon, degrees. Navigation apps use roughly 30–60°. */
     static final int[] TILTS = {30, 45, 60};
-    static final int DEFAULT_TILT = 1;
+    /** Index past TILTS = «по голове»: head pitch around this base tilt (degrees). */
+    static final int DEFAULT_TILT = 3;
+    static final double HEAD_BASE_TILT = 45;
 
     static float zoomScale(boolean drive, int index) {
         float[] z = drive ? ZOOM_DRIVE : ZOOM_WALK;
@@ -93,7 +95,7 @@ final class MapRenderer {
      * @param top     first pixel row of the map area (480-wide layout coordinates)
      */
     void draw(Canvas c, MapStore store, int view, double lat, double lon, int course, boolean drive,
-              float top, boolean streetNames, boolean houseNumbers, int zoom, boolean showScale, int tilt,
+              float top, boolean streetNames, boolean houseNumbers, int zoom, boolean showScale, double tiltDeg,
               int headingSource) {
         MapStore.Region region = store.region;
         this.view = view;
@@ -104,7 +106,7 @@ final class MapRenderer {
         sin = Math.sin(h);
         scale = zoomScale(drive, zoom);
         // 3D view: about the zoom's px/m near the "me" mark; zooming moves the camera closer
-        double t = Math.toRadians(TILTS[Math.max(0, Math.min(TILTS.length - 1, tilt))]);
+        double t = Math.toRadians(tiltDeg);
         sinT = Math.sin(t);
         cosT = Math.cos(t);
         camR = FOCAL / (scale * 0.9);

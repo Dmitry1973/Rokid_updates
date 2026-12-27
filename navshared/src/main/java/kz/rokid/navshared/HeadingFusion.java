@@ -37,6 +37,15 @@ public final class HeadingFusion {
     /** The offset came from walking with a GPS course (better than the phone compass). */
     private boolean offsetFromGps;
     private int source = SRC_NONE;
+    private long holdUntil;
+    private double holdYaw;
+    private String event;
+    private boolean compassWanted;
+    static final long HOLD_MS = 1000;
+    /** Head slower than this (deg/s) counts as steady for a compass alignment. */
+    static final double STEADY_RATE = 8;
+    /** A compass alignment is refreshed after this long (gyro drift is slow). */
+    static final long COMPASS_REFRESH_MS = 5 * 60 * 1000L;
 
     /** Head yaw from the gyro, degrees (any zero). */
     public void onHead(double yawDeg, long now) {
@@ -55,11 +64,12 @@ public final class HeadingFusion {
         lastCourse = course;
         // GPS noise while standing gives random courses: need two in a row that agree
         if (prev < 0 || Math.abs(wrap(course - prev)) > 30) return;
-        if (speedKmh < MIN_SPEED || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > MAX_TURN_RATE) return;
+        if (now < holdUntil || speedKmh < MIN_SPEED || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > MAX_TURN_RATE) return;
         double diff = wrap(course - yaw);
         if (Double.isNaN(offset) || now - offsetAt > OFFSET_TTL_MS || !offsetFromGps) offset = diff;
         else offset = wrap(offset + 0.15 * wrap(diff - offset));
         offsetAt = now;
+        if (!offsetFromGps) event = "align gps course=" + course + " offset=" + Math.round(offset);
         offsetFromGps = true;
     }
 
@@ -69,20 +79,66 @@ public final class HeadingFusion {
      * also before walking. Never overrides a GPS alignment younger than a minute.
      */
     public void onPhoneCompass(int azimuth, long now) {
-        if (azimuth < 0 || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > MAX_TURN_RATE) return;
-        if (offsetFromGps && now - offsetAt < 60000) return;
-        double diff = wrap(azimuth - yaw);
-        if (Double.isNaN(offset) || offsetFromGps || now - offsetAt > OFFSET_TTL_MS) offset = diff;
-        else offset = wrap(offset + 0.2 * wrap(diff - offset));
+        if (azimuth < 0 || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > STEADY_RATE) return;
+        if (now < holdUntil) return;
+        // The phone points wherever the hand holds it, not where the head looks, so it may
+        // only give the first alignment (or refresh an old one), never pull it continuously:
+        // that dragged the map back to the phone direction after each head turn.
+        boolean stale = Double.isNaN(offset) || now - offsetAt > COMPASS_REFRESH_MS || compassWanted;
+        if (!stale) return;
+        if (!compassWanted && offsetFromGps && now - offsetAt < OFFSET_TTL_MS) return;
+        compassWanted = false;
+        offset = wrap(azimuth - yaw);
         offsetAt = now;
         offsetFromGps = false;
+        event = "align compass az=" + azimuth + " offset=" + Math.round(offset);
     }
 
-    /** Heading for the map, degrees 0..359, or -1 for north up. */
+    /**
+     * A temple swipe or tap: the finger can nudge the glasses on the head. Hold the shown
+     * heading for a second, then keep the yaw change of that second out of the map (up to 15°).
+     */
+    public void hold(long now) {
+        if (Double.isNaN(yaw)) return;
+        if (now >= holdUntil) holdYaw = yaw;
+        holdUntil = now + HOLD_MS;
+    }
+
+    /** Menu «Выровнять по телефону»: the next steady compass reading sets the alignment. */
+    public void requestCompass() {
+        compassWanted = true;
+    }
+
+    public String debug() {
+        return "yaw=" + (Double.isNaN(yaw) ? "-" : String.valueOf(Math.round(yaw)))
+                + " offset=" + (Double.isNaN(offset) ? "-" : String.valueOf(Math.round(offset)))
+                + " from=" + (Double.isNaN(offset) ? "-" : offsetFromGps ? "gps" : "compass")
+                + " rate=" + Math.round(yawRate) + " course=" + lastCourse;
+    }
+
+    /** Last alignment change as text for the log, or null; cleared by the call. */
+    public String takeEvent() {
+        String e = event;
+        event = null;
+        return e;
+    }
+
     public int heading(int mode, long now) {
         if (mode == MODE_NORTH) {
             source = SRC_NORTH;
             return -1;
+        }
+        if (holdUntil > 0 && now >= holdUntil) {
+            double nudge = Double.isNaN(yaw) ? 0 : wrap(yaw - holdYaw);
+            if (!Double.isNaN(offset) && Math.abs(nudge) <= 15 && Math.abs(nudge) >= 1) {
+                offset = wrap(offset - nudge);
+                event = "touch nudge " + Math.round(nudge) + " absorbed, offset=" + Math.round(offset);
+            }
+            holdUntil = 0;
+        }
+        if (mode == MODE_HEAD && !Double.isNaN(offset) && now < holdUntil && now - offsetAt < OFFSET_TTL_MS) {
+            source = SRC_HEAD;
+            return norm(holdYaw + offset);
         }
         if (mode == MODE_HEAD && !Double.isNaN(offset) && !Double.isNaN(yaw) && now - offsetAt < OFFSET_TTL_MS
                 && now - yawAt < 2000) {

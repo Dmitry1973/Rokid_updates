@@ -33,7 +33,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private static final int ITEM_ROTATE = 5;
     private static final int ITEM_STREETS = 6;
     private static final int ITEM_NUMBERS = 7;
-    private static final int ITEM_EXIT = 8;
+    private static final int ITEM_ALIGN = 8;
+    private static final int ITEM_EXIT = 9;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -87,7 +88,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.mode = prefs.getInt("mode", NavView.MODE_WALK);
         modeSetting = prefs.getInt("modeSetting", MODE_SET_AUTO);
         view.modeAuto = modeSetting == MODE_SET_AUTO;
-        view.tilt = prefs.getInt("tilt", MapRenderer.DEFAULT_TILT);
+        if (!prefs.getBoolean("tiltHeadOffered", false)) { // 0.6: head pitch becomes the default
+            prefs.edit().putBoolean("tiltHeadOffered", true).putInt("tilt", MapRenderer.DEFAULT_TILT).apply();
+        }
+        view.tilt = Math.min(MapRenderer.TILTS.length, prefs.getInt("tilt", MapRenderer.DEFAULT_TILT));
         view.rotateMode = prefs.getInt("rotate", kz.rokid.navshared.HeadingFusion.MODE_HEAD);
         view.mapView = prefs.getInt("mapView", MapRenderer.VIEW_TOP);
         view.streetNames = prefs.getBoolean("streetNames", true);
@@ -137,6 +141,18 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     // ---- head yaw for the map heading -----------------------------------------------------
 
+    private long lastHeadLog;
+    private double lastPitch;
+
+    private void logHead(String why, double pitch, long now) {
+        lastPitch = pitch;
+        NavMessage m = view.last;
+        int az = m == null ? -1 : m.getInt(NavKeys.PHONE_AZIMUTH, -1);
+        android.util.Log.i("NavHead", why + " " + view.fusion.debug() + " pitch=" + Math.round(pitch)
+                + " az=" + az + " heading=" + view.fusion.heading(view.rotateMode, now)
+                + " src=" + view.fusion.source() + " mode=" + view.rotateMode);
+    }
+
     @Override
     public void onSensorChanged(android.hardware.SensorEvent e) {
         android.hardware.SensorManager.getRotationMatrixFromVector(rot, e.values);
@@ -146,7 +162,16 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         if (Math.abs(east) < 1e-6 && Math.abs(north) < 1e-6) return;
         long now = System.currentTimeMillis();
         view.fusion.onHead(Math.toDegrees(Math.atan2(east, north)), now);
-        if (view.rotateMode == kz.rokid.navshared.HeadingFusion.MODE_HEAD && now - lastHeadDraw > 100) {
+        double pitch = Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, -rot[8]))));
+        view.pitchCam.onPitch(pitch, now);
+        if (now - lastHeadLog > 1000) {
+            lastHeadLog = now;
+            logHead("tick", pitch, now);
+        }
+        String ev = view.fusion.takeEvent();
+        if (ev != null) android.util.Log.i("NavHead", ev);
+        boolean pitchView = view.mapView == MapRenderer.VIEW_FORWARD && view.tilt >= MapRenderer.TILTS.length;
+        if ((view.rotateMode == kz.rokid.navshared.HeadingFusion.MODE_HEAD || pitchView) && now - lastHeadDraw > 100) {
             lastHeadDraw = now;
             view.invalidate();
         }
@@ -242,11 +267,13 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         String map = view.mapView == MapRenderer.VIEW_TOP ? "сверху"
                 : view.mapView == MapRenderer.VIEW_FORWARD ? "3D вперёд" : "выкл";
         view.menuItems.add("Карта: " + map);
-        view.menuItems.add("Наклон 3D: " + MapRenderer.TILTS[view.tilt] + "°");
+        view.menuItems.add("Наклон 3D: " + (view.tilt >= MapRenderer.TILTS.length ? "по голове"
+                : MapRenderer.TILTS[view.tilt] + "°"));
         String[] rotNames = {"по голове", "по движению", "север вверху"};
         view.menuItems.add("Поворот: " + rotNames[view.rotateMode]);
         view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
+        view.menuItems.add("Выровнять по телефону");
         view.menuItems.add("Закрыть навигацию");
         exitArmed = false;
     }
@@ -286,8 +313,14 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                     applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
                 }
                 break;
+            case ITEM_ALIGN:
+                view.fusion.requestCompass();
+                view.menuOpen = false;
+                view.toast("держите телефон перед собой, экран включён");
+                view.invalidate();
+                return;
             case ITEM_TILT:
-                view.tilt = (view.tilt + 1) % MapRenderer.TILTS.length;
+                view.tilt = (view.tilt + 1) % (MapRenderer.TILTS.length + 1);
                 e.putInt("tilt", view.tilt);
                 break;
             case ITEM_ROTATE:
@@ -374,6 +407,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     private void onWheel(int dir) {
         long now = System.currentTimeMillis();
+        view.fusion.hold(now); // the finger on the temple can nudge the glasses
+        logHead("key " + dir, lastPitch, now);
         if (voice.isOpen()) {
             if (now - lastMenuMove < 250) return;
             lastMenuMove = now;
@@ -426,7 +461,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 if (event.getRepeatCount() == 0 && System.currentTimeMillis() > swallowEnterUntil) onOk();
                 return true;
             case KeyEvent.KEYCODE_NOTIFICATION:
-                return true; // precedes every temple/ring gesture; ignore
+                view.fusion.hold(System.currentTimeMillis());
+                return true; // precedes every temple/ring gesture
             case KeyEvent.KEYCODE_MEDIA_PLAY:
             case KeyEvent.KEYCODE_MEDIA_PAUSE:
             case KeyEvent.KEYCODE_HEADSETHOOK:
