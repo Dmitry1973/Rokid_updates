@@ -25,6 +25,8 @@ final class VoiceRoute implements VoiceInput.Listener {
         void voiceSetMode(boolean drive);
     }
 
+    private int goAttempt;
+    private boolean timedOut;
     private static final int IDLE = 0, ASK_PLACE = 1, SEARCH = 2, PICK = 3, ASK_MODE = 4, START = 5, RESULT = 6,
             CONFIRM_FAR = 7;
     /** Places farther than this need an explicit "да". */
@@ -171,7 +173,9 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     void onGoResult(NavMessage m) {
-        if (state != START) return;
+        // a late answer after our own timeout still counts: the route may well be built
+        if (state != START && !(state == RESULT && timedOut)) return;
+        timedOut = false;
         state = RESULT;
         items.clear();
         boolean ok = m.getBool(NavKeys.OK);
@@ -299,13 +303,20 @@ final class VoiceRoute implements VoiceInput.Listener {
         title = MODE_ITEMS[i] + ": строю маршрут…";
         status = "";
         host.voiceChanged();
+        timedOut = false;
+        final int attempt = ++goAttempt;
         if (!link.send(go)) failed("Нет связи с телефоном");
+        // the phone waits up to ~2 + 24 s for OsmAnd; a stale timer of an earlier attempt
+        // must not fail this one
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (state == START) failed("Телефон не ответил");
+                if (state == START && attempt == goAttempt) {
+                    failed("Телефон не ответил");
+                    timedOut = true;
+                }
             }
-        }, 30000);
+        }, 45000);
     }
 
     private void failed(String why) {

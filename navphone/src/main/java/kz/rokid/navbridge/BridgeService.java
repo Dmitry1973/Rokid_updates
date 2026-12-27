@@ -114,6 +114,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private double courseLat = Double.NaN;
     private double courseLon = Double.NaN;
     private volatile double destLat = Double.NaN;
+    /** Name and point of the last place sent from the glasses, to label OsmAnd's destination. */
+    private volatile String goName;
+    private volatile double goLat = Double.NaN, goLon = Double.NaN;
     private volatile double destLon = Double.NaN;
     /** Active OsmAnd profile key, read every few seconds (null = unknown / not allowed). */
     private volatile String osmProfile;
@@ -418,6 +421,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final double oldLon = destLon;
         bringOsmAndToFront();
         statusGuidance = "очки: маршрут к «" + name + "»";
+        if (coords) {
+            goName = name;
+            goLat = lat;
+            goLon = lon;
+        }
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
@@ -496,6 +504,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void goResult(boolean ok, String text) {
         statusGuidance = "очки: " + text;
         glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text));
+        android.util.Log.i("NavRoute", "go result " + ok + ": " + text);
     }
 
     // ---- OsmAnd ---------------------------------------------------------------------------
@@ -676,6 +685,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (bm != null) {
             int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
             if (pct > 0 && pct <= 100) msg.put(NavKeys.PHONE_BATTERY, pct);
+        String dn = goName;
+        if (dn != null && !Double.isNaN(destLat) && Geo.distance(destLat, destLon, goLat, goLon) < 300) {
+            msg.put(NavKeys.DEST_NAME, dn);
+        }
         }
         if (compassAt > 0 && now - compassAt < 3000) {
             android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -820,6 +833,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         long now = System.currentTimeMillis();
         boolean destChanged = Double.isNaN(routeDestLat) || Geo.distance(routeDestLat, routeDestLon, dLat, dLon) > 20;
+        if (destChanged && route != null) {
+            // new destination: drop the old line at once, never show it towards the old place
+            route = null;
+            routeFailAt = 0;
+            glasses.send(new NavMessage(NavMessage.TYPE_ROUTE));
+            android.util.Log.i("NavRoute", "destination changed, old line cleared");
+        }
         boolean off = route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
         if ((route == null || destChanged || off) && now - routeFailAt > 60000) {
             double[] r = routeFetcher.fetch(profile, lat, lon, dLat, dLon);

@@ -1,5 +1,20 @@
 # Changelog
 
+## Navigation 0.6.1 + Nav bridge 0.5.9 (2026-12-27)
+- Changing the destination by voice while a route runs: the glasses said «Маршрут построен»
+  and showed «Телефон не ответил» for the same attempt. The glasses gave up after 30 s while
+  the phone may wait up to ~26 s for OsmAnd (plus the place lookup), and a timer of an earlier
+  attempt could fail a later one. Now 45 s, per attempt, and a late success replaces the
+  timeout text.
+- The bridge drops the old route line as soon as OsmAnd's destination changes (it stayed
+  while the new line was fetched, or for 60 s after a failed fetch).
+- Guidance shows «→ place» (key `dn`) when OsmAnd's destination is the place chosen on the
+  glasses; distance left stays in the header.
+- Battery line «очки N% · тел N%» drawn brighter: it was too faint to see on the HUD.
+- NavRoute log: go results, destination changes.
+- Temple gestures still hold the heading for 1 s but no longer absorb the yaw change of that
+  second: on the device it always went the same way and added up. NavHead logs camera tilt.
+
 ## Navigation 0.6 (2026-12-27, bridge stays 0.5.8)
 - Map turned by itself while zooming with the temple: the phone compass pulled the heading
   20 % towards the phone direction on every update whenever the head was still. The compass

@@ -150,7 +150,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         int az = m == null ? -1 : m.getInt(NavKeys.PHONE_AZIMUTH, -1);
         android.util.Log.i("NavHead", why + " " + view.fusion.debug() + " pitch=" + Math.round(pitch)
                 + " az=" + az + " heading=" + view.fusion.heading(view.rotateMode, now)
-                + " src=" + view.fusion.source() + " mode=" + view.rotateMode);
+                + " src=" + view.fusion.source() + " mode=" + view.rotateMode
+                + " tilt=" + (view.tilt >= MapRenderer.TILTS.length
+                        ? Math.round(view.pitchCam.tilt(MapRenderer.HEAD_BASE_TILT)) + "h"
+                        : String.valueOf(MapRenderer.TILTS[view.tilt])));
     }
 
     @Override

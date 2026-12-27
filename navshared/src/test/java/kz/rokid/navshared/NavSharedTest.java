@@ -233,7 +233,7 @@ public class NavSharedTest {
     }
 
     @Test
-    public void compassAlignsOnceAndTouchNudgeIsKeptOut() {
+    public void compassAlignsOnceAndTouchHoldsHeading() {
         HeadingFusion f = new HeadingFusion();
         for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
         f.onPhoneCompass(200, 2000);
@@ -246,9 +246,7 @@ public class NavSharedTest {
         f.hold(6100);
         f.onHead(78, 6200);
         assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6300));
-        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 7200));
-        f.onHead(88, 7300); // real head turn afterwards still turns the map
-        assertEquals(270, f.heading(HeadingFusion.MODE_HEAD, 7300));
+        assertEquals(268, f.heading(HeadingFusion.MODE_HEAD, 7200)); // resumes, nothing absorbed
     }
 
     @Test

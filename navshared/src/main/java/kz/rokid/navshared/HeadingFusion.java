@@ -129,11 +129,8 @@ public final class HeadingFusion {
             return -1;
         }
         if (holdUntil > 0 && now >= holdUntil) {
-            double nudge = Double.isNaN(yaw) ? 0 : wrap(yaw - holdYaw);
-            if (!Double.isNaN(offset) && Math.abs(nudge) <= 15 && Math.abs(nudge) >= 1) {
-                offset = wrap(offset - nudge);
-                event = "touch nudge " + Math.round(nudge) + " absorbed, offset=" + Math.round(offset);
-            }
+            // the yaw change of the hold is not absorbed any more: on the device it always went
+            // the same way (-2..-3 deg per swipe) and added up; the map just resumes
             holdUntil = 0;
         }
         if (mode == MODE_HEAD && !Double.isNaN(offset) && now < holdUntil && now - offsetAt < OFFSET_TTL_MS) {
