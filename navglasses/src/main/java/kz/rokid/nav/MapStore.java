@@ -64,17 +64,27 @@ final class MapStore {
     static final class Route {
         final double lat0;
         final double lon0;
+        /** Line points in meters east/north of (lat0, lon0); may be empty. */
         final int[] xy;
+        /** The line matches OsmAnd's own route (by length); otherwise it is not shown. */
+        final boolean agree;
+        final double destLat;
+        final double destLon;
 
-        Route(double lat0, double lon0, int[] xy) {
+        Route(double lat0, double lon0, int[] xy, boolean agree, double destLat, double destLon) {
             this.lat0 = lat0;
             this.lon0 = lon0;
             this.xy = xy;
+            this.agree = agree;
+            this.destLat = destLat;
+            this.destLon = destLon;
         }
     }
 
     volatile Region region;
     volatile Route route;
+    /** When a route to a new destination arrived (the glasses show the overview then). */
+    volatile long newDestAt;
 
     private String buildingId;
     private double buildingLat;
@@ -107,9 +117,23 @@ final class MapStore {
         }
         if (NavMessage.TYPE_ROUTE.equals(t)) {
             int[] xy = MapFeature.decodePoints(m.get("p", ""));
-            route = xy.length >= 4
-                    ? new Route(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0)), xy)
-                    : null;
+            if (xy.length < 4) xy = new int[0];
+            boolean hasDest = m.has(NavKeys.DEST_LAT);
+            if (xy.length == 0 && !hasDest) {
+                route = null;
+            } else {
+                double dLat = hasDest ? Geo.fromE6(m.getInt(NavKeys.DEST_LAT, 0)) : Double.NaN;
+                double dLon = hasDest ? Geo.fromE6(m.getInt(NavKeys.DEST_LON, 0)) : Double.NaN;
+                // an older bridge sends no agreement flag: keep showing its line
+                boolean agree = !m.has(NavKeys.AGREE) || m.getBool(NavKeys.AGREE);
+                Route old = route;
+                route = new Route(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0)), xy,
+                        agree, dLat, dLon);
+                if (hasDest && (old == null || Double.isNaN(old.destLat)
+                        || Geo.distance(old.destLat, old.destLon, dLat, dLon) > 20)) {
+                    newDestAt = System.currentTimeMillis();
+                }
+            }
             return true;
         }
         return false;

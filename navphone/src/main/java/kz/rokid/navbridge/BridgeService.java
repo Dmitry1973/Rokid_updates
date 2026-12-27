@@ -139,6 +139,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private volatile double[] route;
     private long routeAt;
     private boolean routeSent;
+    /** OsmAnd's distance left, meters, or -1. */
+    private volatile int osmLeft = -1;
+    /** Whether the line was last sent as agreeing with OsmAnd. */
+    private boolean routeAgreeSent;
     private long mapFailAt;
     private long routeFailAt;
 
@@ -526,6 +530,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     statusOsmProfile = osmProfile == null ? "профиль OsmAnd не читается" : osmProfile;
                 }
                 lastAppInfoAt = now;
+                osmLeft = info.containsKey("leftDistance") ? info.getInt("leftDistance") : -1;
                 Parcelable dest = info.getParcelable("destinationLocation");
                 if (dest instanceof ALatLon) {
                     destLat = ((ALatLon) dest).getLatitude();
@@ -823,52 +828,103 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             }
             statusMap = mapFetcher.status + (cell.equals(sentCell) ? ", отправлено на очки" : "");
         }
-        // route line
+        // route line: OsmAnd's API gives no route geometry, so the line comes from OSRM with
+        // OsmAnd's profile; it is only shown as the route while its length agrees with
+        // OsmAnd's distance left
         double dLat = destLat;
         double dLon = destLon;
         if (Double.isNaN(dLat)) {
-            if (route != null) {
+            if (route != null || !Double.isNaN(routeDestLat)) {
                 route = null;
+                routeDestLat = Double.NaN;
                 glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // clear
             }
             return;
         }
         long now = System.currentTimeMillis();
         boolean destChanged = Double.isNaN(routeDestLat) || Geo.distance(routeDestLat, routeDestLon, dLat, dLon) > 20;
-        if (destChanged && route != null) {
+        if (destChanged) {
             // new destination: drop the old line at once, never show it towards the old place
             route = null;
             routeFailAt = 0;
-            glasses.send(new NavMessage(NavMessage.TYPE_ROUTE));
+            routeDestLat = dLat;
+            routeDestLon = dLon;
+            routeSent = false;
             android.util.Log.i("NavRoute", "destination changed, old line cleared");
         }
+        String rp = routeProfile();
+        boolean profileChanged = !rp.equals(routeProfileUsed);
+        int left = osmLeft;
         boolean off = route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
-        if ((route == null || destChanged || off) && now - routeFailAt > 60000) {
-            double[] r = routeFetcher.fetch(profile, lat, lon, dLat, dLon);
+        boolean disagree = route != null && !agrees(route, lat, lon, left) && now - routeAt > 60000;
+        if ((route == null || off || disagree || profileChanged) && now - routeFailAt > 60000) {
+            double[] r = routeFetcher.fetch(rp, lat, lon, dLat, dLon, left);
             routeAt = now;
+            routeProfileUsed = rp;
             if (r == null) routeFailAt = now;
-            android.util.Log.i("NavRoute", "route fetch " + profile + (r == null ? " failed" : " ok"));
+            android.util.Log.i("NavRoute", "route fetch " + rp + (r == null ? " failed"
+                    : " ok " + Math.round(routeFetcher.lastLength) + " m, OsmAnd " + left + " m"));
             if (r != null) {
                 route = r;
-                routeDestLat = dLat;
-                routeDestLon = dLon;
                 routeSent = false;
             }
         }
-        if (route != null && !routeSent) routeSent = sendRoute(route);
+        boolean agree = route != null && agrees(route, lat, lon, left);
+        if (!routeSent || agree != routeAgreeSent) {
+            routeSent = sendRoute(route, dLat, dLon, agree);
+            routeAgreeSent = agree;
+            if (route != null) android.util.Log.i("NavRoute", "line sent, agrees with OsmAnd: " + agree);
+        }
     }
 
-    private boolean sendRoute(double[] r) {
-        double lat0 = r[0];
-        double lon0 = r[1];
-        double[] xy = new double[r.length];
+    private String routeProfileUsed = "";
+
+    /** OSRM profile: OsmAnd's own profile when known, else the glasses mode. */
+    private String routeProfile() {
+        String om = osmProfile;
+        if (NavKeys.isDriveProfile(om)) return "car";
+        if (NavKeys.isTravelProfile(om)) return "foot";
+        return profile;
+    }
+
+    /** The line's length from here agrees with OsmAnd's distance left (unknown counts as no). */
+    private static boolean agrees(double[] r, double lat, double lon, int osmLeft) {
+        if (r == null || osmLeft <= 0) return false;
+        double rest = remaining(r, lat, lon);
+        return Math.abs(rest - osmLeft) <= Math.max(150, 0.15 * osmLeft);
+    }
+
+    /** Length of the line from the point nearest to (lat, lon) to its end, meters. */
+    private static double remaining(double[] r, double lat, double lon) {
+        int best = 0;
+        double bestD = Double.MAX_VALUE;
         for (int i = 0; i + 1 < r.length; i += 2) {
-            xy[i] = Geo.east(lat0, lon0, r[i + 1]);
-            xy[i + 1] = Geo.north(lat0, r[i]);
+            double d = Geo.distance(lat, lon, r[i], r[i + 1]);
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
         }
+        double sum = bestD;
+        for (int i = best; i + 3 < r.length; i += 2) sum += Geo.distance(r[i], r[i + 1], r[i + 2], r[i + 3]);
+        return sum;
+    }
+
+    private boolean sendRoute(double[] r, double dLat, double dLon, boolean agree) {
         NavMessage m = new NavMessage(NavMessage.TYPE_ROUTE)
-                .put(NavKeys.LAT, Geo.e6(lat0)).put(NavKeys.LON, Geo.e6(lon0))
-                .put("p", MapFeature.encodePoints(MapFeature.simplify(xy, 1.0)));
+                .put(NavKeys.DEST_LAT, Geo.e6(dLat)).put(NavKeys.DEST_LON, Geo.e6(dLon))
+                .put(NavKeys.AGREE, agree);
+        if (r != null && r.length >= 4) {
+            double lat0 = r[0];
+            double lon0 = r[1];
+            double[] xy = new double[r.length];
+            for (int i = 0; i + 1 < r.length; i += 2) {
+                xy[i] = Geo.east(lat0, lon0, r[i + 1]);
+                xy[i + 1] = Geo.north(lat0, r[i]);
+            }
+            m.put(NavKeys.LAT, Geo.e6(lat0)).put(NavKeys.LON, Geo.e6(lon0))
+                    .put("p", MapFeature.encodePoints(MapFeature.simplify(xy, 1.0)));
+        }
         return glasses.send(m);
     }
 

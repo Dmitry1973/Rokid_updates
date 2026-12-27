@@ -1,5 +1,20 @@
 # Changelog
 
+## Navigation 0.6.3 + Nav bridge 0.5.11 (2026-12-27)
+- The route line on the glasses could differ from OsmAnd's route (it led to a big crossing
+  while OsmAnd went between the houses). OsmAnd's API has no route geometry, so the line is
+  OSRM's: now with OsmAnd's own profile (pedestrian → foot, car profiles → car; before, the
+  glasses mode decided), with up to 3 alternatives, taking the one whose length is closest to
+  OsmAnd's distance left. The line is shown only while its remaining length agrees with
+  OsmAnd's (±15 %, at least ±150 m); otherwise the map says «линия пути недоступна: идите по
+  стрелкам» and shows only the destination flag. A disagreeing line is refetched after 60 s.
+- Destination flag on the map; the route message carries OsmAnd's destination (`dla`/`dlo`)
+  and the agreement flag (`ag`).
+- Whole-route overview: north-up top view fitted to me and the destination, with the route
+  line when it agrees (else a dashed straight hint), distance left. Shown for 7 s when a route
+  to a new destination arrives, and from the menu «Весь маршрут» (10 s); a swipe or tap
+  closes it.
+
 ## Navigation 0.6.2 + Nav bridge 0.5.10 (2026-12-27; 0.6.1 + 0.5.9 were the first cut)
 - Changing the destination by voice while a route runs: the glasses said «Маршрут построен»
   and showed «Телефон не ответил» for the same attempt. The glasses gave up after 30 s while

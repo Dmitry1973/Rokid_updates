@@ -26,15 +26,16 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         android.hardware.SensorEventListener {
 
     private static final int ITEM_BACK = 0;
-    private static final int ITEM_VOICE = 1;
-    private static final int ITEM_MODE = 2;
-    private static final int ITEM_MAP = 3;
-    private static final int ITEM_TILT = 4;
-    private static final int ITEM_ROTATE = 5;
-    private static final int ITEM_STREETS = 6;
-    private static final int ITEM_NUMBERS = 7;
-    private static final int ITEM_ALIGN = 8;
-    private static final int ITEM_EXIT = 9;
+    private static final int ITEM_OVERVIEW = 1;
+    private static final int ITEM_VOICE = 2;
+    private static final int ITEM_MODE = 3;
+    private static final int ITEM_MAP = 4;
+    private static final int ITEM_TILT = 5;
+    private static final int ITEM_ROTATE = 6;
+    private static final int ITEM_STREETS = 7;
+    private static final int ITEM_NUMBERS = 8;
+    private static final int ITEM_ALIGN = 9;
+    private static final int ITEM_EXIT = 10;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -264,6 +265,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private void rebuildMenu() {
         view.menuItems.clear();
         view.menuItems.add("‹ К карте");
+        view.menuItems.add("Весь маршрут");
         view.menuItems.add("Маршрут голосом");
         String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : "пешком";
         view.menuItems.add(modeSetting == MODE_SET_AUTO ? "Режим: как в OsmAnd (" + cur + ")" : "Режим: " + cur);
@@ -284,6 +286,11 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     /** OK opens the menu; in the menu it changes the selected setting (the menu stays open). */
     private void onOk() {
         long now = System.currentTimeMillis();
+        if (now < view.overviewUntil && !view.menuOpen && !voice.isOpen()) {
+            view.overviewUntil = 0;
+            view.invalidate();
+            return;
+        }
         if (voice.isOpen()) {
             voice.onOk();
             return;
@@ -316,6 +323,15 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                     applyMode(NavKeys.isDriveProfile(view.osmProfile) ? NavView.MODE_DRIVE : NavView.MODE_WALK);
                 }
                 break;
+            case ITEM_OVERVIEW:
+                view.menuOpen = false;
+                if (view.store.route == null || Double.isNaN(view.store.route.destLat)) {
+                    view.toast("маршрута нет");
+                } else {
+                    view.overviewUntil = System.currentTimeMillis() + 10000;
+                }
+                view.invalidate();
+                return;
             case ITEM_ALIGN:
                 view.fusion.requestCompass();
                 view.menuOpen = false;
@@ -410,6 +426,11 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     private void onWheel(int dir) {
         long now = System.currentTimeMillis();
+        if (now < view.overviewUntil && !view.menuOpen) {
+            view.overviewUntil = 0; // a swipe leaves the overview
+            view.invalidate();
+            return;
+        }
         view.fusion.hold(now); // the finger on the temple can nudge the glasses
         logHead("key " + dir, lastPitch, now);
         if (voice.isOpen()) {

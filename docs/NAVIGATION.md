@@ -4,8 +4,8 @@ Two apps work together:
 
 | Module | App | ID | Runs on |
 |---|---|---|---|
-| `navglasses` | «Навигация» 0.6.2 | `kz.rokid.nav` | Rokid RV101 glasses |
-| `navphone` | «Мост навигации» 0.5.10 | `kz.rokid.navbridge` | Android phone |
+| `navglasses` | «Навигация» 0.6.3 | `kz.rokid.nav` | Rokid RV101 glasses |
+| `navphone` | «Мост навигации» 0.5.11 | `kz.rokid.navbridge` | Android phone |
 | `navshared` | protocol, maneuver texts, formatting | (source set of both) | — |
 
 The glasses have no GPS and no magnetometer, so routing and position come from the phone.
@@ -89,6 +89,11 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   dead zone; tilt 20–80° around 45°. No effect in the top view.
   The offset is kept until GPS course or the menu changes it. Without one: last GPS course, then north up
   with the hint «север вверху: пройдитесь или возьмите телефон».
+- **Route line.** OsmAnd's API exposes no route geometry. The bridge fetches an OSRM line with
+  OsmAnd's profile (alternatives, the one closest to OsmAnd's distance left) and marks it as
+  agreeing only while its remaining length is within ±15 % (≥ ±150 m) of OsmAnd's. A line
+  that disagrees is not drawn; the destination flag always is. «Весь маршрут» (menu, and 7 s
+  after a new destination) shows the whole route north up with start and destination.
 - **Menu.** «‹ К карте» first (Back also closes the menu); «Закрыть навигацию» last, needs a
   second OK, and never stops the route in OsmAnd. Map region and route line are kept for the
   process, so returning to the app shows them at once.

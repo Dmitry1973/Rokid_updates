@@ -63,6 +63,9 @@ final class NavView extends View {
     final kz.rokid.navshared.HeadingFusion fusion = new kz.rokid.navshared.HeadingFusion();
     /** Head pitch moves the 3D camera when the tilt setting is «по голове». */
     final kz.rokid.navshared.PitchCamera pitchCam = new kz.rokid.navshared.PitchCamera();
+    /** Whole-route overview is shown until this time (new destination, or menu «Весь маршрут»). */
+    long overviewUntil;
+    private long overviewSeenAt;
     private String note;
     private long noteAt;
 
@@ -98,7 +101,15 @@ final class NavView extends View {
         if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             int heading = fusion.heading(rotateMode, now);
-            renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+            if (store.newDestAt > overviewSeenAt) { // new destination: show the whole route first
+                overviewSeenAt = store.newDestAt;
+                overviewUntil = now + 7000;
+            }
+            if (now < overviewUntil && store.route != null && !Double.isNaN(store.route.destLat)) {
+                renderer.drawOverview(c, store, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+                        Geo.fromE6(last.getInt(NavKeys.LON, 0)), mode == MODE_DRIVE ? 330 : 300,
+                        last.getInt(NavKeys.LEFT_DIST, -1));
+            } else renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
                     mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
                     mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000,
