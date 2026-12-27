@@ -1,0 +1,105 @@
+package kz.rokid.navshared;
+
+import java.util.UUID;
+
+/** Field names and constants shared by the phone bridge and the glasses HUD. */
+public final class NavKeys {
+    private NavKeys() {
+    }
+
+    /** RFCOMM service UUID the glasses listen on. */
+    public static final UUID SPP_UUID = UUID.fromString("6b1f3a52-9d0e-4c41-8f7e-2a5c0d7e9b11");
+    public static final String SPP_NAME = "RokidNav";
+
+    /** Protocol version. */
+    public static final String VERSION = "v";
+    /** 1 while OsmAnd is navigating. */
+    public static final String ACTIVE = "act";
+    /** Distance to the next maneuver, meters. */
+    public static final String DIST = "d";
+    /** OsmAnd turn type (see {@link Maneuver}). */
+    public static final String TURN = "tt";
+    /** 1 for left-hand traffic. */
+    public static final String LEFT_SIDE = "ls";
+    /** Roundabout exit number, 0 if none. */
+    public static final String EXIT = "ex";
+    /** Street after the maneuver, may be missing. */
+    public static final String STREET = "st";
+    /** Turn type of the maneuver after the next one, may be missing. */
+    public static final String NEXT_TURN = "ntt";
+    /** Distance from the next maneuver to the one after it, meters, may be missing. */
+    public static final String NEXT_DIST = "nd";
+    /** Last phrase spoken by the navigator, may be missing. */
+    public static final String SAY = "say";
+    /** Distance left to the destination, meters (-1 unknown). */
+    public static final String LEFT_DIST = "ld";
+    /** Time left to the destination, seconds (-1 unknown). */
+    public static final String LEFT_TIME = "lt";
+    /** Arrival time "HH:mm" in the phone's time zone (the glasses clock is on Beijing time). */
+    public static final String ETA = "eta";
+    /** Ground speed from the phone GPS, km/h (-1 unknown). */
+    public static final String SPEED = "spd";
+    /** 1 right after the navigator reported arrival. */
+    public static final String ARRIVED = "arr";
+    /** State of the link to OsmAnd: ok, none (not installed), off (not allowed), wait. */
+    public static final String OSMAND = "osm";
+    /** Phone position, micro-degrees. */
+    public static final String LAT = "la";
+    public static final String LON = "lo";
+    /** Course over ground from the phone GPS, degrees 0..359 (-1 unknown). */
+    public static final String COURSE = "crs";
+    /** Map region id ("mb" / "me" messages). */
+    public static final String MAP_ID = "id";
+    /** Phone compass heading, degrees, sent only while the phone screen is on (in the hand). */
+    public static final String PHONE_AZIMUTH = "az";
+    /** Phone battery, percent. */
+    public static final String PHONE_BATTERY = "pb";
+    /** Active OsmAnd profile key (pedestrian, car, bicycle, …), from its settings; absent if unknown. */
+    public static final String OSM_PROFILE = "om";
+    /** Glasses to phone (TYPE_MODE): "walk" or "drive". */
+    public static final String MODE = "m";
+    /** Free-text query for TYPE_GO. */
+    public static final String QUERY = "q";
+    /** Profile for TYPE_GO: pedestrian, car or transit. */
+    public static final String PROFILE = "p";
+    /** Place name for TYPE_GO with coordinates. */
+    public static final String NAME = "nm";
+    /** Recognized text (TYPE_ASR_RESULT) or result text (TYPE_GO_RESULT). */
+    public static final String TEXT = "tx";
+    /** Error text (TYPE_ASR_RESULT, TYPE_PLACES). */
+    public static final String ERROR = "er";
+    /** Base64 audio chunk (TYPE_ASR_DATA). */
+    public static final String AUDIO = "au";
+    /** 1 when the audio was cancelled (TYPE_ASR_END). */
+    public static final String CANCEL = "x";
+    /** Remark shown above the places (TYPE_PLACES), e.g. the exact house is missing. */
+    public static final String NOTE = "nt";
+    /** Number of entries (TYPE_PLACES). */
+    public static final String COUNT = "n";
+    /** Success flag (TYPE_GO_RESULT). */
+    public static final String OK = "ok";
+
+    /** Keys of place i in TYPE_PLACES: name, address line, lat/lon (micro-degrees), distance (m). */
+    public static String placeName(int i) { return "pn" + i; }
+    public static String placeAddress(int i) { return "pa" + i; }
+    public static String placeLat(int i) { return "py" + i; }
+    public static String placeLon(int i) { return "px" + i; }
+    public static String placeDist(int i) { return "pd" + i; }
+
+    public static final String PROFILE_WALK = "pedestrian";
+    public static final String PROFILE_CAR = "car";
+    public static final String PROFILE_TRANSIT = "transit";
+
+    /** True if an OsmAnd profile key is a vehicle one (drive layout). */
+    public static boolean isDriveProfile(String key) {
+        if (key == null) return false;
+        return key.startsWith("car") || key.startsWith("truck") || key.startsWith("motorcycle")
+                || key.startsWith("moped") || key.startsWith("bus") || key.startsWith("taxi")
+                || key.startsWith("boat") || key.startsWith("aircraft");
+    }
+
+    /** True if an OsmAnd profile key names a travel mode (not the "browse map" default). */
+    public static boolean isTravelProfile(String key) {
+        return key != null && key.length() > 0 && !"default".equals(key);
+    }
+}

@@ -1,0 +1,442 @@
+package kz.rokid.nav;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+
+import java.util.HashSet;
+import java.util.Set;
+
+import kz.rokid.navshared.Geo;
+import kz.rokid.navshared.MapFeature;
+
+/**
+ * Draws the map below the HUD text: top-down (course up) or forward perspective.
+ * Everything is outlines in dim green so the road stays visible; the route is bright.
+ * Heading comes from the phone's GPS course, so the map turns with travel, not with the head.
+ */
+final class MapRenderer {
+
+    static final int VIEW_OFF = 0;
+    static final int VIEW_TOP = 1;
+    static final int VIEW_FORWARD = 2;
+
+    /**
+     * Zoom steps in pixels per meter (top view). The smallest is 1 px/m: the map region reaches
+     * at least ~400 m from the phone in every direction, and at 1 px/m the visible corner is
+     * ~370 m away, so zooming out never shows the empty edge.
+     */
+    static final float[] ZOOM_WALK = {1.0f, 1.4f, 1.8f, 2.5f, 3.5f, 5.0f};
+    static final float[] ZOOM_DRIVE = {1.0f, 1.4f, 2.0f, 2.8f};
+    static final int DEFAULT_ZOOM_WALK = 2;
+    static final int DEFAULT_ZOOM_DRIVE = 0;
+
+    /** 3D view: camera pitch below the horizon, degrees. Navigation apps use roughly 30–60°. */
+    static final int[] TILTS = {30, 45, 60};
+    /** Index past TILTS = «по голове»: head pitch around this base tilt (degrees). */
+    static final int DEFAULT_TILT = 3;
+    static final double HEAD_BASE_TILT = 45;
+
+    static float zoomScale(boolean drive, int index) {
+        float[] z = drive ? ZOOM_DRIVE : ZOOM_WALK;
+        return z[Math.max(0, Math.min(z.length - 1, index))];
+    }
+
+    /** Length of the scale bar for a zoom, meters. */
+    static int scaleBarMeters(float pxPerM) {
+        int[] steps = {20, 50, 100, 200};
+        for (int m : steps) if (m * pxPerM >= 70) return m;
+        return 200;
+    }
+
+    private static final int GREEN = Color.rgb(60, 255, 90);
+    private static final int STREET = Color.rgb(30, 150, 50);
+    private static final int BUILDING = Color.rgb(22, 105, 36);
+    private static final int LABEL = Color.rgb(40, 190, 65);
+
+    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final Set<String> labelled = new HashSet<String>();
+
+    // frame state
+    private int view;
+    private float top;
+    private double cos;
+    private double sin;
+    private float scale;
+    private static final float CX = 240;
+    private static final float FOCAL = 260;
+    private static final float NEAR = 4;
+    // 3D camera: looks down by the tilt at a ground point A meters ahead, from R meters away
+    private double sinT;
+    private double cosT;
+    private double camR;
+    private double camA;
+    private float cy;
+    private float meRow;
+    private float bottomY;
+    private float meX;
+    private float meY;
+
+    MapRenderer() {
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeJoin(Paint.Join.ROUND);
+        text.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+    }
+
+    /**
+     * @param lat     phone latitude
+     * @param course  degrees, -1 = unknown (north up)
+     * @param drive   true for the drive scale
+     * @param top     first pixel row of the map area (480-wide layout coordinates)
+     */
+    void draw(Canvas c, MapStore store, int view, double lat, double lon, int course, boolean drive,
+              float top, boolean streetNames, boolean houseNumbers, int zoom, boolean showScale, double tiltDeg,
+              int headingSource) {
+        MapStore.Region region = store.region;
+        this.view = view;
+        this.top = top;
+        this.bottomY = 640;
+        double h = Math.toRadians(course < 0 ? 0 : course);
+        cos = Math.cos(h);
+        sin = Math.sin(h);
+        scale = zoomScale(drive, zoom);
+        // 3D view: about the zoom's px/m near the "me" mark; zooming moves the camera closer
+        double t = Math.toRadians(tiltDeg);
+        sinT = Math.sin(t);
+        cosT = Math.cos(t);
+        camR = FOCAL / (scale * 0.9);
+        cy = top + (640 - top) * 0.40f;
+        meRow = 640 - 55;
+        double k = (meRow - cy) / FOCAL;
+        camA = k * camR / (sinT + k * cosT);
+
+        c.save();
+        c.clipRect(0, top, 480, 640);
+        line.setColor(Color.rgb(15, 60, 22));
+        line.setStrokeWidth(1);
+        c.drawLine(16, top, 464, top, line);
+
+        if (region == null) {
+            text.setColor(BUILDING);
+            text.setTextSize(20);
+            c.drawText("карта загружается…", 150, top + 60, text);
+        } else {
+            meX = (float) Geo.east(region.lat0, region.lon0, lon);
+            meY = (float) Geo.north(region.lat0, lat);
+            float range = view == VIEW_TOP ? (420 / scale) : (float) Math.min(600, camR * 2.6);
+            float bRange = view == VIEW_TOP ? range : (float) Math.min(range, camR * 1.6);
+            // buildings first, then streets on top
+            for (MapStore.Shape s : region.shapes) {
+                if (s.f.kind != MapFeature.BUILDING || !near(s, bRange)) continue;
+                drawShape(c, s.f.xy, true, BUILDING, 1.5f, view == VIEW_FORWARD ? height(s.f) : 0);
+            }
+            for (MapStore.Shape s : region.shapes) {
+                if (s.f.kind == MapFeature.BUILDING || !near(s, range)) continue;
+                boolean path = s.f.kind == MapFeature.PATH;
+                float w = view == VIEW_TOP ? (path ? 1.5f : 3f) : (path ? 1f : 2f);
+                drawShape(c, s.f.xy, false, STREET, w, 0);
+            }
+            MapStore.Route r = store.route;
+            if (r != null) {
+                float ox = (float) Geo.east(region.lat0, region.lon0, r.lon0);
+                float oy = (float) Geo.north(region.lat0, r.lat0);
+                int[] xy = new int[r.xy.length];
+                for (int i = 0; i + 1 < xy.length; i += 2) {
+                    xy[i] = Math.round(r.xy[i] + ox);
+                    xy[i + 1] = Math.round(r.xy[i + 1] + oy);
+                }
+                drawShape(c, xy, false, GREEN, view == VIEW_TOP ? 7 : 5, 0);
+            }
+            labelled.clear();
+            if (streetNames) streetLabels(c, region, range);
+            if (houseNumbers) houseLabels(c, region, drive);
+        }
+        drawMe(c);
+        drawNorth(c, course, headingSource);
+        if (showScale) drawScale(c, view, zoom, drive);
+        c.restore();
+    }
+
+    private boolean near(MapStore.Shape s, float range) {
+        return s.maxX >= meX - range && s.minX <= meX + range && s.maxY >= meY - range && s.minY <= meY + range;
+    }
+
+    private static int height(MapFeature f) {
+        return f.height > 0 ? Math.min(f.height, 60) : 9;
+    }
+
+    // ---- projection -----------------------------------------------------------------------
+
+    /** World meters (region frame) to view frame: rx right, ry forward along the course. */
+    private float rx(float x, float y) {
+        double dx = x - meX;
+        double dy = y - meY;
+        return (float) (dx * cos - dy * sin);
+    }
+
+    private float ry(float x, float y) {
+        double dx = x - meX;
+        double dy = y - meY;
+        return (float) (dx * sin + dy * cos);
+    }
+
+    private float topX(float rx) {
+        return CX + rx * scale;
+    }
+
+    private float topY(float ry) {
+        return bottomY - 50 - ry * scale;
+    }
+
+    /** Depth of a view-frame point in front of the 3D camera, meters. */
+    private float depth(float ry, float h) {
+        double dy = ry - camA + camR * cosT;
+        double dz = h - camR * sinT;
+        return (float) (dy * cosT - dz * sinT);
+    }
+
+    private float fwdX(float rx, float ry, float h) {
+        return CX + FOCAL * rx / depth(ry, h);
+    }
+
+    private float fwdY(float ry, float h) {
+        double dy = ry - camA + camR * cosT;
+        double dz = h - camR * sinT;
+        double v = dy * sinT + dz * cosT;
+        return (float) (cy - FOCAL * v / depth(ry, h));
+    }
+
+    /** Draws a polyline (or closed ring); in forward view a building also gets roof and walls. */
+    private void drawShape(Canvas c, int[] xy, boolean closed, int color, float width, int h) {
+        line.setColor(color);
+        line.setStrokeWidth(width);
+        int n = xy.length / 2;
+        if (n < 2) return;
+        if (view == VIEW_TOP) {
+            path.reset();
+            for (int i = 0; i < n; i++) {
+                float rxv = rx(xy[2 * i], xy[2 * i + 1]);
+                float ryv = ry(xy[2 * i], xy[2 * i + 1]);
+                if (i == 0) path.moveTo(topX(rxv), topY(ryv));
+                else path.lineTo(topX(rxv), topY(ryv));
+            }
+            if (closed) path.close();
+            c.drawPath(path, line);
+            return;
+        }
+        int segs = closed ? n : n - 1;
+        for (int i = 0; i < segs; i++) {
+            int j = (i + 1) % n;
+            segment3d(c, xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], 0);
+            if (h > 0) segment3d(c, xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], h);
+        }
+        if (h > 0) {
+            line.setStrokeWidth(1);
+            for (int i = 0; i < n; i++) {
+                float a = rx(xy[2 * i], xy[2 * i + 1]);
+                float b = ry(xy[2 * i], xy[2 * i + 1]);
+                if (depth(b, 0) < NEAR || depth(b, h) < NEAR) continue;
+                c.drawLine(fwdX(a, b, 0), fwdY(b, 0), fwdX(a, b, h), fwdY(b, h), line);
+            }
+        }
+    }
+
+    /** One segment at height h in perspective, clipped to the near plane. */
+    private void segment3d(Canvas c, float x0, float y0, float x1, float y1, float h) {
+        float ax = rx(x0, y0);
+        float ay = ry(x0, y0);
+        float bx = rx(x1, y1);
+        float by = ry(x1, y1);
+        float za = depth(ay, h);
+        float zb = depth(by, h);
+        if (za < NEAR && zb < NEAR) return;
+        // depth is linear along the segment, so clip by interpolating the world points
+        if (za < NEAR) {
+            float t = (NEAR - za) / (zb - za);
+            ax = ax + (bx - ax) * t;
+            ay = ay + (by - ay) * t;
+        } else if (zb < NEAR) {
+            float t = (NEAR - zb) / (za - zb);
+            bx = bx + (ax - bx) * t;
+            by = by + (ay - by) * t;
+        }
+        c.drawLine(fwdX(ax, ay, h), fwdY(ay, h), fwdX(bx, by, h), fwdY(by, h), line);
+    }
+
+    /** Screen point for a world point, or null if it is not drawable. */
+    private float[] screen(float x, float y, float h) {
+        float a = rx(x, y);
+        float b = ry(x, y);
+        float sx;
+        float sy;
+        if (view == VIEW_TOP) {
+            sx = topX(a);
+            sy = topY(b);
+        } else {
+            if (depth(b, h) < NEAR * 2) return null;
+            sx = fwdX(a, b, h);
+            sy = fwdY(b, h);
+        }
+        if (sx < 10 || sx > 470 || sy < top + 14 || sy > 636) return null;
+        return new float[] {sx, sy};
+    }
+
+    // ---- labels ---------------------------------------------------------------------------
+
+    private void streetLabels(Canvas c, MapStore.Region region, float range) {
+        text.setColor(LABEL);
+        int count = 0;
+        for (MapStore.Shape s : region.shapes) {
+            if (count >= 6) break;
+            MapFeature f = s.f;
+            if (f.kind != MapFeature.STREET || f.label == null || labelled.contains(f.label) || !near(s, range)) continue;
+            // walk along the street in ~15 m steps; label at the visible point closest to the
+            // middle of the view, with the angle of the local direction on screen
+            float best = Float.MAX_VALUE;
+            float[] at = null;
+            float angle = 0;
+            for (int i = 0; i + 3 < f.xy.length; i += 2) {
+                float x0 = f.xy[i], y0 = f.xy[i + 1], x1 = f.xy[i + 2], y1 = f.xy[i + 3];
+                float len = (float) Math.hypot(x1 - x0, y1 - y0);
+                int steps = Math.max(1, (int) (len / 15));
+                for (int k = 0; k < steps; k++) {
+                    float t0 = (float) k / steps;
+                    float t1 = (float) (k + 1) / steps;
+                    float[] p0 = screen(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0, 0);
+                    float[] p1 = screen(x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1, 0);
+                    if (p0 == null || p1 == null) continue;
+                    float mx = (p0[0] + p1[0]) / 2;
+                    float my = (p0[1] + p1[1]) / 2;
+                    float d = Math.abs(mx - CX) + Math.abs(my - (top + 640) / 2f) * 0.5f;
+                    if (d < best) {
+                        best = d;
+                        at = new float[] {mx, my};
+                        angle = (float) Math.toDegrees(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]));
+                    }
+                }
+            }
+            if (at == null) continue;
+            if (angle > 90) angle -= 180;
+            else if (angle < -90) angle += 180;
+            if (view == VIEW_FORWARD) angle = Math.max(-25, Math.min(25, angle));
+            text.setTextSize(view == VIEW_TOP ? 17 : 15);
+            float w = text.measureText(f.label);
+            c.save();
+            c.rotate(angle, at[0], at[1]);
+            c.drawText(f.label, at[0] - w / 2, at[1] - 5, text);
+            c.restore();
+            labelled.add(f.label);
+            count++;
+        }
+    }
+
+    private void houseLabels(Canvas c, MapStore.Region region, boolean drive) {
+        float maxDist = view == VIEW_TOP ? (drive ? 120 : 90) : (drive ? 80 : 50);
+        text.setColor(LABEL);
+        int count = 0;
+        for (MapStore.Shape s : region.shapes) {
+            if (count >= 25) break;
+            MapFeature f = s.f;
+            if (f.kind != MapFeature.BUILDING || f.label == null) continue;
+            float dx = s.cx - meX;
+            float dy = s.cy - meY;
+            float d = (float) Math.sqrt(dx * dx + dy * dy);
+            if (d > maxDist) continue;
+            float[] p = screen(s.cx, s.cy, view == VIEW_FORWARD ? height(f) : 0);
+            if (p == null) continue;
+            text.setTextSize(view == VIEW_TOP ? 14 : Math.max(11, 18 - d / 8));
+            float w = text.measureText(f.label);
+            c.drawText(f.label, p[0] - w / 2, p[1] + 5, text);
+            count++;
+        }
+    }
+
+    /** Shown for a few seconds after a zoom change. */
+    private void drawScale(Canvas c, int view, int zoom, boolean drive) {
+        float[] steps = drive ? ZOOM_DRIVE : ZOOM_WALK;
+        text.setColor(GREEN);
+        text.setTextSize(18);
+        if (view == VIEW_TOP) {
+            int m = scaleBarMeters(scale);
+            float len = m * scale;
+            line.setColor(GREEN);
+            line.setStrokeWidth(3);
+            c.drawLine(464 - len, 626, 464, 626, line);
+            c.drawLine(464 - len, 618, 464 - len, 630, line);
+            c.drawLine(464, 618, 464, 630, line);
+            String t = m + " м";
+            c.drawText(t, 464 - text.measureText(t), 610, text);
+        }
+        // zoom position as dots: filled up to the current step
+        float x = 16;
+        for (int i = 0; i < steps.length; i++) {
+            line.setStrokeWidth(2);
+            line.setColor(GREEN);
+            Paint p = i <= zoom ? fill() : line;
+            c.drawCircle(x + 6, 622, 5, p);
+            x += 18;
+        }
+    }
+
+    private Paint fillPaint;
+
+    private Paint fill() {
+        if (fillPaint == null) {
+            fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fillPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setColor(GREEN);
+        }
+        return fillPaint;
+    }
+
+    /**
+     * North mark in the top right corner of the map (arrow + «С»), and while the heading is
+     * still unknown a hint that the map turns once moving.
+     */
+    private void drawNorth(Canvas c, int course, int source) {
+        float x = 444;
+        float y = top + 44;
+        double h = Math.toRadians(course < 0 ? 0 : course);
+        // world north (0, 1) in the view frame: rx = -sin, ry = cos; screen up = -ry
+        float dx = (float) -Math.sin(h);
+        float dy = (float) -Math.cos(h);
+        line.setColor(LABEL);
+        line.setStrokeWidth(2);
+        c.drawCircle(x, y, 16, line);
+        path.reset();
+        path.moveTo(x + dx * 13, y + dy * 13);
+        path.lineTo(x - dy * 5 - dx * 4, y + dx * 5 - dy * 4);
+        path.lineTo(x + dy * 5 - dx * 4, y - dx * 5 - dy * 4);
+        path.close();
+        c.drawPath(path, fill());
+        text.setColor(LABEL);
+        text.setTextSize(15);
+        c.drawText("С", x + dx * 26 - 5, y + dy * 26 + 5, text);
+        if (source == kz.rokid.navshared.HeadingFusion.SRC_NONE) {
+            text.setTextSize(17);
+            String hint = "север вверху: пройдитесь или возьмите телефон";
+            c.drawText(hint, 16, top + 20, text);
+        }
+    }
+
+    private void drawMe(Canvas c) {
+        float x = CX;
+        float y = view == VIEW_TOP ? topY(0) : meRow;
+        float sq = view == VIEW_TOP ? 1f : (float) (0.55 + 0.45 * sinT); // lies on the ground
+        path.reset();
+        path.moveTo(x, y - 16 * sq);
+        path.lineTo(x - 11, y + 11 * sq);
+        path.lineTo(x, y + 4 * sq);
+        path.lineTo(x + 11, y + 11 * sq);
+        path.close();
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(GREEN);
+        p.setStyle(Paint.Style.FILL);
+        c.drawPath(path, p);
+    }
+}

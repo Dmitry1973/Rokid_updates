@@ -1,0 +1,908 @@
+package kz.rokid.navbridge;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcelable;
+
+import net.osmand.aidlapi.map.ALatLon;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+
+import kz.rokid.navshared.Fmt;
+import kz.rokid.navshared.Geo;
+import kz.rokid.navshared.Guidance;
+import kz.rokid.navshared.MapFeature;
+import kz.rokid.navshared.Maneuver;
+import kz.rokid.navshared.NavKeys;
+import kz.rokid.navshared.NavMessage;
+
+/**
+ * Foreground service: OsmAnd guidance + phone GPS speed -> Bluetooth -> glasses.
+ */
+public class BridgeService extends Service implements OsmAndLink.Listener, GlassesLink.Listener, LocationListener {
+
+    static final String ACTION_STOP = "kz.rokid.navbridge.STOP";
+    static final String ACTION_GO = "kz.rokid.navbridge.GO";
+    /** Sent by the visible phone screen: re-enter the foreground with microphone access. */
+    static final String ACTION_FOREGROUND = "kz.rokid.navbridge.FOREGROUND";
+    static final String EXTRA_QUERY = "q";
+    static final String EXTRA_PROFILE = "p";
+    static final String ACTION_AREA_DOWNLOAD = "kz.rokid.navbridge.AREA_DOWNLOAD";
+    static final String ACTION_AREA_CANCEL = "kz.rokid.navbridge.AREA_CANCEL";
+    static final String ACTION_AREA_DELETE = "kz.rokid.navbridge.AREA_DELETE";
+    /** City or place to search; empty = around the phone. */
+    static final String EXTRA_PLACE = "place";
+    static final String EXTRA_NAME = "name";
+    static final String EXTRA_RADIUS = "radius";
+    static final String EXTRA_AREA_ID = "areaId";
+    static final String PREFS = "bridge";
+    /** Start the bridge by itself (boot, glasses Bluetooth connect); off after "Stop". */
+    static final String PREF_AUTOSTART = "autostart";
+
+    private static final String CHANNEL = "bridge";
+    private static final int NOTIFICATION_ID = 1;
+    private static final long SEND_EVERY_MS = 2000;
+
+    /** Snapshot for the status screen; written on the main thread. */
+    static volatile String statusOsmAnd = "—";
+    static volatile String statusGlasses = "—";
+    static volatile String statusGuidance = "—";
+    /** OsmAnd data channels for the status screen. */
+    static volatile String statusOsmAndData = "—";
+    static volatile boolean running;
+    static volatile boolean glassesConnected;
+    static volatile String statusMap = "—";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Guidance guidance = new Guidance();
+    private OsmAndLink osmand;
+    private PhoneAsr asr;
+    private android.hardware.SensorManager sensorManager;
+    private volatile int compassDeg = -1;
+    private volatile long compassAt;
+    private final float[] rotM = new float[9];
+    private final android.hardware.SensorEventListener compass = new android.hardware.SensorEventListener() {
+        @Override
+        public void onSensorChanged(android.hardware.SensorEvent e) {
+            android.hardware.SensorManager.getRotationMatrixFromVector(rotM, e.values);
+            // heading of the phone's top edge when flat, of its back when upright:
+            // take whichever axis lies flatter
+            double ye = rotM[1], yn = rotM[4], yu = rotM[7];
+            double ze = -rotM[2], zn = -rotM[5], zu = -rotM[8];
+            boolean useY = Math.abs(yu) < Math.abs(zu);
+            double east = useY ? ye : ze;
+            double north = useY ? yn : zn;
+            if (Math.hypot(east, north) < 0.3) return;
+            int d = (int) Math.round(Math.toDegrees(Math.atan2(east, north)));
+            compassDeg = (d + 360) % 360;
+            compassAt = System.currentTimeMillis();
+        }
+
+        @Override
+        public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+        }
+    };
+    private SpeechOut speech;
+    private GlassesLink glasses;
+    private LocationManager lm;
+    private Location lastLocation;
+    private long lastSent;
+    private long lastCallbackAt = -1;
+    private long lastAppInfoAt = -1;
+    private boolean appInfoRefused;
+    private boolean gpsOn;
+
+    // position and course; main thread
+    private volatile double posLat = Double.NaN;
+    private volatile double posLon = Double.NaN;
+    private volatile long posAt;
+    private volatile int course = -1;
+    private double courseLat = Double.NaN;
+    private double courseLon = Double.NaN;
+    private volatile double destLat = Double.NaN;
+    private volatile double destLon = Double.NaN;
+    /** Active OsmAnd profile key, read every few seconds (null = unknown / not allowed). */
+    private volatile String osmProfile;
+    private long osmProfileAt;
+    static volatile String statusOsmProfile = "—";
+    /** The service holds the microphone type in this process (entered foreground while visible). */
+    static volatile boolean micReady;
+    private long trampolineAt;
+    private volatile String profile = "foot";
+
+    // map worker
+    private HandlerThread mapThread;
+    private Handler mapHandler;
+    private MapFetcher mapFetcher;
+    private AreaStore areaStore;
+    private RouteFetcher routeFetcher;
+    private String sentCell;
+    private double routeDestLat = Double.NaN;
+    private double routeDestLon = Double.NaN;
+    private volatile double[] route;
+    private long routeAt;
+    private boolean routeSent;
+    private long mapFailAt;
+    private long routeFailAt;
+
+    private final Runnable mapTick = new Runnable() {
+        @Override
+        public void run() {
+            mapWork();
+            mapHandler.postDelayed(this, 5000);
+        }
+    };
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            pollOsmAnd();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            sendNow();
+            handler.postDelayed(this, SEND_EVERY_MS);
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        running = true;
+        enterForeground(false);
+        osmand = new OsmAndLink(this, handler, this);
+        glasses = new GlassesLink(this);
+        speech = new SpeechOut(this, new SpeechOut.Sink() {
+            @Override
+            public void sendToGlasses(NavMessage m) {
+                glasses.send(m);
+            }
+        });
+        asr = new PhoneAsr(this, handler, new PhoneAsr.Sink() {
+            @Override
+            public void sendToGlasses(NavMessage m) {
+                glasses.send(m);
+            }
+
+            @Override
+            public long prepareMic() {
+                return ensureMic() ? 0 : 900;
+            }
+        });
+        osmand.start();
+        glasses.start();
+        lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        areaStore = AreaStore.get(this);
+        mapFetcher = new MapFetcher(this, areaStore);
+        routeFetcher = new RouteFetcher();
+        mapThread = new HandlerThread("map");
+        mapThread.start();
+        mapHandler = new Handler(mapThread.getLooper());
+        mapHandler.postDelayed(mapTick, 3000);
+        handler.postDelayed(tick, SEND_EVERY_MS);
+        handler.postDelayed(poll, 1000);
+        statusGlasses = "открываю Bluetooth-порт…";
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null) {
+            String a = intent.getAction();
+            if (ACTION_STOP.equals(a)) {
+                // stops for now only: the next boot, update or glasses connect starts it again
+                // unless auto-start is switched off on the bridge screen
+                stopSelf();
+            } else if (ACTION_AREA_DOWNLOAD.equals(a)) {
+                startAreaDownload(intent);
+            } else if (ACTION_AREA_CANCEL.equals(a)) {
+                AreaDownloader.cancel();
+            } else if (ACTION_AREA_DELETE.equals(a)) {
+                deleteArea(intent.getStringExtra(EXTRA_AREA_ID));
+            } else if (ACTION_GO.equals(a)) {
+                go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
+            } else if (ACTION_FOREGROUND.equals(a)) {
+                enterForeground(true);
+            }
+        }
+        return START_STICKY;
+    }
+
+    /**
+     * Foreground with location, plus microphone when started from the visible phone screen:
+     * Android grants microphone access to a foreground service only if it was started while the
+     * app was visible. The microphone type is skipped at boot, where Android 15 forbids it.
+     */
+    private void enterForeground(boolean visible) {
+        Notification n = buildNotification(running && statusGlasses != null ? statusGlasses : "Запуск…");
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            startForeground(NOTIFICATION_ID, n);
+            return;
+        }
+        int type = 8; // ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (visible && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            type |= 128; // ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        try {
+            startForeground(NOTIFICATION_ID, n, type);
+            if ((type & 128) != 0) micReady = true;
+        } catch (RuntimeException e) {
+            startForeground(NOTIFICATION_ID, n, 8);
+        }
+    }
+
+    /**
+     * True if the microphone path is ready; otherwise flashes MicTrampoline so the service can
+     * re-enter the foreground with the microphone type (needs «Поверх других приложений»).
+     */
+    private boolean ensureMic() {
+        if (micReady) return true;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (now - trampolineAt < 5000) return false;
+        trampolineAt = now;
+        try {
+            Intent i = new Intent(this, MicTrampoline.class);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+            startActivity(i);
+        } catch (RuntimeException ignored) {
+            // not allowed from the background without «Поверх других приложений»
+        }
+        return false;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        micReady = false;
+        if (asr != null) asr.destroy();
+        startCompass(false);
+        if (speech != null) speech.shutdown();
+        glassesConnected = false;
+        handler.removeCallbacksAndMessages(null);
+        stopGps();
+        if (mapThread != null) mapThread.quit();
+        osmand.stop();
+        glasses.stop();
+        statusOsmAnd = "—";
+        statusGlasses = "мост остановлен";
+        statusGuidance = "—";
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    // ---- offline areas --------------------------------------------------------------------
+
+    private void startAreaDownload(Intent intent) {
+        if (AreaDownloader.busy) return;
+        final String place = intent.getStringExtra(EXTRA_PLACE);
+        final String typedName = intent.getStringExtra(EXTRA_NAME);
+        final int radius = intent.getIntExtra(EXTRA_RADIUS, 5);
+        final String areaId = intent.getStringExtra(EXTRA_AREA_ID);
+        final double lat0 = intent.getDoubleExtra("lat", Double.NaN);
+        final double lon0 = intent.getDoubleExtra("lon", Double.NaN);
+        final Location here = bestLocation();
+        AreaDownloader.busy = true;
+        AreaDownloader.status = "подготовка…";
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                double lat;
+                double lon;
+                String name = typedName;
+                if (!Double.isNaN(lat0)) {
+                    lat = lat0; // resume of a saved area
+                    lon = lon0;
+                } else if (place != null && place.trim().length() > 0) {
+                    AreaDownloader.status = "ищу «" + place.trim() + "»…";
+                    String[] found = new String[1];
+                    double[] p = AreaDownloader.geocode(place.trim(), found);
+                    if (p == null) {
+                        AreaDownloader.status = "не нашёл «" + place.trim() + "» (нужен интернет)";
+                        AreaDownloader.busy = false;
+                        return;
+                    }
+                    lat = p[0];
+                    lon = p[1];
+                    if (name == null || name.trim().length() == 0) name = found[0];
+                } else {
+                    if (here == null) {
+                        AreaDownloader.status = "нет координат телефона: включите геолокацию";
+                        AreaDownloader.busy = false;
+                        return;
+                    }
+                    lat = here.getLatitude();
+                    lon = here.getLongitude();
+                }
+                if (name == null || name.trim().length() == 0) {
+                    name = String.format(java.util.Locale.US, "Район %.3f, %.3f", lat, lon);
+                }
+                AreaDownloader.run(mapFetcher, areaStore, areaId, name.trim(), lat, lon, radius);
+            }
+        }, "area-download").start();
+    }
+
+    private void deleteArea(String id) {
+        if (id == null) return;
+        for (String t : areaStore.remove(id)) mapFetcher.deleteTile(t);
+    }
+
+    // ---- destination search -------------------------------------------------------------
+
+    /** Opens OsmAnd (it needs its map screen) and asks it to route to the query. */
+    private void go(final String query, final String profile) {
+        if (query == null || query.trim().length() == 0) return;
+        String pkg = osmand.installedPackage();
+        if (pkg == null) {
+            statusGuidance = "OsmAnd не установлен";
+            return;
+        }
+        Location loc = bestLocation();
+        if (loc == null) {
+            statusGuidance = "нет координат телефона, включите геолокацию";
+            return;
+        }
+        final double lat = loc.getLatitude();
+        final double lon = loc.getLongitude();
+        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(launch);
+            } catch (Exception ignored) {
+                // OsmAnd may already be in front
+            }
+        }
+        statusGuidance = "ищу: " + query;
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = osmand.navigateSearch(query.trim(), profile == null ? "pedestrian" : profile, lat, lon);
+                statusGuidance = ok ? "OsmAnd ищет: " + query.trim() : "OsmAnd не принял запрос";
+            }
+        }, 1500);
+    }
+
+    /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
+    private void goFromGlasses(NavMessage m) {
+        final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
+        final boolean coords = m.has(NavKeys.LAT);
+        final double lat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
+        final double lon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
+        final String query = m.get(NavKeys.QUERY, "");
+        final String name = m.get(NavKeys.NAME, query);
+        if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
+            openTransit(coords, lat, lon, query);
+            return;
+        }
+        if (osmand.installedPackage() == null) {
+            goResult(false, "OsmAnd не установлен");
+            return;
+        }
+        if (!OsmAndLink.STATE_OK.equals(osmand.state())) {
+            goResult(false, "Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»");
+            return;
+        }
+        final Location here = bestLocation();
+        if (!coords && here == null) {
+            goResult(false, "Нет координат телефона");
+            return;
+        }
+        final double oldLat = destLat;
+        final double oldLon = destLon;
+        bringOsmAndToFront();
+        statusGuidance = "очки: маршрут к «" + name + "»";
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = coords ? osmand.navigate(name, lat, lon, profile)
+                        : osmand.navigateSearch(query, profile, here.getLatitude(), here.getLongitude());
+                if (!ok) {
+                    goResult(false, "OsmAnd не принял запрос");
+                    return;
+                }
+                checkRouteStarted(coords, lat, lon, oldLat, oldLon, 0);
+            }
+        }, 2000);
+    }
+
+    /** Waits up to ~24 s for OsmAnd to show the new destination in getAppInfo. */
+    private void checkRouteStarted(final boolean coords, final double lat, final double lon,
+                                   final double oldLat, final double oldLon, final int tries) {
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                double dl = destLat;
+                double dn = destLon;
+                boolean started;
+                if (Double.isNaN(dl)) started = false;
+                else if (coords) started = Geo.distance(dl, dn, lat, lon) < 300;
+                else started = Double.isNaN(oldLat) || Geo.distance(dl, dn, oldLat, oldLon) > 30;
+                if (started) {
+                    goResult(true, "OsmAnd ведёт к цели");
+                } else if (tries < 7) {
+                    checkRouteStarted(coords, lat, lon, oldLat, oldLon, tries + 1);
+                } else {
+                    goResult(false, "OsmAnd не начал маршрут. Разблокируйте телефон, откройте OsmAnd и повторите");
+                }
+            }
+        }, 3000);
+    }
+
+    private void bringOsmAndToFront() {
+        String pkg = osmand.installedPackage();
+        Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch == null) return;
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch); // works from the background only with "display over other apps"
+        } catch (Exception ignored) {
+            // OsmAnd may already be in front
+        }
+    }
+
+    /** OsmAnd cannot route by public transport through its API: hand the trip to Google Maps. */
+    private void openTransit(boolean coords, double lat, double lon, String query) {
+        String dest;
+        try {
+            dest = coords ? String.format(java.util.Locale.US, "%.6f,%.6f", lat, lon)
+                    : java.net.URLEncoder.encode(query, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            dest = query;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=" + dest));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getPackageManager().getPackageInfo("com.google.android.apps.maps", 0);
+            i.setPackage("com.google.android.apps.maps");
+        } catch (Exception ignored) {
+            // no Google Maps: any browser
+        }
+        try {
+            startActivity(i);
+            goResult(true, "Транспорт: маршрут открыт в Google Картах на телефоне");
+        } catch (Exception e) {
+            goResult(false, "Не удалось открыть Google Карты");
+        }
+    }
+
+    private void goResult(boolean ok, String text) {
+        statusGuidance = "очки: " + text;
+        glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text));
+    }
+
+    // ---- OsmAnd ---------------------------------------------------------------------------
+
+    /** Polls getAppInfo once a second; OsmAnd's turn callbacks alone are too sparse. */
+    private void pollOsmAnd() {
+        long now = System.currentTimeMillis();
+        if (OsmAndLink.STATE_OK.equals(osmand.state()) && glassesConnected) {
+            Bundle info = osmand.getAppInfo();
+            if (info == null) {
+                appInfoRefused = true;
+            } else {
+                appInfoRefused = false;
+                if (now - osmProfileAt > 4000) {
+                    osmProfileAt = now;
+                    osmProfile = osmand.getPreference("application_mode");
+                    statusOsmProfile = osmProfile == null ? "профиль OsmAnd не читается" : osmProfile;
+                }
+                lastAppInfoAt = now;
+                Parcelable dest = info.getParcelable("destinationLocation");
+                if (dest instanceof ALatLon) {
+                    destLat = ((ALatLon) dest).getLatitude();
+                    destLon = ((ALatLon) dest).getLongitude();
+                } else {
+                    destLat = Double.NaN;
+                    destLon = Double.NaN;
+                }
+                Parcelable last = info.getParcelable("lastKnownLocation");
+                if (last instanceof ALatLon && (Double.isNaN(posLat) || now - posAt > 5000)) {
+                    setPosition(((ALatLon) last).getLatitude(), ((ALatLon) last).getLongitude(), now, -1);
+                }
+                Bundle turn = info.getBundle("turnInfo");
+                if (turn != null) {
+                    int dist = turn.getInt("next_turn_distance", -1);
+                    int[] tt = Maneuver.parseXml(turn.getString("next_turn_type"));
+                    String street = turn.getString("next_turn_name");
+                    int nextDist = -1;
+                    int nextTurn = -1;
+                    if (turn.containsKey("after_nextturn_type")) {
+                        nextTurn = Maneuver.parseXml(turn.getString("after_nextturn_type"))[0];
+                        int after = turn.getInt("after_nextturn_distance", -1);
+                        if (after > dist && dist >= 0) nextDist = after - dist;
+                    }
+                    guidance.onAppInfo(now, dist, tt[0], tt[1], street,
+                            info.getInt("leftDistance"), info.getInt("leftTime"), nextTurn, nextDist);
+                    statusGuidance = dist >= 0
+                            ? Fmt.distance(dist) + " " + Maneuver.text(tt[0], tt[1])
+                            + (street != null && street.length() > 0 ? ", " + street : "")
+                            : "маршрут есть, поворотов впереди нет";
+                    sendNow();
+                } else if (!guidance.isActive(now)) {
+                    statusGuidance = "OsmAnd: маршрут не построен";
+                }
+            }
+        }
+        guidance.setOsmAndState(OsmAndLink.STATE_OK.equals(osmand.state()) && appInfoRefused ? "noloc" : osmand.state());
+        StringBuilder sb = new StringBuilder();
+        sb.append("данные маршрута: ");
+        if (!OsmAndLink.STATE_OK.equals(osmand.state())) sb.append("—");
+        else if (appInfoRefused) sb.append("НЕТ ДОСТУПА: OsmAnd → Меню → Плагины → «Мост навигации» → включите «Моя позиция»");
+        else sb.append(lastAppInfoAt > 0 ? "ок" : "жду");
+        sb.append("\nподписка на повороты: ").append(osmand.navCallbackId() >= 0 ? "ок (№" + osmand.navCallbackId() + ")" : "нет");
+        sb.append(", событий: ").append(lastCallbackAt < 0 ? "не было" : ((now - lastCallbackAt) / 1000) + " с назад");
+        statusOsmAndData = sb.toString();
+    }
+
+    @Override
+    public void onDirection(Bundle info) {
+        long now = System.currentTimeMillis();
+        lastCallbackAt = now;
+        if (guidance.hasFreshAppInfo(now)) return; // polled data is more complete
+        String street = info.containsKey("streetName") ? info.getString("streetName", "") : null;
+        Integer leftDist = info.containsKey("leftDistance") ? Integer.valueOf(info.getInt("leftDistance")) : null;
+        Integer leftTime = info.containsKey("leftTime") ? Integer.valueOf(info.getInt("leftTime")) : null;
+        int turn = info.getInt("turnType");
+        int dist = info.getInt("distanceTo");
+        guidance.onDirection(now, dist, turn, info.getBoolean("isLeftSide"),
+                info.getInt("exitNumber"), street, leftDist, leftTime);
+        statusGuidance = Fmt.distance(dist) + " " + Maneuver.text(turn, info.getInt("exitNumber"))
+                + (street != null && street.length() > 0 ? ", " + street : "");
+        if (now - lastSent > 400) sendNow();
+    }
+
+    @Override
+    public void onVoice(ArrayList<String> commands, ArrayList<String> played) {
+        guidance.onVoice(System.currentTimeMillis(), commands, played);
+        sendNow();
+    }
+
+    @Override
+    public void onOsmAndState(String state) {
+        guidance.setOsmAndState(state);
+        if (OsmAndLink.STATE_OK.equals(state)) statusOsmAnd = "подключён (" + osmand.packageName() + ")";
+        else if (OsmAndLink.STATE_NONE.equals(state)) statusOsmAnd = "не найден, установите OsmAnd+";
+        else if (OsmAndLink.STATE_OFF.equals(state)) {
+            statusOsmAnd = "нет доступа: OsmAnd → Меню → Плагины → «Мост навигации» → включить, разрешить «Навигация» и «Моя позиция»";
+        } else statusOsmAnd = "подключение…";
+        updateNotification();
+        sendNow();
+    }
+
+    // ---- glasses --------------------------------------------------------------------------
+
+    @Override
+    public void onGlassesMessage(final NavMessage m) {
+        String type = m.type();
+        if (NavMessage.TYPE_ASR_START.equals(type) || NavMessage.TYPE_ASR_DATA.equals(type)
+                || NavMessage.TYPE_ASR_END.equals(type)) {
+            asr.onGlassesMessage(m);
+        } else if (NavMessage.TYPE_SAY.equals(type)) {
+            speech.say(m.get(NavKeys.TEXT), m.get(NavKeys.MAP_ID, ""));
+        } else if (NavMessage.TYPE_FIND.equals(type)) {
+            final String q = m.get(NavKeys.QUERY, "");
+            final Location here = bestLocation();
+            statusGuidance = "ищу место: " + q;
+            mapHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    glasses.send(PlaceFinder.find(q, here == null ? 0 : here.getLatitude(),
+                            here == null ? 0 : here.getLongitude()));
+                }
+            });
+        } else if (NavMessage.TYPE_GO.equals(type)) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    goFromGlasses(m);
+                }
+            });
+        } else if (NavMessage.TYPE_MODE.equals(m.type())) {
+            String p = "drive".equals(m.get(NavKeys.MODE)) ? "car" : "foot";
+            if (!p.equals(profile)) { // the glasses resend their mode on every connect
+                profile = p;
+                route = null; // recompute with the new profile
+                routeFailAt = 0;
+            }
+        } else if (NavMessage.TYPE_HELLO.equals(m.type())) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    sendNow();
+                }
+            });
+        }
+    }
+
+    @Override
+    public void onGlassesState(final boolean connected, final String detail) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                glassesConnected = connected;
+                statusGlasses = detail;
+                if (connected) {
+                    startCompass(true);
+                    startGps();
+                    resetMapSending();
+                    ensureMic();
+                } else {
+                    stopGps();
+                    startCompass(false);
+                }
+                updateNotification();
+                if (connected) sendNow();
+            }
+        });
+    }
+
+    private void sendNow() {
+        long now = System.currentTimeMillis();
+        Calendar c = Calendar.getInstance();
+        int minutes = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+        NavMessage msg = guidance.toMessage(now, minutes);
+        if (!Double.isNaN(posLat) && now - posAt < 30000) {
+            msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
+        }
+        android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+        if (bm != null) {
+            int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            if (pct > 0 && pct <= 100) msg.put(NavKeys.PHONE_BATTERY, pct);
+        }
+        if (compassAt > 0 && now - compassAt < 3000) {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            // only while the screen is on: then the phone is in the hand, pointing roughly ahead
+            if (pm != null && pm.isInteractive()) msg.put(NavKeys.PHONE_AZIMUTH, compassDeg);
+        }
+        String om = osmProfile;
+        if (om != null) msg.put(NavKeys.OSM_PROFILE, om);
+        glasses.send(msg);
+        lastSent = now;
+    }
+
+    // ---- GPS ------------------------------------------------------------------------------
+
+    private void startCompass(boolean on) {
+        if (sensorManager == null) sensorManager = (android.hardware.SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager == null) return;
+        sensorManager.unregisterListener(compass);
+        if (!on) return;
+        android.hardware.Sensor rv = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR);
+        if (rv != null) sensorManager.registerListener(compass, rv, 200000); // 5 Hz
+    }
+
+    private void stopGps() {
+        if (lm != null && gpsOn) {
+            try {
+                lm.removeUpdates(this);
+            } catch (Exception ignored) {
+                // not registered
+            }
+        }
+        gpsOn = false;
+    }
+
+    private void startGps() {
+        if (gpsOn) return;
+        lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return;
+        try {
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, this, Looper.getMainLooper());
+            gpsOn = true;
+        } catch (SecurityException e) {
+            // permission not granted: no speed, the rest still works
+        } catch (IllegalArgumentException e) {
+            // no GPS provider
+        }
+    }
+
+    private Location bestLocation() {
+        if (lastLocation != null && System.currentTimeMillis() - lastLocation.getTime() < 120000) return lastLocation;
+        if (lm == null) return lastLocation;
+        Location best = lastLocation;
+        String[] providers = {LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER};
+        for (String p : providers) {
+            try {
+                Location l = lm.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            } catch (SecurityException ignored) {
+                // no permission
+            } catch (IllegalArgumentException ignored) {
+                // provider missing
+            }
+        }
+        return best;
+    }
+
+    @Override
+    public void onLocationChanged(Location location) {
+        lastLocation = location;
+        long now = System.currentTimeMillis();
+        if (location.hasSpeed()) guidance.onSpeed(now, location.getSpeed());
+        int brg = location.hasBearing() && location.hasSpeed() && location.getSpeed() > 0.8f
+                ? Math.round(location.getBearing()) % 360 : -1;
+        setPosition(location.getLatitude(), location.getLongitude(), now, brg);
+    }
+
+    /** Updates position; course from GPS bearing, else from movement of at least 8 m. */
+    private void setPosition(double lat, double lon, long now, int bearing) {
+        posLat = lat;
+        posLon = lon;
+        posAt = now;
+        if (bearing >= 0) {
+            course = bearing;
+            courseLat = lat;
+            courseLon = lon;
+        } else if (Double.isNaN(courseLat)) {
+            courseLat = lat;
+            courseLon = lon;
+        } else if (Geo.distance(courseLat, courseLon, lat, lon) >= 8) {
+            double e = Geo.east(courseLat, courseLon, lon);
+            double n = Geo.north(courseLat, lat);
+            course = (int) Math.round((Math.toDegrees(Math.atan2(e, n)) + 360) % 360);
+            courseLat = lat;
+            courseLon = lon;
+        }
+    }
+
+    // ---- map and route (map thread) -------------------------------------------------------
+
+    private void resetMapSending() {
+        if (mapHandler == null) return;
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                sentCell = null;
+                routeSent = false;
+                mapWork(); // send map and route right away, not on the next 5 s tick
+            }
+        });
+    }
+
+    private void mapWork() {
+        if (!glassesConnected || Double.isNaN(posLat)) {
+            statusMap = glassesConnected ? "жду координаты" : "—";
+            return;
+        }
+        double lat = posLat;
+        double lon = posLon;
+        String cell = MapFetcher.cellId(lat, lon);
+        long now0 = System.currentTimeMillis();
+        if (!cell.equals(sentCell) && now0 - mapFailAt > 60000) {
+            MapFetcher.Region r = mapFetcher.load(cell);
+            if (r == null) mapFailAt = now0;
+            if (r != null && glassesConnected) {
+                boolean ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_BEGIN).put(NavKeys.MAP_ID, r.id)
+                        .put(NavKeys.LAT, Geo.e6(r.lat0)).put(NavKeys.LON, Geo.e6(r.lon0)));
+                for (int i = 0; ok && i < r.features.size(); i++) ok = glasses.send(r.features.get(i).toMessage());
+                if (ok) ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_END).put(NavKeys.MAP_ID, r.id));
+                if (ok) sentCell = cell;
+            }
+            statusMap = mapFetcher.status + (cell.equals(sentCell) ? ", отправлено на очки" : "");
+        }
+        // route line
+        double dLat = destLat;
+        double dLon = destLon;
+        if (Double.isNaN(dLat)) {
+            if (route != null) {
+                route = null;
+                glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // clear
+            }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        boolean destChanged = Double.isNaN(routeDestLat) || Geo.distance(routeDestLat, routeDestLon, dLat, dLon) > 20;
+        boolean off = route != null && offRoute(route, lat, lon) > 40 && now - routeAt > 30000;
+        if ((route == null || destChanged || off) && now - routeFailAt > 60000) {
+            double[] r = routeFetcher.fetch(profile, lat, lon, dLat, dLon);
+            routeAt = now;
+            if (r == null) routeFailAt = now;
+            android.util.Log.i("NavRoute", "route fetch " + profile + (r == null ? " failed" : " ok"));
+            if (r != null) {
+                route = r;
+                routeDestLat = dLat;
+                routeDestLon = dLon;
+                routeSent = false;
+            }
+        }
+        if (route != null && !routeSent) routeSent = sendRoute(route);
+    }
+
+    private boolean sendRoute(double[] r) {
+        double lat0 = r[0];
+        double lon0 = r[1];
+        double[] xy = new double[r.length];
+        for (int i = 0; i + 1 < r.length; i += 2) {
+            xy[i] = Geo.east(lat0, lon0, r[i + 1]);
+            xy[i + 1] = Geo.north(lat0, r[i]);
+        }
+        NavMessage m = new NavMessage(NavMessage.TYPE_ROUTE)
+                .put(NavKeys.LAT, Geo.e6(lat0)).put(NavKeys.LON, Geo.e6(lon0))
+                .put("p", MapFeature.encodePoints(MapFeature.simplify(xy, 1.0)));
+        return glasses.send(m);
+    }
+
+    private static double offRoute(double[] r, double lat, double lon) {
+        double best = Double.MAX_VALUE;
+        for (int i = 0; i + 3 < r.length; i += 2) {
+            double ax = Geo.east(lat, lon, r[i + 1]);
+            double ay = Geo.north(lat, r[i]);
+            double bx = Geo.east(lat, lon, r[i + 3]);
+            double by = Geo.north(lat, r[i + 2]);
+            best = Math.min(best, Geo.pointSegment(0, 0, ax, ay, bx, by));
+        }
+        return best;
+    }
+
+    @Override
+    public void onStatusChanged(String provider, int status, Bundle extras) {
+    }
+
+    @Override
+    public void onProviderEnabled(String provider) {
+    }
+
+    @Override
+    public void onProviderDisabled(String provider) {
+    }
+
+    // ---- notification ---------------------------------------------------------------------
+
+    private void updateNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.notify(NOTIFICATION_ID, buildNotification("Очки: " + (glassesConnected ? "подключены" : "нет связи")
+                    + " · OsmAnd: " + (OsmAndLink.STATE_OK.equals(osmand.state()) ? "подключён" : "нет")));
+        }
+    }
+
+    private Notification buildNotification(String text) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Мост навигации",
+                    NotificationManager.IMPORTANCE_LOW));
+        }
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent stop = new Intent(this, BridgeService.class).setAction(ACTION_STOP);
+        PendingIntent stopPi = PendingIntent.getService(this, 1, stop,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("Навигация на очки")
+                .setContentText(text)
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, "Стоп", stopPi).build())
+                .build();
+    }
+}

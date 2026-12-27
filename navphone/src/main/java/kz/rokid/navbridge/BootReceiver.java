@@ -1,0 +1,47 @@
+package kz.rokid.navbridge;
+
+import android.bluetooth.BluetoothClass;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+
+/**
+ * Starts the bridge by itself after a reboot or app update, and when a non-phone Bluetooth
+ * device (the glasses) connects. Android allows a foreground service start from the
+ * background here after boot, or when the app is exempt from battery optimisation; otherwise
+ * the start is refused and the user opens the app once.
+ */
+public class BootReceiver extends BroadcastReceiver {
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        if (intent == null || BridgeService.running) return;
+        if (!context.getSharedPreferences(BridgeService.PREFS, Context.MODE_PRIVATE)
+                .getBoolean(BridgeService.PREF_AUTOSTART, true)) {
+            return;
+        }
+        String a = intent.getAction();
+        if (BluetoothDevice.ACTION_ACL_CONNECTED.equals(a)) {
+            BluetoothDevice d = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            try {
+                String name = d == null ? null : d.getName();
+                boolean glassesName = name != null
+                        && (name.toLowerCase().contains("glasses") || name.toLowerCase().contains("rokid"));
+                BluetoothClass c = d == null || glassesName ? null : d.getBluetoothClass();
+                // ignore headsets and cars: start only for wearables / uncategorised devices
+                if (c != null && (c.getMajorDeviceClass() == BluetoothClass.Device.Major.AUDIO_VIDEO
+                        || c.getMajorDeviceClass() == BluetoothClass.Device.Major.PHONE)) {
+                    return;
+                }
+            } catch (SecurityException ignored) {
+                // no permission to read the class: start anyway
+            }
+        }
+        try {
+            context.startForegroundService(new Intent(context, BridgeService.class));
+        } catch (RuntimeException e) {
+            // ForegroundServiceStartNotAllowedException (API 31+): background start refused
+        }
+    }
+}

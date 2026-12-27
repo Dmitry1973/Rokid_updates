@@ -1,5 +1,217 @@
 # Changelog
 
+## Navigation 0.6 (2026-12-27, bridge stays 0.5.8)
+- Map turned by itself while zooming with the temple: the phone compass pulled the heading
+  20 % towards the phone direction on every update whenever the head was still. The compass
+  now only gives the first alignment (and refreshes one older than 5 min, or on menu
+  «Выровнять по телефону»); afterwards the gyro alone turns the map, corrected by the GPS
+  course while walking.
+- Temple gestures hold the shown heading for 1 s; a yaw change of up to 15° in that second
+  (finger nudging the frame) is kept out of the map.
+- Head pitch moves the 3D camera (new default «Наклон 3D: по голове»): looking up flattens
+  the camera to see farther, looking down shows the ground nearby. Neutral pitch follows the
+  head over ~30 s, 4° dead zone, 300 ms smoothing, tilt 20–80° around 45°. No effect in the
+  top view. Fixed tilts 30/45/60° remain in the menu.
+- Log tag NavHead: yaw, pitch, offset and its source, phone azimuth, heading, once a second
+  and on every temple key; alignment events.
+
+## Navigation 0.5.9 + Nav bridge 0.5.8 (2026-12-27)
+- Map did not turn while standing (indoors no GPS course, so no head alignment). The bridge
+  now sends the phone compass heading while the phone screen is on (phone in the hand points
+  roughly where the head looks); the glasses align the head gyro to it until a GPS alignment
+  from walking takes over (that one wins for at least a minute). Hint while unaligned:
+  «север вверху: пройдитесь или возьмите телефон».
+- GPS course aligns the heading only when two fixes in a row agree within 30° (noise while
+  standing could turn the map at random).
+- Menu: «‹ К карте» at the top closes the menu (Back still does too); «Закрыть навигацию»
+  stays last and needs a second OK. Closing never touches the route in OsmAnd.
+- A link drop keeps the last guidance on screen (marked stale) instead of clearing it.
+- Coming back to the glasses app: map region and route line are kept for the process and
+  shown at once; the bridge no longer drops the route line when the glasses resend an
+  unchanged mode on reconnect, and sends map and route right away instead of on the next
+  5 s tick. A profile change also clears the 60 s route-retry block. Route fetches are
+  logged under NavRoute.
+- Places whose OSM address has no city show the phone's city (Nominatim reverse, cached).
+
+## Navigation 0.5.8 + Nav bridge 0.5.7 (2026-12-27)
+- Spoken prompts: the glasses have no TTS engine (only a beep played). The phone now
+  synthesizes each prompt (Google TTS, Russian), sends the PCM over Bluetooth and the glasses
+  play it as navigation guidance; prompts are cached on the phone. Beep if the phone does not
+  answer within 3 s.
+- Missing house: OSM often lacks Aktau house numbers (7 мкр has 1–7, 11, 14–35…). When the
+  exact house is missing, the bridge offers the two numerically closest houses of that
+  microdistrict and its centre, and the glasses say «Дома N нет на карте. Рядом:».
+- Microphone: always channel 0 of the 8-channel capture (device logs: ch0/1 main mic,
+  ch6/7 playback reference); speech detection on that channel only.
+
+## Navigation 0.5.7 (2026-12-27)
+- A route started with no place confirmed on the glasses. Likely causes, all closed:
+  the mic heard our own prompt («Пешком, на машине…» was read as «пешком», «…Верно?» as a
+  yes), a stray tap right after a choice appeared, and «Искать в OsmAnd» preselected when
+  nothing was found (OsmAnd then routes to its first hit anywhere). Now an answer naming more
+  than one mode is ignored, an echo of the prompt is ignored, the mic opens 0.5 s after the
+  prompt, a press within 1.2 s of a new choice is ignored, prompts contain no yes-words, and
+  «не нашёл» preselects «Сказать заново»; OsmAnd's blind search is offered only when the
+  phone has no network. Every step is logged under NavVoice.
+
+## Navigation 0.5.6 + Nav bridge 0.5.6 (2026-12-27)
+- Voice place search built a route to Astrakhan for «седьмой микрорайон, дом десять» in
+  Aktau. Now: number words become digits («7 микрорайон дом 10»); the Aktau form
+  «N микрорайон, дом H» (or «N-H») first looks for OSM addresses with house number H whose
+  address names district N within 25 km (Overpass); then Nominatim inside ~15 km, then
+  ~150 km, then anywhere, with several spellings. Each option shows the city and distance.
+  A place farther than 50 km needs an explicit «да» on a separate step («Нет» is
+  preselected).
+- Bridge «Остановить» now stops only until the next boot, update or glasses connect; a new
+  checkbox «Запускать мост сам» (on by default) controls auto-start.
+- Glasses without a link say «Запустите мост на телефоне» in large text.
+
+## Navigation 0.5.5 + Nav bridge 0.5.5 (2026-12-27)
+- Voice: the recognizer heard speech but we answered «Не расслышал». The bridge now asks for
+  partial results, also takes segment results (API 33 callbacks), keeps the last non-blank
+  text and uses it when the final result is blank or ends in no-match; it no longer calls
+  stopListening() after the audio ends. Every callback is logged under NavVoice.
+- Glasses VAD: noise floor = quietest 20 ms in the first 300 ms, threshold capped at 900,
+  speech judged on the loudest channel, the sent channel is locked when speech starts, RMS of
+  all channels logged every 500 ms. The phone decides whether there was speech; the glasses no
+  longer cancel with «Не слышу речь».
+
+## Nav bridge 0.5.4 (2026-12-27)
+- No more «откройте мост» for voice: when the bridge started by itself, it now flashes an
+  invisible one-frame activity (allowed by «Поверх других приложений») when the glasses connect
+  or a voice request comes, and re-enters the foreground with the microphone type. Android
+  grants a foreground service the microphone only when it was started while the app was
+  visible.
+- Auto-start on glasses connect: devices named «Glasses…» or «Rokid…» always count, even if
+  their Bluetooth class says audio (the glasses also act as a headset).
+
+## Navigation 0.5.4 + Nav bridge 0.5.3 (2026-12-27)
+- «Микрофон занят» was wrong: nobody held the microphone, the glasses audio HAL just cannot
+  start a mono capture and delivers zeros (AGM graph open failed -19, found over USB logcat).
+  The glasses now try capture formats in order (MIC 8 channels mask 0x6000fc as the stock
+  assistant uses, 8-channel index mask, VOICE_RECOGNITION 8ch, 4ch, stereo, mono), take the
+  first one that gives non-zero samples within ~300 ms, remember it, and send the loudest
+  channel as mono to the phone. All zeros now reads «Микрофон не запустился».
+- Voice logging under the tag NavVoice in both apps (format, channel, bytes, results).
+
+## Navigation 0.5.3 + Nav bridge 0.5.2 (2026-12-27)
+- Voice route always failed with «Ошибка канала звука»: the bridge closed the audio pipe it
+  had just opened. Phone recognition rewritten with one session per phrase (stale callbacks
+  and timeouts of an earlier phrase are ignored), pipe writes on their own thread so a
+  recognizer that does not read can never block the Bluetooth link, Google's recognizer
+  preferred when installed, 25 s answer timeout.
+- Battery of the glasses and the phone under the header («очки 80% · тел 65%»), brighter at
+  15 % and below.
+
+## Navigation 0.5.2 (2026-12-27)
+- Voice route test started a Telegram audiobook on the phone and opened other things. Fixes:
+  the glasses' own speech recognizer is no longer used (on the Rokid it can be the stock
+  assistant, which shows its UI and acts on the words); speech is always recorded by our app
+  and recognized on the phone. The media session stays active until the app is really hidden
+  (a permission dialog no longer lets a play/pause key through to the phone), and all media
+  keys are swallowed on press and release. Prompts play as navigation guidance, the beep on
+  the notification stream, so they are not treated as media.
+- Hints name temple and ring gestures alike («листать», «нажать»); the whole flow works
+  without the ring.
+
+## Navigation 0.5.1 (2026-12-27)
+- Battery: when the glasses app leaves the screen without an active route, it drops the
+  Bluetooth link after 60 s, so the phone bridge stops GPS and OsmAnd polling (it only keeps a
+  cheap Bluetooth listener). During a route the link stays up while the HUD sleeps. Back on
+  screen, the link reconnects by itself.
+
+## Navigation 0.5 + Nav bridge 0.5 (2026-12-27)
+- Walk / drive follows OsmAnd's active profile by default (read through the AIDL
+  `getPreference("application_mode")`); the menu item «Режим» cycles «как в OsmAnd» → пешком
+  → на машине. The header shows the mode and «· OsmAnd» when it follows OsmAnd.
+- 3D view rebuilt: the camera now looks down at the map from above and behind, tilt 30° / 45°
+  / 60° (menu «Наклон 3D», default 45°), with the position mark on the map; the wheel zoom
+  moves the camera closer or farther.
+- Map heading: menu «Поворот» = по голове (glasses gyro, aligned to the GPS course while
+  walking, so the map also turns when standing), по движению (GPS course, held when
+  stopping), or север вверху. A north mark shows on the map; while the heading is unknown the
+  map says so instead of silently showing north up.
+
+## Navigation 0.4 + Nav bridge 0.4 (2026-12-27)
+- Voice route from the glasses: menu → «Маршрут голосом» → say the place → pick it from up to
+  three found places → say «пешком», «на машине» or «транспорт». Ring works at every step.
+- Speech is recognized on the glasses if they have a recognizer, else the glasses microphone
+  audio is streamed to the phone and recognized there (Android 13+). Prompts are spoken if the
+  glasses have a Russian TTS voice.
+- Places are found with Nominatim near the phone; «Искать в OsmAnd» falls back to OsmAnd's own
+  (offline) search. Walk / car routes start in OsmAnd by coordinates; public transport opens
+  Google Maps on the phone (OsmAnd's API cannot route by transit).
+- Bridge screen: new checks for the microphone permission and «Поверх других приложений».
+
+## Navigation 0.3 + Nav bridge 0.3 (2026-12-27)
+- Offline map areas in the bridge: download streets and buildings for an area around the
+  current position or a place name (Nominatim), radius 2 / 5 / 10 / 15 km, with a name.
+  Progress, stop and resume. The list shows size (km², MB), date and an unfinished mark;
+  each area can be deleted after a confirmation. Saved areas never expire.
+- Map storage moved from 400 m cells to 1 km tiles shared by areas and on-the-go loading;
+  the map near the phone is read from tiles first and goes to the network only for missing
+  ones. The old 0.2 cache is cleared.
+- Glasses app: version bump only.
+
+## Navigation 0.2.1 (2026-12-27)
+- Map zoom on the ring wheel when the menu is closed: forward = closer, back = farther, in
+  both views, remembered separately for walk (6 steps, 1–5 px/m) and drive (4 steps,
+  1–2.8 px/m). The widest step stays inside the downloaded region (≥ 400 m around the phone).
+  A scale bar and zoom dots show for 3 s after a change. Forward view lowers or raises the
+  camera with the zoom.
+- Drive top view default is now 1 px/m (was 0.7, which could show the empty region edge).
+
+## Navigation 0.2 + Nav bridge 0.2 (2026-12-27)
+- Map on the glasses below the HUD text, two views selectable in the menu: top-down
+  (course up) and forward perspective (wireframe buildings). Route line in bright green.
+  Street names and house numbers, each switchable in the menu. Heading = phone GPS course
+  (no magnetometer), so the map turns with travel, not with the head.
+- Bridge downloads streets and building outlines (with house numbers and heights) from
+  OpenStreetMap via Overpass in 400 m cells, caches them for 30 days and streams the cell
+  region (~600 m radius) to the glasses. The route line comes from the FOSSGIS OSRM servers
+  (foot / car by glasses mode) to OsmAnd's destination, refetched when off route.
+- Glasses menu: Режим / Карта (сверху · вперёд · выкл) / Улицы / Номера домов / Закрыть.
+  OK changes the selected item, Back closes the menu.
+- Bridge auto-start: after reboot, app update, and when the glasses connect over Bluetooth
+  (the last needs the battery restriction lifted; the bridge screen has a button). «Stop»
+  turns auto-start off. GPS and OsmAnd polling run only while the glasses are connected.
+
+## Navigation 0.1.3 + Nav bridge 0.1.3 (2026-12-27)
+- Hints froze or never appeared: OsmAnd fires its next-turn callback only when the position
+  passes a route point. The bridge now also polls OsmAnd `getAppInfo()` every second
+  (distance and type of the next two turns, street, remaining distance and time). This needs
+  the «Моя позиция» permission group in OsmAnd; the bridge and the glasses say so if it is off.
+- Bridge status shows the turn subscription, seconds since the last OsmAnd event and the
+  route data access.
+- Glasses: «затем ← налево через 300 м» line for the turn after next; arrows redrawn
+  (sharp turns no longer overlap, slight/keep turns stay inside their box).
+- Bridge: removed the false "no Rokid device" warning (RV101 advertises as Glasses_XXXX).
+
+## Navigation 0.1.2 + Nav bridge 0.1.2 (2026-12-27)
+- Bluetooth roles swapped: the phone bridge now listens (secure + insecure RFCOMM) and the
+  glasses connect to it, trying every bonded phone. The glasses never accepted the phone's
+  connection in 0.1 / 0.1.1; this layout matches Rokid-Maps, which works on the same glasses.
+- The bridge no longer needs the glasses picked from a list.
+- The glasses HUD shows which phone it tries, the attempt number and the last error.
+
+## Navigation 0.1.1 + Nav bridge 0.1.1 (2026-12-27)
+- First device test showed «Нет связи с телефоном» with no way to tell why. The bridge screen
+  now shows a checklist (Bluetooth on, "Nearby devices" permission, glasses selected, bridge
+  running, glasses link with attempt number and error text, OsmAnd link).
+- Bridge tries a secure RFCOMM socket first, then an insecure one; the glasses listen on both.
+- Glasses show their Bluetooth name, listener state and connection count while waiting, and
+  «Телефон найден, жду данные» once the phone connects.
+
+## Navigation 0.1 + Nav bridge 0.1 (2026-12-14)
+- New glasses app «Навигация» (`navglasses`, `kz.rokid.nav`): turn-by-turn HUD with Walk and
+  Drive layouts (maneuver arrow, distance, maneuver text, street, remaining distance/time or
+  arrival time, last spoken prompt in Walk, GPS speed in Drive). Text in the upper half only.
+  Wheel press / tap opens the menu (Пешком / Авто / Закрыть).
+- New phone app «Мост навигации» (`navphone`, `kz.rokid.navbridge`): reads guidance from
+  OsmAnd through its public AIDL API, adds phone GPS speed, and streams it to the glasses over
+  Bluetooth RFCOMM. Destination can be typed on the phone (OsmAnd address search).
+- Shared protocol and formatting in `navshared` (8 unit tests). See docs/NAVIGATION.md.
+
 ## Horizon 1.5 (2026-12-13)
 - New launcher icon drawn as an aviation attitude indicator: round dial with bezel and bank
   scale (10/20/30/60°), blue sky / brown ground card banked 12° with pitch ladder, fixed

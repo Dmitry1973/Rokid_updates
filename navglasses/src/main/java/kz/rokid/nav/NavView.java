@@ -1,0 +1,528 @@
+package kz.rokid.nav;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.view.View;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import kz.rokid.navshared.Fmt;
+import kz.rokid.navshared.Geo;
+import kz.rokid.navshared.Maneuver;
+import kz.rokid.navshared.NavKeys;
+import kz.rokid.navshared.NavMessage;
+
+/**
+ * Navigation HUD for the 480x640 green display. All text stays in the upper half;
+ * the lower half is left empty so the road stays visible.
+ */
+final class NavView extends View {
+
+    static final int MODE_WALK = 0;
+    static final int MODE_DRIVE = 1;
+
+    private static final int GREEN = Color.rgb(60, 255, 90);
+    private static final int DIM = Color.rgb(30, 150, 50);
+    private static final int FAINT = Color.rgb(20, 90, 30);
+    /** Data older than this is shown as stale. */
+    private static final long STALE_MS = 8000;
+
+    // state, set from the activity on the main thread
+    int mode = MODE_WALK;
+    boolean linked;
+    String linkProblem;
+    NavMessage last;
+    long lastAt;
+    boolean menuOpen;
+    /** Kept for the whole process: coming back to the app shows map and route at once. */
+    private static final MapStore SHARED_STORE = new MapStore();
+    final MapStore store = SHARED_STORE;
+    int mapView = MapRenderer.VIEW_TOP;
+    boolean streetNames = true;
+    boolean houseNumbers = true;
+    int zoomWalk = MapRenderer.DEFAULT_ZOOM_WALK;
+    int zoomDrive = MapRenderer.DEFAULT_ZOOM_DRIVE;
+    long zoomChangedAt;
+    private final MapRenderer renderer = new MapRenderer();
+    final List<String> menuItems = new ArrayList<String>();
+    int menuIndex;
+    VoiceRoute voice;
+    /** Walk / drive follows OsmAnd's active profile. */
+    boolean modeAuto = true;
+    String osmProfile;
+    private long batteryAt;
+    private int glassesBattery = -1;
+    int tilt = MapRenderer.DEFAULT_TILT;
+    int rotateMode = kz.rokid.navshared.HeadingFusion.MODE_HEAD;
+    final kz.rokid.navshared.HeadingFusion fusion = new kz.rokid.navshared.HeadingFusion();
+    /** Head pitch moves the 3D camera when the tilt setting is «по голове». */
+    final kz.rokid.navshared.PitchCamera pitchCam = new kz.rokid.navshared.PitchCamera();
+    private String note;
+    private long noteAt;
+
+    /** Short hint at the top for a few seconds. */
+    void toast(String text) {
+        note = text;
+        noteAt = System.currentTimeMillis();
+    }
+
+    private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shape = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final RectF rect = new RectF();
+    private final Typeface bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD);
+    private final Typeface normal = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL);
+
+    NavView(Context c) {
+        super(c);
+        setBackgroundColor(Color.BLACK);
+        setKeepScreenOn(true);
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        int w = getWidth();
+        float s = w / 480f; // layout is designed for 480 px wide
+        c.save();
+        c.scale(s, s);
+        long now = System.currentTimeMillis();
+        boolean stale = last == null || now - lastAt > STALE_MS;
+
+        String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : "ПЕШКОМ") + (modeAuto ? " · OsmAnd" : "");
+        if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
+                && !last.getBool(NavKeys.ARRIVED)) {
+            int heading = fusion.heading(rotateMode, now);
+            renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+                    Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
+                    mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
+                    mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000,
+                    tilt >= MapRenderer.TILTS.length ? pitchCam.tilt(MapRenderer.HEAD_BASE_TILT) : MapRenderer.TILTS[tilt],
+                    fusion.source());
+        }
+        if ((voice == null || !voice.isOpen()) && !menuOpen) drawBattery(c, now);
+        if (note != null && now - noteAt < 5000 && !menuOpen && (voice == null || !voice.isOpen())) {
+            line(c, note, 84, 20, GREEN, false);
+            postInvalidateDelayed(1000);
+        }
+        if (voice != null && voice.isOpen()) {
+            drawVoice(c);
+        } else if (menuOpen) {
+            drawMenu(c);
+        } else if (linked && last == null) {
+            header(c, modeName, "");
+            big(c, "Телефон найден", 120);
+            line(c, "жду данные от моста…", 170, 30, DIM, false);
+        } else if (!linked || last == null) {
+            header(c, modeName, "");
+            big(c, "Нет связи", 120);
+            line(c, "Запустите мост на телефоне", 170, 32, GREEN, false);
+            float y = 225;
+            String detail = linkProblem != null ? linkProblem : "«Мост навигации» не отвечает";
+            for (String l : detail.split("\n")) {
+                line(c, l, y, 22, DIM, false);
+                y += 30;
+            }
+        } else {
+            String osm = last.get(NavKeys.OSMAND, "wait");
+            if (last.getBool(NavKeys.ARRIVED)) {
+                header(c, modeName, "");
+                big(c, "Вы на месте", 130);
+                speedLine(c, 200);
+            } else if (!last.getBool(NavKeys.ACTIVE)) {
+                header(c, modeName, stale ? "нет данных" : "");
+                if ("none".equals(osm)) {
+                    big(c, "Нет OsmAnd", 120);
+                    line(c, "Установите OsmAnd+ на телефон", 175, 24, DIM, false);
+                } else if ("off".equals(osm)) {
+                    big(c, "OsmAnd закрыт", 120);
+                    line(c, "Разрешите «Мост навигации»:", 175, 24, DIM, false);
+                    line(c, "OsmAnd → Меню → Плагины", 207, 24, DIM, false);
+                } else if ("noloc".equals(osm)) {
+                    big(c, "Нет доступа", 120);
+                    line(c, "OsmAnd → Меню → Плагины →", 175, 24, DIM, false);
+                    line(c, "«Мост навигации» → «Моя позиция»", 207, 24, DIM, false);
+                } else if ("wait".equals(osm)) {
+                    big(c, "Жду OsmAnd…", 120);
+                } else {
+                    big(c, "Маршрута нет", 120);
+                    line(c, "Постройте маршрут в OsmAnd", 175, 24, DIM, false);
+                    line(c, "и нажмите «Старт»", 207, 24, DIM, false);
+                }
+                speedLine(c, 270);
+            } else {
+                drawGuidance(c, modeName, stale);
+            }
+        }
+        c.restore();
+        // keep the clock-based fields (stale marker) fresh
+        postInvalidateDelayed(1000);
+    }
+
+    private void drawGuidance(Canvas c, String modeName, boolean stale) {
+        NavMessage m = last;
+        int dist = m.getInt(NavKeys.DIST, -1);
+        int turn = m.getInt(NavKeys.TURN, Maneuver.C);
+        int exit = m.getInt(NavKeys.EXIT, 0);
+        int ld = m.getInt(NavKeys.LEFT_DIST, -1);
+        int lt = m.getInt(NavKeys.LEFT_TIME, -1);
+        String eta = m.get(NavKeys.ETA);
+        String street = m.get(NavKeys.STREET);
+        String say = m.get(NavKeys.SAY);
+
+        String right;
+        if (stale) {
+            right = "нет данных";
+        } else if (mode == MODE_DRIVE) {
+            right = join(eta != null ? "прибытие " + eta : null, ld >= 0 ? Fmt.distance(ld) : null);
+        } else {
+            right = join(ld >= 0 ? "до цели " + Fmt.distance(ld) : null, lt >= 0 ? Fmt.duration(lt) : null);
+        }
+        header(c, modeName, right);
+
+        int color = stale ? DIM : GREEN;
+        boolean drive = mode == MODE_DRIVE;
+        float arrowSize = drive ? 110 : 130;
+        drawArrow(c, Maneuver.arrow(turn), 30, 58, arrowSize, color, Maneuver.arrow(turn) == Maneuver.Arrow.ROUNDABOUT ? exit : 0);
+
+        float tx = drive ? 200 : 220;
+        text.setColor(color);
+        text.setTypeface(bold);
+        text.setTextSize(fit(Fmt.distance(dist), drive ? 64 : 72, 480 - tx - 10, bold));
+        c.drawText(Fmt.distance(dist), tx, drive ? 125 : 135, text);
+        line(c, Maneuver.text(turn, exit), tx + 2, drive ? 168 : 188, drive ? 30 : 34, color, false, tx + 2);
+
+        float y = drive ? 222 : 248;
+        if (street != null && street.length() > 0) {
+            text.setTypeface(bold);
+            text.setTextSize(fit(street, drive ? 34 : 36, 448, bold));
+            text.setColor(color);
+            c.drawText(street, 16, y, text);
+            y += 40;
+        }
+        int nextTurn = m.getInt(NavKeys.NEXT_TURN, -1);
+        if (nextTurn > 0 && !stale) {
+            int nd = m.getInt(NavKeys.NEXT_DIST, -1);
+            String then = "затем " + Maneuver.glyph(nextTurn) + " " + Maneuver.text(nextTurn, 0)
+                    + (nd >= 0 ? " через " + Fmt.distance(nd) : "");
+            line(c, then, y, 24, DIM, false);
+            y += 34;
+        }
+        if (drive) {
+            speedBig(c, y + 50);
+        } else if (say != null && say.length() > 0 && mapView == MapRenderer.VIEW_OFF) {
+            wrap(c, say, 16, y, 22, DIM, 448, 2);
+        }
+    }
+
+    private void speedLine(Canvas c, float y) {
+        if (last == null) return;
+        int spd = last.getInt(NavKeys.SPEED, -1);
+        if (spd >= 0) line(c, spd + " км/ч", y, 30, DIM, true);
+    }
+
+    private void speedBig(Canvas c, float y) {
+        int spd = last == null ? -1 : last.getInt(NavKeys.SPEED, -1);
+        text.setColor(GREEN);
+        text.setTypeface(bold);
+        text.setTextSize(60);
+        String v = spd >= 0 ? Integer.toString(spd) : "—";
+        c.drawText(v, 16, y, text);
+        float vw = text.measureText(v);
+        text.setTypeface(normal);
+        text.setTextSize(24);
+        text.setColor(DIM);
+        c.drawText("км/ч", 16 + vw + 8, y, text);
+    }
+
+    /** Small battery line under the header, right side: glasses and phone. */
+    private void drawBattery(Canvas c, long now) {
+        if (now - batteryAt > 30000) {
+            batteryAt = now;
+            android.content.Intent b = getContext().registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (b != null) {
+                int level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                glassesBattery = level >= 0 && scale > 0 ? level * 100 / scale : -1;
+            }
+        }
+        int phone = last == null ? -1 : last.getInt(NavKeys.PHONE_BATTERY, -1);
+        if (glassesBattery < 0 && phone < 0) return;
+        String s = (glassesBattery >= 0 ? "очки " + glassesBattery + "%" : "")
+                + (glassesBattery >= 0 && phone >= 0 ? " · " : "")
+                + (phone >= 0 ? "тел " + phone + "%" : "");
+        text.setTypeface(normal);
+        text.setTextSize(17);
+        boolean low = (glassesBattery >= 0 && glassesBattery <= 15) || (phone >= 0 && phone <= 15);
+        text.setColor(low ? GREEN : FAINT);
+        c.drawText(s, 464 - text.measureText(s), 54, text);
+    }
+
+    private void header(Canvas c, String left, String right) {
+        text.setTypeface(bold);
+        text.setTextSize(22);
+        text.setColor(DIM);
+        c.drawText(left, 16, 32, text);
+        float leftW = text.measureText(left);
+        if (right != null && right.length() > 0) {
+            text.setTypeface(normal);
+            text.setTextSize(fit(right, 22, Math.max(120, 448 - leftW - 16), normal));
+            float rw = text.measureText(right);
+            c.drawText(right, 464 - rw, 32, text);
+        }
+    }
+
+    private void big(Canvas c, String s, float y) {
+        text.setTypeface(bold);
+        text.setTextSize(fit(s, 52, 448, bold));
+        text.setColor(GREEN);
+        c.drawText(s, 16, y, text);
+    }
+
+    private void line(Canvas c, String s, float y, float size, int color, boolean bold) {
+        line(c, s, 16, y, size, color, bold, 16);
+    }
+
+    private void line(Canvas c, String s, float x, float y, float size, int color, boolean isBold, float left) {
+        text.setTypeface(isBold ? bold : normal);
+        text.setTextSize(fit(s, size, 464 - left, isBold ? bold : normal));
+        text.setColor(color);
+        c.drawText(s, x, y, text);
+    }
+
+    /** Draws up to maxLines lines of word-wrapped text; the last line ends with "…" if cut. */
+    private void wrap(Canvas c, String s, float x, float y, float size, int color, float width, int maxLines) {
+        text.setTypeface(normal);
+        text.setTextSize(size);
+        text.setColor(color);
+        String[] words = s.split("\\s+");
+        StringBuilder cur = new StringBuilder();
+        int lines = 0;
+        int i = 0;
+        while (i < words.length && lines < maxLines) {
+            String next = cur.length() == 0 ? words[i] : cur + " " + words[i];
+            if (text.measureText(next) <= width || cur.length() == 0) {
+                cur.setLength(0);
+                cur.append(next);
+                i++;
+            } else {
+                boolean last = lines == maxLines - 1;
+                c.drawText(last ? cur + "…" : cur.toString(), x, y, text);
+                lines++;
+                y += size * 1.3f;
+                cur.setLength(0);
+            }
+        }
+        if (lines < maxLines && cur.length() > 0) c.drawText(cur.toString(), x, y, text);
+    }
+
+    private float fit(String s, float size, float width, Typeface tf) {
+        text.setTypeface(tf);
+        text.setTextSize(size);
+        float w = text.measureText(s);
+        if (w <= width || w == 0) return size;
+        return Math.max(14, size * width / w);
+    }
+
+    private static String join(String a, String b) {
+        if (a == null) return b == null ? "" : b;
+        if (b == null) return a;
+        return a + " · " + b;
+    }
+
+    /** Voice route dialog: question, choices, status; ring hints at the bottom of the text block. */
+    private void drawVoice(Canvas c) {
+        header(c, "МАРШРУТ ГОЛОСОМ", voice.listening ? "● слушаю" : "");
+        text.setTypeface(bold);
+        text.setTextSize(fit(voice.title, 40, 448, bold));
+        text.setColor(GREEN);
+        c.drawText(voice.title, 16, 90, text);
+        float y = 140;
+        for (int i = 0; i < voice.items.size() && i < 5; i++) {
+            boolean sel = i == voice.sel;
+            String item = (sel ? "› " : "  ") + voice.items.get(i);
+            text.setTypeface(sel ? bold : normal);
+            text.setTextSize(fit(item, 30, 448, sel ? bold : normal));
+            text.setColor(sel ? GREEN : DIM);
+            c.drawText(item, 16, y, text);
+            y += 44;
+        }
+        if (voice.status != null && voice.status.length() > 0) {
+            wrap(c, voice.status, 16, y + 4, 24, DIM, 448, 2);
+            y += 64;
+        }
+        text.setTypeface(normal);
+        text.setTextSize(20);
+        text.setColor(FAINT);
+        c.drawText(voice.items.isEmpty() ? "нажать — повторить · назад — отмена"
+                : "листать — выбор · нажать — да · назад — отмена", 16, y + 10, text);
+    }
+
+    private void drawMenu(Canvas c) {
+        text.setTypeface(bold);
+        text.setTextSize(22);
+        text.setColor(DIM);
+        c.drawText("МЕНЮ", 16, 32, text);
+        float y = 80;
+        for (int i = 0; i < menuItems.size(); i++) {
+            boolean sel = i == menuIndex;
+            text.setTypeface(sel ? bold : normal);
+            String item = (sel ? "› " : "  ") + menuItems.get(i);
+            text.setTextSize(fit(item, 32, 448, sel ? bold : normal));
+            text.setColor(sel ? GREEN : DIM);
+            c.drawText(item, 16, y, text);
+            y += 44;
+        }
+        text.setTypeface(normal);
+        text.setTextSize(20);
+        text.setColor(FAINT);
+        c.drawText("листать — выбор, нажать — изменить", 16, y + 10, text);
+        c.drawText("вне меню листание — масштаб карты", 16, y + 36, text);
+    }
+
+    // ---- arrows ---------------------------------------------------------------------------
+
+    /**
+     * Maneuver arrow in a box (x, y, size). The stem rises from the bottom centre, bends by the
+     * turn angle and ends in a head.
+     */
+    private void drawArrow(Canvas c, Maneuver.Arrow a, float x, float y, float size, int color, int exit) {
+        shape.setColor(color);
+        shape.setStyle(Paint.Style.STROKE);
+        shape.setStrokeCap(Paint.Cap.BUTT);
+        shape.setStrokeJoin(Paint.Join.ROUND);
+        float sw = size * 0.15f;
+        shape.setStrokeWidth(sw);
+        float cx = x + size / 2f;
+        float bottom = y + size;
+
+        switch (a) {
+            case UTURN_LEFT:
+            case UTURN_RIGHT: {
+                float dir = a == Maneuver.Arrow.UTURN_LEFT ? -1 : 1;
+                float r = size * 0.22f;
+                float sx = cx - dir * r;
+                float top = y + size * 0.35f;
+                path.reset();
+                path.moveTo(sx, bottom);
+                path.lineTo(sx, top);
+                rect.set(cx - r - 0f, top - r, cx + r, top + r);
+                path.arcTo(rect, dir < 0 ? 0 : 180, dir < 0 ? -180 : 180, false);
+                float ex = cx + dir * r;
+                path.lineTo(ex, top + size * 0.25f);
+                c.drawPath(path, shape);
+                head(c, ex, top + size * 0.25f + sw * 0.2f, 180, size);
+                break;
+            }
+            case ROUNDABOUT: {
+                float r = size * 0.2f;
+                float ccy = y + size * 0.45f;
+                c.drawCircle(cx, ccy, r, shape);
+                path.reset();
+                path.moveTo(cx, bottom);
+                path.lineTo(cx, ccy + r);
+                c.drawPath(path, shape);
+                // exit to the upper right (generic); the exit number is printed inside
+                double ang = Math.toRadians(45);
+                float ex0 = cx + (float) Math.sin(ang) * r;
+                float ey0 = ccy - (float) Math.cos(ang) * r;
+                float len = size * 0.22f;
+                float ex1 = ex0 + (float) Math.sin(ang) * len;
+                float ey1 = ey0 - (float) Math.cos(ang) * len;
+                path.reset();
+                path.moveTo(ex0, ey0);
+                path.lineTo(ex1, ey1);
+                c.drawPath(path, shape);
+                head(c, ex1, ey1, 45, size);
+                if (exit > 0) {
+                    text.setTypeface(bold);
+                    text.setTextSize(size * 0.26f);
+                    text.setColor(color);
+                    String n = Integer.toString(exit);
+                    c.drawText(n, cx - text.measureText(n) / 2f, ccy + size * 0.09f, text);
+                }
+                break;
+            }
+            case OFF_ROUTE:
+            case FINISH: {
+                // a ring with a dot: "off route" / "finish"
+                shape.setStyle(Paint.Style.STROKE);
+                c.drawCircle(cx, y + size / 2f, size * 0.32f, shape);
+                shape.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx, y + size / 2f, size * 0.1f, shape);
+                break;
+            }
+            default: {
+                float angle = angleOf(a);
+                float abs = Math.abs(angle);
+                float side = Math.signum(angle);
+                // bend height, stem offset and branch length per turn sharpness (tuned on a render)
+                float bendY = y + size * (abs <= 30 ? 0.62f : abs < 90 ? 0.5f : abs == 90 ? 0.45f : 0.18f);
+                float sx = cx;
+                if (abs == 90) sx = cx - side * size * 0.22f;
+                else if (abs > 90) sx = cx - side * size * 0.05f;
+                else if (abs > 0) sx = cx - side * size * 0.12f;
+                path.reset();
+                path.moveTo(sx, bottom);
+                path.lineTo(sx, bendY);
+                float len = angle == 0 ? size * 0.25f
+                        : size * (abs <= 30 ? 0.3f : abs < 90 ? 0.34f : abs == 90 ? 0.36f : 0.5f);
+                double rad = Math.toRadians(angle);
+                float ex = sx + (float) Math.sin(rad) * len;
+                float ey = bendY - (float) Math.cos(rad) * len;
+                if (angle == 0) {
+                    ey = y + size * 0.28f;
+                    path.lineTo(sx, ey);
+                } else {
+                    path.lineTo(ex, ey);
+                }
+                c.drawPath(path, shape);
+                head(c, angle == 0 ? sx : ex, ey, angle, size);
+            }
+        }
+        shape.setStyle(Paint.Style.STROKE);
+    }
+
+    private static float angleOf(Maneuver.Arrow a) {
+        switch (a) {
+            case LEFT: return -90;
+            case RIGHT: return 90;
+            case SLIGHT_LEFT: return -45;
+            case SLIGHT_RIGHT: return 45;
+            case SHARP_LEFT: return -135;
+            case SHARP_RIGHT: return 135;
+            case KEEP_LEFT: return -30;
+            case KEEP_RIGHT: return 30;
+            default: return 0;
+        }
+    }
+
+    /** Filled triangular head at (tx, ty) pointing along angle (0 = up, 90 = right). */
+    private void head(Canvas c, float tx, float ty, float angle, float size) {
+        float hl = size * 0.3f;
+        float hw = size * 0.24f;
+        double rad = Math.toRadians(angle);
+        float dx = (float) Math.sin(rad);
+        float dy = (float) -Math.cos(rad);
+        float px = -dy;
+        float py = dx;
+        float tipX = tx + dx * hl * 0.75f;
+        float tipY = ty + dy * hl * 0.75f;
+        float baseX = tx - dx * hl * 0.25f;
+        float baseY = ty - dy * hl * 0.25f;
+        path.reset();
+        path.moveTo(tipX, tipY);
+        path.lineTo(baseX + px * hw, baseY + py * hw);
+        path.lineTo(baseX - px * hw, baseY - py * hw);
+        path.close();
+        shape.setStyle(Paint.Style.FILL);
+        c.drawPath(path, shape);
+        shape.setStyle(Paint.Style.STROKE);
+    }
+}

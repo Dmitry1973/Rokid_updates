@@ -1,0 +1,450 @@
+package kz.rokid.navbridge;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.Charset;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import kz.rokid.navshared.Geo;
+import kz.rokid.navshared.MapFeature;
+import kz.rokid.navshared.NavMessage;
+
+/**
+ * OpenStreetMap streets and building outlines from the Overpass API, stored on disk in
+ * non-overlapping tiles of {@link #TILE_M} meters.
+ *
+ * Tiles are downloaded on demand around the phone (kept {@link #AUTO_TTL_MS}, refreshed after
+ * that when online) or in bulk for a saved offline area ({@link AreaStore}), whose tiles never
+ * expire. A bulk download asks Overpass for {@link #BLOCK}×{@link #BLOCK} tiles at once,
+ * one request after another, to stay polite to the public server.
+ *
+ * The region sent to the glasses is the 400 m cell the phone is in plus a 600 m margin,
+ * assembled from the tiles it touches; ways crossing tile borders are de-duplicated by OSM id.
+ */
+final class MapFetcher {
+
+    static final double CELL_M = 400;
+    static final double RADIUS_M = 600;
+    static final double TILE_M = 1000;
+    static final int BLOCK = 2;
+    static final long AUTO_TTL_MS = 30L * 24 * 3600 * 1000;
+
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final String[] SERVERS = {
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter",
+    };
+
+    /** A region for the glasses: origin and features in local meters around it. */
+    static final class Region {
+        final String id;
+        final double lat0;
+        final double lon0;
+        final List<MapFeature> features;
+
+        Region(String id, double lat0, double lon0, List<MapFeature> features) {
+            this.id = id;
+            this.lat0 = lat0;
+            this.lon0 = lon0;
+            this.features = features;
+        }
+    }
+
+    /** A way as downloaded: OSM id, kind, label, height and lat/lon pairs. */
+    static final class RawWay {
+        final long id;
+        final char kind;
+        final String label;
+        final int height;
+        final double[] latLon;
+        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+
+        RawWay(long id, char kind, String label, int height, double[] latLon) {
+            this.id = id;
+            this.kind = kind;
+            this.label = label;
+            this.height = height;
+            this.latLon = latLon;
+            for (int i = 0; i + 1 < latLon.length; i += 2) {
+                minLat = Math.min(minLat, latLon[i]);
+                maxLat = Math.max(maxLat, latLon[i]);
+                minLon = Math.min(minLon, latLon[i + 1]);
+                maxLon = Math.max(maxLon, latLon[i + 1]);
+            }
+        }
+    }
+
+    /** Reports bulk-download progress. */
+    interface Progress {
+        /** @return false to cancel */
+        boolean onProgress(int done, int total);
+    }
+
+    private final File dir;
+    private final AreaStore areas;
+    volatile String status = "—";
+
+    MapFetcher(Context context, AreaStore areas) {
+        dir = new File(context.getFilesDir(), "tiles");
+        dir.mkdirs();
+        this.areas = areas;
+        // the 0.2 per-cell cache overlapped heavily; drop it
+        File old = new File(context.getFilesDir(), "map");
+        File[] files = old.listFiles();
+        if (files != null) for (File f : files) f.delete();
+        old.delete();
+    }
+
+    // ---- grids -----------------------------------------------------------------------------
+
+    static String cellId(double lat, double lon) {
+        long a = (long) Math.floor(lat * Geo.M_PER_DEG_LAT / CELL_M);
+        double cos = Math.cos(Math.toRadians(a * CELL_M / Geo.M_PER_DEG_LAT));
+        long b = (long) Math.floor(lon * Geo.M_PER_DEG_LAT * cos / CELL_M);
+        return a + "_" + b;
+    }
+
+    static double[] cellCenter(String id) {
+        String[] p = id.split("_");
+        long a = Long.parseLong(p[0]);
+        long b = Long.parseLong(p[1]);
+        double lat = (a + 0.5) * CELL_M / Geo.M_PER_DEG_LAT;
+        double cos = Math.cos(Math.toRadians(a * CELL_M / Geo.M_PER_DEG_LAT));
+        double lon = (b + 0.5) * CELL_M / (Geo.M_PER_DEG_LAT * cos);
+        return new double[] {lat, lon};
+    }
+
+    private static double rowCos(long a) {
+        return Math.cos(Math.toRadians((a + 0.5) * TILE_M / Geo.M_PER_DEG_LAT));
+    }
+
+    /** Tile bbox {minLat, minLon, maxLat, maxLon}. */
+    static double[] tileBox(long a, long b) {
+        double cos = rowCos(a);
+        double latMin = a * TILE_M / Geo.M_PER_DEG_LAT;
+        double lonMin = b * TILE_M / (Geo.M_PER_DEG_LAT * cos);
+        return new double[] {latMin, lonMin, latMin + TILE_M / Geo.M_PER_DEG_LAT,
+                lonMin + TILE_M / (Geo.M_PER_DEG_LAT * cos)};
+    }
+
+    static String tileId(long a, long b) {
+        return a + "_" + b;
+    }
+
+    /** Tiles touching a square of half-size r meters around a point. */
+    static List<long[]> tilesAround(double lat, double lon, double r) {
+        double dLat = r / Geo.M_PER_DEG_LAT;
+        long a0 = (long) Math.floor((lat - dLat) * Geo.M_PER_DEG_LAT / TILE_M);
+        long a1 = (long) Math.floor((lat + dLat) * Geo.M_PER_DEG_LAT / TILE_M);
+        List<long[]> out = new ArrayList<long[]>();
+        for (long a = a0; a <= a1; a++) {
+            double cos = rowCos(a);
+            double dLon = r / (Geo.M_PER_DEG_LAT * cos);
+            long b0 = (long) Math.floor((lon - dLon) * Geo.M_PER_DEG_LAT * cos / TILE_M);
+            long b1 = (long) Math.floor((lon + dLon) * Geo.M_PER_DEG_LAT * cos / TILE_M);
+            for (long b = b0; b <= b1; b++) out.add(new long[] {a, b});
+        }
+        return out;
+    }
+
+    private File tileFile(String id) {
+        return new File(dir, "t_" + id + ".txt");
+    }
+
+    boolean hasTile(String id) {
+        return tileFile(id).exists();
+    }
+
+    long tileBytes(String id) {
+        return tileFile(id).length();
+    }
+
+    void deleteTile(String id) {
+        tileFile(id).delete();
+    }
+
+    // ---- region for the glasses -------------------------------------------------------------
+
+    /** Region for a 400 m cell from tiles, downloading missing tiles. Null on failure. Blocking. */
+    Region load(String cellId) {
+        double[] c = cellCenter(cellId);
+        List<long[]> tiles = tilesAround(c[0], c[1], RADIUS_M);
+        Set<Long> seen = new HashSet<Long>();
+        List<MapFeature> out = new ArrayList<MapFeature>();
+        for (long[] t : tiles) {
+            String id = tileId(t[0], t[1]);
+            File f = tileFile(id);
+            boolean stale = f.exists() && !areas.isPinned(id)
+                    && System.currentTimeMillis() - f.lastModified() > AUTO_TTL_MS;
+            if (!f.exists() || stale) {
+                status = "загружаю карту OSM…";
+                if (!downloadTiles(t[0], t[1], 1, null) && !f.exists()) return null;
+            }
+            double[] box = tileBox(t[0], t[1]);
+            double tLat = (box[0] + box[2]) / 2;
+            double tLon = (box[1] + box[3]) / 2;
+            double ox = Geo.east(c[0], c[1], tLon);
+            double oy = Geo.north(c[0], tLat);
+            readTile(f, seen, out, (int) Math.round(ox), (int) Math.round(oy));
+        }
+        status = "карта: " + out.size() + " объектов";
+        return new Region(cellId, c[0], c[1], out);
+    }
+
+    // ---- downloads ------------------------------------------------------------------------
+
+    /**
+     * Downloads an n×n block of tiles starting at (a, b) in one Overpass request and stores each
+     * tile. Returns false on network or parse failure.
+     */
+    boolean downloadTiles(long a, long b, int n, Progress p) {
+        double latMin = 90, lonMin = 180, latMax = -90, lonMax = -180;
+        for (long i = a; i < a + n; i++) {
+            for (long j = b; j < b + n; j++) {
+                double[] box = tileBox(i, j);
+                latMin = Math.min(latMin, box[0]);
+                lonMin = Math.min(lonMin, box[1]);
+                latMax = Math.max(latMax, box[2]);
+                lonMax = Math.max(lonMax, box[3]);
+            }
+        }
+        String json = query(latMin, lonMin, latMax, lonMax);
+        if (json == null) return false;
+        List<RawWay> ways;
+        try {
+            ways = parse(json);
+        } catch (Exception e) {
+            status = "ошибка разбора карты";
+            return false;
+        }
+        for (long i = a; i < a + n; i++) {
+            for (long j = b; j < b + n; j++) {
+                writeTile(i, j, ways);
+            }
+        }
+        return true;
+    }
+
+    private String query(double latMin, double lonMin, double latMax, double lonMax) {
+        String bbox = String.format(Locale.US, "%.6f,%.6f,%.6f,%.6f", latMin, lonMin, latMax, lonMax);
+        String q = "[out:json][timeout:90];("
+                + "way[\"highway\"](" + bbox + ");"
+                + "way[\"building\"](" + bbox + ");"
+                + ");out tags geom;";
+        for (int attempt = 0; attempt < 3; attempt++) {
+            for (String server : SERVERS) {
+                HttpURLConnection c = null;
+                try {
+                    c = (HttpURLConnection) new URL(server).openConnection();
+                    c.setConnectTimeout(20000);
+                    c.setReadTimeout(120000);
+                    c.setDoOutput(true);
+                    c.setRequestMethod("POST");
+                    c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                    c.setRequestProperty("User-Agent", "RokidNavBridge/0.3");
+                    OutputStream os = c.getOutputStream();
+                    os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
+                    os.close();
+                    int code = c.getResponseCode();
+                    if (code == 200) return readAll(c.getInputStream());
+                    status = "сервер карты ответил " + code;
+                    if (code == 429 || code == 504) sleep(20000); // busy: back off
+                } catch (IOException e) {
+                    status = "нет интернета для карты";
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }
+            sleep(5000);
+        }
+        return null;
+    }
+
+    /** One quick Overpass request (address search); null on failure. Blocking. */
+    static String quickQuery(String q) {
+        for (String server : SERVERS) {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(server).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(25000);
+                c.setDoOutput(true);
+                c.setRequestMethod("POST");
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                c.setRequestProperty("User-Agent", "RokidNavBridge/0.5");
+                OutputStream os = c.getOutputStream();
+                os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
+                os.close();
+                if (c.getResponseCode() == 200) return readAll(c.getInputStream());
+            } catch (IOException ignored) {
+                // next server
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+        return null;
+    }
+
+    static List<RawWay> parse(String json) throws Exception {
+        JSONArray els = new JSONObject(json).getJSONArray("elements");
+        List<RawWay> out = new ArrayList<RawWay>();
+        for (int i = 0; i < els.length(); i++) {
+            JSONObject e = els.getJSONObject(i);
+            if (!"way".equals(e.optString("type"))) continue;
+            JSONArray geom = e.optJSONArray("geometry");
+            JSONObject tags = e.optJSONObject("tags");
+            if (geom == null || tags == null || geom.length() < 2) continue;
+            double[] ll = new double[geom.length() * 2];
+            for (int j = 0; j < geom.length(); j++) {
+                JSONObject p = geom.getJSONObject(j);
+                ll[2 * j] = p.getDouble("lat");
+                ll[2 * j + 1] = p.getDouble("lon");
+            }
+            long id = e.optLong("id");
+            if (tags.has("building")) {
+                int n = ll.length / 2;
+                if (n > 3 && ll[0] == ll[2 * n - 2] && ll[1] == ll[2 * n - 1]) {
+                    double[] t = new double[ll.length - 2];
+                    System.arraycopy(ll, 0, t, 0, t.length);
+                    ll = t;
+                }
+                int h = 0;
+                String levels = tags.optString("building:levels", "");
+                String height = tags.optString("height", "");
+                try {
+                    if (height.length() > 0) h = (int) Math.round(Double.parseDouble(height.replace("m", "").trim()));
+                    else if (levels.length() > 0) h = (int) Math.round(Double.parseDouble(levels) * 3);
+                } catch (NumberFormatException ignored) {
+                    // default height on the glasses
+                }
+                out.add(new RawWay(id, MapFeature.BUILDING, tags.optString("addr:housenumber", null), h, ll));
+            } else {
+                String hw = tags.optString("highway");
+                if ("proposed".equals(hw) || "construction".equals(hw) || "platform".equals(hw)) continue;
+                boolean path = "footway".equals(hw) || "path".equals(hw) || "steps".equals(hw)
+                        || "cycleway".equals(hw) || "pedestrian".equals(hw) || "track".equals(hw)
+                        || "service".equals(hw) || "corridor".equals(hw);
+                out.add(new RawWay(id, path ? MapFeature.PATH : MapFeature.STREET, tags.optString("name", null), 0, ll));
+            }
+        }
+        return out;
+    }
+
+    /** Stores the ways touching tile (a, b), in meters around the tile centre, with OSM ids. */
+    private void writeTile(long a, long b, List<RawWay> ways) {
+        double[] box = tileBox(a, b);
+        double lat0 = (box[0] + box[2]) / 2;
+        double lon0 = (box[1] + box[3]) / 2;
+        File f = tileFile(tileId(a, b));
+        File tmp = new File(f.getPath() + ".tmp");
+        Writer w = null;
+        try {
+            w = new OutputStreamWriter(new FileOutputStream(tmp), UTF8);
+            for (RawWay rw : ways) {
+                if (rw.maxLat < box[0] || rw.minLat > box[2] || rw.maxLon < box[1] || rw.minLon > box[3]) continue;
+                double[] xy = new double[rw.latLon.length];
+                for (int i = 0; i + 1 < xy.length; i += 2) {
+                    xy[i] = Geo.east(lat0, lon0, rw.latLon[i + 1]);
+                    xy[i + 1] = Geo.north(lat0, rw.latLon[i]);
+                }
+                double tol = rw.kind == MapFeature.BUILDING ? 0.8 : 1.5;
+                MapFeature mf = new MapFeature(rw.kind, rw.label, rw.height, MapFeature.simplify(xy, tol));
+                w.write(mf.toMessage().put("w", Long.toString(rw.id)).encode());
+                w.write('\n');
+            }
+            w.close();
+            w = null;
+            if (!tmp.renameTo(f)) {
+                f.delete();
+                tmp.renameTo(f);
+            }
+        } catch (IOException ignored) {
+            tmp.delete();
+        } finally {
+            if (w != null) {
+                try {
+                    w.close();
+                } catch (IOException ignored) {
+                    // failed write
+                }
+            }
+        }
+    }
+
+    /** Appends a tile's features shifted by (ox, oy) meters, skipping OSM ids already seen. */
+    private static void readTile(File f, Set<Long> seen, List<MapFeature> out, int ox, int oy) {
+        BufferedReader r = null;
+        try {
+            r = new BufferedReader(new InputStreamReader(new FileInputStream(f), UTF8));
+            String line;
+            while ((line = r.readLine()) != null) {
+                NavMessage m = NavMessage.decode(line);
+                if (m == null) continue;
+                String w = m.get("w");
+                if (w != null) {
+                    try {
+                        if (!seen.add(Long.parseLong(w))) continue;
+                    } catch (NumberFormatException ignored) {
+                        // keep it
+                    }
+                }
+                MapFeature mf = MapFeature.fromMessage(m);
+                if (mf == null) continue;
+                int[] xy = mf.xy;
+                for (int i = 0; i + 1 < xy.length; i += 2) {
+                    xy[i] += ox;
+                    xy[i + 1] += oy;
+                }
+                out.add(mf);
+            }
+        } catch (IOException ignored) {
+            // partial tile is fine
+        } finally {
+            if (r != null) {
+                try {
+                    r.close();
+                } catch (IOException ignored) {
+                    // read done
+                }
+            }
+        }
+    }
+
+    static String readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+        in.close();
+        return new String(bos.toByteArray(), UTF8);
+    }
+
+    static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            // cancelled
+        }
+    }
+}

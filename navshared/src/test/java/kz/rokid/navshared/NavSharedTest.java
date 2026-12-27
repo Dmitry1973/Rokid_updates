@@ -1,0 +1,266 @@
+package kz.rokid.navshared;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.util.Arrays;
+import java.util.Collections;
+
+import org.junit.Test;
+
+public class NavSharedTest {
+
+    @Test
+    public void messageRoundTripWithEscapes() {
+        NavMessage m = new NavMessage(NavMessage.TYPE_NAV)
+                .put(NavKeys.STREET, "ул. Абая\tд=5\\x\nновая")
+                .put(NavKeys.DIST, 120)
+                .put(NavKeys.ACTIVE, true);
+        String line = m.encode();
+        assertFalse(line.contains("\n"));
+        NavMessage back = NavMessage.decode(line);
+        assertEquals("nav", back.type());
+        assertEquals("ул. Абая\tд=5\\x\nновая", back.get(NavKeys.STREET));
+        assertEquals(120, back.getInt(NavKeys.DIST, -1));
+        assertTrue(back.getBool(NavKeys.ACTIVE));
+        assertEquals(-1, back.getInt("missing", -1));
+    }
+
+    @Test
+    public void decodeRejectsGarbage() {
+        assertNull(NavMessage.decode(""));
+        assertNull(NavMessage.decode("no type here"));
+        assertEquals("go", NavMessage.decode("t=go\tq=Абая 10\r").type());
+    }
+
+    @Test
+    public void distanceRounding() {
+        assertEquals("120 м", Fmt.distance(123));
+        assertEquals("0 м", Fmt.distance(4));
+        assertEquals("350 м", Fmt.distance(361));
+        assertEquals("1 км", Fmt.distance(990));
+        assertEquals("1,2 км", Fmt.distance(1234));
+        assertEquals("3 км", Fmt.distance(2990));
+        assertEquals("12 км", Fmt.distance(12400));
+        assertEquals("—", Fmt.distance(-1));
+    }
+
+    @Test
+    public void durationFormat() {
+        assertEquals("1 мин", Fmt.duration(10));
+        assertEquals("14 мин", Fmt.duration(14 * 60));
+        assertEquals("1 ч 05 мин", Fmt.duration(65 * 60));
+    }
+
+    @Test
+    public void maneuverText() {
+        assertEquals("направо", Maneuver.text(Maneuver.TR, 0));
+        assertEquals("круг, 2-й съезд", Maneuver.text(Maneuver.RNDB, 2));
+        assertEquals(Maneuver.Arrow.UTURN_RIGHT, Maneuver.arrow(Maneuver.TRU));
+        assertEquals(Maneuver.Arrow.STRAIGHT, Maneuver.arrow(0));
+    }
+
+    @Test
+    public void guidanceWithNewOsmAndFields() {
+        Guidance g = new Guidance();
+        g.setOsmAndState("ok");
+        g.onDirection(1000, 350, Maneuver.TR, false, 0, "пр. Назарбаева", 8400, 1200);
+        g.onSpeed(1000, 17.8f);
+        NavMessage m = g.toMessage(2000, 17 * 60 + 5);
+        assertTrue(m.getBool(NavKeys.ACTIVE));
+        assertEquals(350, m.getInt(NavKeys.DIST, -1));
+        assertEquals("пр. Назарбаева", m.get(NavKeys.STREET));
+        assertEquals(8400, m.getInt(NavKeys.LEFT_DIST, -1));
+        assertEquals("17:25", m.get(NavKeys.ETA));
+        assertEquals(64, m.getInt(NavKeys.SPEED, -1));
+    }
+
+    @Test
+    public void guidanceFallsBackToRouteCalcTime() {
+        Guidance g = new Guidance();
+        g.onVoice(0, Arrays.asList("route_new_calc", "5230.0", "900.0"),
+                Collections.singletonList("Маршрут рассчитан, <break/>5 километров"));
+        g.onDirection(60000, 200, Maneuver.TL, false, 0, null, null, null);
+        NavMessage m = g.toMessage(60000, 23 * 60 + 50);
+        assertEquals(840, m.getInt(NavKeys.LEFT_TIME, -1));
+        assertEquals("00:04", m.get(NavKeys.ETA));
+        assertFalse(m.has(NavKeys.LEFT_DIST));
+        assertEquals("Маршрут рассчитан, 5 километров", m.get(NavKeys.SAY));
+    }
+
+    @Test
+    public void guidanceTimesOutAndArrives() {
+        Guidance g = new Guidance();
+        g.onDirection(0, 50, Maneuver.C, false, 0, "", 50, 30);
+        assertTrue(g.isActive(5000));
+        g.onVoice(6000, Collections.singletonList("reached_destination"), null);
+        NavMessage m = g.toMessage(7000, 0);
+        assertTrue(m.getBool(NavKeys.ARRIVED));
+        assertFalse(m.getBool(NavKeys.ACTIVE));
+        assertFalse(g.isActive(20000));
+        assertFalse(g.toMessage(20000, 0).has(NavKeys.DIST));
+    }
+
+    @Test
+    public void parsesOsmAndTurnXml() {
+        assertEquals(Maneuver.TR, Maneuver.parseXml("TR")[0]);
+        assertEquals(Maneuver.TSHL, Maneuver.parseXml("TSHL")[0]);
+        int[] r = Maneuver.parseXml("RNDB3");
+        assertEquals(Maneuver.RNDB, r[0]);
+        assertEquals(3, r[1]);
+        assertEquals(Maneuver.C, Maneuver.parseXml(null)[0]);
+        assertEquals(Maneuver.C, Maneuver.parseXml("EXIT5")[0]);
+    }
+
+    @Test
+    public void appInfoKeepsGuidanceAliveWithoutCallbacks() {
+        Guidance g = new Guidance();
+        g.setOsmAndState("ok");
+        g.onAppInfo(1000, 240, Maneuver.TL, 0, "ул. Абая", 1200, 840, Maneuver.TR, 300);
+        assertTrue(g.hasFreshAppInfo(2000));
+        NavMessage m = g.toMessage(2000, 12 * 60);
+        assertTrue(m.getBool(NavKeys.ACTIVE));
+        assertEquals(240, m.getInt(NavKeys.DIST, -1));
+        assertEquals("ул. Абая", m.get(NavKeys.STREET));
+        assertEquals(Maneuver.TR, m.getInt(NavKeys.NEXT_TURN, -1));
+        assertEquals(300, m.getInt(NavKeys.NEXT_DIST, -1));
+        assertEquals("12:14", m.get(NavKeys.ETA));
+    }
+
+    @Test
+    public void mapFeatureRoundTripAndSimplify() {
+        MapFeature f = new MapFeature(MapFeature.BUILDING, "12А", 15, new int[] {0, 0, 40, 0, 40, -70, 0, -70});
+        MapFeature back = MapFeature.fromMessage(NavMessage.decode(f.toMessage().encode()));
+        assertEquals(MapFeature.BUILDING, back.kind);
+        assertEquals("12А", back.label);
+        assertEquals(15, back.height);
+        assertEquals(8, back.xy.length);
+        assertEquals(-70, back.xy[5]);
+        int[] s = MapFeature.simplify(new double[] {0, 0, 10, 0.3, 20, -0.2, 30, 0, 30, 40}, 1.0);
+        assertEquals(6, s.length); // the near-straight middle points are dropped
+    }
+
+    @Test
+    public void geoLocalMeters() {
+        double e = Geo.east(43.65, 51.17, 51.17 + 0.001);
+        assertTrue(e > 79 && e < 82);
+        assertEquals(111.32, Geo.north(43.65, 43.651), 0.01);
+        assertEquals(43650000, Geo.e6(43.65));
+    }
+
+    @Test
+    public void voiceModeWords() {
+        assertEquals(NavKeys.PROFILE_WALK, VoiceWords.parseMode("Пешком"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("на машине"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("Авто."));
+        assertEquals(NavKeys.PROFILE_TRANSIT, VoiceWords.parseMode("на автобусе"));
+        assertEquals(NavKeys.PROFILE_TRANSIT, VoiceWords.parseMode("общественным транспортом"));
+        assertEquals(null, VoiceWords.parseMode("не знаю"));
+    }
+
+    @Test
+    public void voiceChoiceWords() {
+        assertEquals(0, VoiceWords.parseChoice("да", 3));
+        assertEquals(1, VoiceWords.parseChoice("второй", 3));
+        assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("третий", 2));
+        assertEquals(VoiceWords.CANCEL, VoiceWords.parseChoice("нет, отмена", 3));
+        assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("дальше", 3));
+    }
+
+    @Test
+    public void headingHoldsCourseThenFollowsHead() {
+        HeadingFusion f = new HeadingFusion();
+        assertEquals(-1, f.heading(HeadingFusion.MODE_HEAD, 0));
+        f.onCourse(90, 0, 0); // standing: course held, no alignment
+        assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 0));
+        assertEquals(HeadingFusion.SRC_COURSE, f.source());
+        // walking east while the gyro says 10 deg: offset 80
+        for (int t = 0; t <= 4000; t += 100) f.onHead(10, t);
+        f.onCourse(90, 5, 4000);
+        assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 4000));
+        assertEquals(HeadingFusion.SRC_HEAD, f.source());
+        // standing, head turned 30 deg right
+        f.onHead(40, 4100);
+        assertEquals(120, f.heading(HeadingFusion.MODE_HEAD, 4100));
+        assertEquals(90, f.heading(HeadingFusion.MODE_COURSE, 4100));
+        assertEquals(-1, f.heading(HeadingFusion.MODE_NORTH, 4100));
+        // wrap around north
+        f.onHead(-100, 4200);
+        assertEquals(340, f.heading(HeadingFusion.MODE_HEAD, 4200));
+    }
+
+    @Test
+    public void spokenAddresses() {
+        assertEquals("7 микрорайон дом 10", AddressWords.normalize("седьмой микрорайон, дом десять"));
+        assertEquals("25 микрорайон 3", AddressWords.normalize("двадцать пятый мкр 3"));
+        assertEquals("проспект абая 10", AddressWords.normalize("Проспект Абая десять"));
+        String[] md = AddressWords.microdistrict(AddressWords.normalize("седьмой микрорайон, дом десять"));
+        assertEquals("7", md[0]);
+        assertEquals("10", md[1]);
+        md = AddressWords.microdistrict(AddressWords.normalize("7-й микрорайон, 10"));
+        assertEquals("7", md[0]);
+        assertEquals("10", md[1]);
+        md = AddressWords.microdistrict("7-10");
+        assertEquals("10", md[1]);
+        assertEquals(null, AddressWords.microdistrict("проспект абая 10"));
+    }
+
+    @Test
+    public void ownPromptIsNoAnswer() {
+        assertEquals(null, VoiceWords.parseMode("пешком на машине или на транспорте"));
+        assertTrue(VoiceWords.isEcho("пешком на машине или на транспорте", "Пешком, на машине, или на транспорте?"));
+        assertTrue(!VoiceWords.isEcho("на машине", "Пешком, на машине, или на транспорте?"));
+        assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("точно туда", 1));
+    }
+
+    @Test
+    public void phoneCompassAlignsHeadWhileStanding() {
+        HeadingFusion f = new HeadingFusion();
+        for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
+        f.onPhoneCompass(200, 2000); // standing, phone in hand points 200
+        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 2000));
+        f.onHead(40, 2100); // head turns right 30
+        assertEquals(230, f.heading(HeadingFusion.MODE_HEAD, 2100));
+        // walking: GPS course wins and the compass may not override it for a minute
+        for (int t = 2200; t <= 5000; t += 100) f.onHead(40, t);
+        f.onCourse(100, 5, 4900);
+        f.onCourse(100, 5, 5000);
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 5000));
+        f.onPhoneCompass(300, 6000);
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 6000));
+    }
+
+    @Test
+    public void compassAlignsOnceAndTouchNudgeIsKeptOut() {
+        HeadingFusion f = new HeadingFusion();
+        for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
+        f.onPhoneCompass(200, 2000);
+        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 2000));
+        // head turns, phone stays: the compass must not pull the map back
+        for (int t = 2100; t <= 6000; t += 100) f.onHead(70, t);
+        f.onPhoneCompass(200, 6000);
+        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6000));
+        // a temple swipe nudges the glasses by 8 deg: map holds, then the nudge stays out
+        f.hold(6100);
+        f.onHead(78, 6200);
+        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6300));
+        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 7200));
+        f.onHead(88, 7300); // real head turn afterwards still turns the map
+        assertEquals(270, f.heading(HeadingFusion.MODE_HEAD, 7300));
+    }
+
+    @Test
+    public void headPitchMovesCameraWithDeadZone() {
+        PitchCamera p = new PitchCamera();
+        long t = 0;
+        p.onPitch(-10, t);
+        for (int i = 0; i < 50; i++) p.onPitch(-10 + (i % 2 == 0 ? 2 : -2), t += 20); // walking bob
+        assertEquals(45, Math.round(p.tilt(45)));
+        for (int i = 0; i < 50; i++) p.onPitch(5, t += 20); // look up 15 deg
+        assertTrue(p.tilt(45) < 35);
+        for (int i = 0; i < 50; i++) p.onPitch(-30, t += 20); // look down 20 deg
+        assertTrue(p.tilt(45) > 60);
+    }
+}
