@@ -3,7 +3,6 @@ package kz.rokid.navbridge;
 import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothDevice;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
@@ -169,9 +168,6 @@ public class MainActivity extends Activity {
         check(sb, btOn, btOn ? "Bluetooth включён" : "Bluetooth выключен: включите его");
         check(sb, perm, perm ? "Разрешение «Устройства поблизости» есть"
                 : "Нет разрешения «Устройства поблизости»: Настройки → Приложения → Мост навигации → Разрешения");
-        boolean paired = isGlassesPaired(adapter);
-        if (paired) check(sb, true, "Очки Rokid сопряжены с телефоном");
-        else sb.append("\n⚠️ Не вижу в Bluetooth телефона устройства с именем Rokid");
         check(sb, BridgeService.running, BridgeService.running ? "Мост запущен" : "Мост остановлен: нажмите «Запустить мост»");
         if (BridgeService.running) {
             check(sb, BridgeService.glassesConnected, "Очки: " + BridgeService.statusGlasses);
@@ -185,19 +181,6 @@ public class MainActivity extends Activity {
     private static void check(StringBuilder sb, boolean ok, String text) {
         if (sb.length() > 0) sb.append('\n');
         sb.append(ok ? "✅ " : "❌ ").append(text);
-    }
-
-    private boolean isGlassesPaired(BluetoothAdapter adapter) {
-        try {
-            if (adapter == null) return false;
-            for (BluetoothDevice d : adapter.getBondedDevices()) {
-                String n = d.getName();
-                if (n != null && n.toLowerCase(Locale.ROOT).contains("rokid")) return true;
-            }
-        } catch (SecurityException ignored) {
-            // no permission: the permission line already says so
-        }
-        return false;
     }
 
     private void askPermissions() {
