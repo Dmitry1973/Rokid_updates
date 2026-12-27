@@ -23,8 +23,12 @@ final class GlassesLink {
         /** Called on the link thread. */
         void onGlassesMessage(NavMessage m);
 
-        /** Called on the link thread. */
-        void onGlassesState(boolean connected);
+        /**
+         * Called on the link thread.
+         *
+         * @param detail human-readable state in Russian for the status screen
+         */
+        void onGlassesState(boolean connected, String detail);
     }
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -35,6 +39,7 @@ final class GlassesLink {
     private volatile BluetoothSocket socket;
     private volatile OutputStream out;
     private Thread thread;
+    private volatile int attempts;
 
     GlassesLink(Listener listener) {
         this.listener = listener;
@@ -89,36 +94,85 @@ final class GlassesLink {
         while (running) {
             String addr = address;
             BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-            if (addr == null || adapter == null || !adapter.isEnabled()) {
+            if (adapter == null) {
+                listener.onGlassesState(false, "на телефоне нет Bluetooth");
+                sleep(5000);
+                continue;
+            }
+            if (!adapter.isEnabled()) {
+                listener.onGlassesState(false, "Bluetooth на телефоне выключен");
                 sleep(3000);
                 continue;
             }
+            if (addr == null) {
+                listener.onGlassesState(false, "очки не выбраны в списке");
+                sleep(3000);
+                continue;
+            }
+            attempts++;
+            String error;
             try {
                 BluetoothDevice dev = adapter.getRemoteDevice(addr);
-                BluetoothSocket s = dev.createRfcommSocketToServiceRecord(NavKeys.SPP_UUID);
                 adapter.cancelDiscovery();
-                s.connect();
+                BluetoothSocket s = connect(dev);
                 socket = s;
                 out = s.getOutputStream();
-                listener.onGlassesState(true);
+                attempts = 0;
+                listener.onGlassesState(true, "подключены");
                 BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
                 String line;
                 while (running && (line = in.readLine()) != null) {
                     NavMessage m = NavMessage.decode(line);
                     if (m != null) listener.onGlassesMessage(m);
                 }
+                error = "связь прервалась";
             } catch (IOException e) {
-                // glasses app not running or out of range: retry below
+                error = "не отвечают (" + shortMessage(e) + "). Открыто ли приложение «Навигация» на очках?";
             } catch (SecurityException e) {
-                // Bluetooth permission not granted yet
+                error = "нет разрешения «Устройства поблизости» для моста";
             } catch (IllegalArgumentException e) {
-                // bad address
+                error = "неверный адрес устройства";
             }
-            boolean was = out != null;
             closeSocket();
-            if (was) listener.onGlassesState(false);
+            if (running) listener.onGlassesState(false, "попытка " + attempts + ": " + error);
             sleep(4000);
         }
+    }
+
+    /** Secure RFCOMM first, then insecure (some firmwares refuse one of them). */
+    private BluetoothSocket connect(BluetoothDevice dev) throws IOException {
+        IOException first;
+        BluetoothSocket s = dev.createRfcommSocketToServiceRecord(NavKeys.SPP_UUID);
+        try {
+            s.connect();
+            return s;
+        } catch (IOException e) {
+            first = e;
+            try {
+                s.close();
+            } catch (IOException ignored) {
+                // closing a failed socket
+            }
+        }
+        if (!running) throw first;
+        BluetoothSocket s2 = dev.createInsecureRfcommSocketToServiceRecord(NavKeys.SPP_UUID);
+        try {
+            s2.connect();
+            return s2;
+        } catch (IOException e) {
+            try {
+                s2.close();
+            } catch (IOException ignored) {
+                // closing a failed socket
+            }
+            throw first;
+        }
+    }
+
+    private static String shortMessage(Exception e) {
+        String m = e.getMessage();
+        if (m == null || m.length() == 0) return e.getClass().getSimpleName();
+        return m.length() > 80 ? m.substring(0, 80) : m;
     }
 
     private void closeSocket() {

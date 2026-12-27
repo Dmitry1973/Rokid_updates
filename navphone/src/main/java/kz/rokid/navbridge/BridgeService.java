@@ -49,6 +49,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static volatile String statusGlasses = "—";
     static volatile String statusGuidance = "—";
     static volatile boolean running;
+    static volatile boolean glassesConnected;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Guidance guidance = new Guidance();
@@ -78,7 +79,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         glasses.start();
         startGps();
         handler.postDelayed(tick, SEND_EVERY_MS);
-        statusGlasses = "поиск очков…";
+        statusGlasses = "подключаюсь…";
     }
 
     @Override
@@ -101,6 +102,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     @Override
     public void onDestroy() {
         running = false;
+        glassesConnected = false;
         handler.removeCallbacksAndMessages(null);
         if (lm != null) {
             try {
@@ -215,11 +217,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     @Override
-    public void onGlassesState(final boolean connected) {
+    public void onGlassesState(final boolean connected, final String detail) {
         handler.post(new Runnable() {
             @Override
             public void run() {
-                statusGlasses = connected ? "подключены" : "поиск очков… (откройте «Навигация» на очках)";
+                glassesConnected = connected;
+                statusGlasses = detail;
                 updateNotification();
                 if (connected) sendNow();
             }
@@ -289,8 +292,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void updateNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID, buildNotification("Очки: " + statusGlasses + " · OsmAnd: "
-                    + (OsmAndLink.STATE_OK.equals(osmand.state()) ? "ок" : "нет")));
+            nm.notify(NOTIFICATION_ID, buildNotification("Очки: " + (glassesConnected ? "подключены" : "нет связи")
+                    + " · OsmAnd: " + (OsmAndLink.STATE_OK.equals(osmand.state()) ? "подключён" : "нет")));
         }
     }
 

@@ -15,26 +15,32 @@ import kz.rokid.navshared.NavMessage;
 
 /**
  * Bluetooth RFCOMM server on the glasses. The phone bridge connects to {@link NavKeys#SPP_UUID}
- * and streams one {@link NavMessage} per line.
+ * and streams one {@link NavMessage} per line. Two listeners run side by side, secure and
+ * insecure, because the phone falls back to an insecure socket when the secure one fails.
  */
 final class PhoneLink {
 
     interface Listener {
-        /** Called on the link thread. */
+        /** Called on a link thread. */
         void onPhoneMessage(NavMessage m);
 
-        /** Called on the link thread. */
-        void onPhoneState(boolean connected, String problem);
+        /**
+         * Called on a link thread.
+         *
+         * @param detail Russian diagnostic lines for the HUD when not connected, may be null
+         */
+        void onPhoneState(boolean connected, String detail);
     }
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
 
     private final Listener listener;
     private volatile boolean running;
-    private volatile BluetoothServerSocket server;
-    private volatile BluetoothSocket socket;
     private volatile OutputStream out;
-    private Thread thread;
+    private volatile BluetoothSocket client;
+    private final Acceptor secure = new Acceptor(true);
+    private final Acceptor insecure = new Acceptor(false);
+    private volatile int connections;
 
     PhoneLink(Listener listener) {
         this.listener = listener;
@@ -43,19 +49,15 @@ final class PhoneLink {
     void start() {
         if (running) return;
         running = true;
-        thread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                loop();
-            }
-        }, "phone-link");
-        thread.start();
+        secure.start();
+        insecure.start();
     }
 
     void stop() {
         running = false;
-        closeQuietly();
-        if (thread != null) thread.interrupt();
+        secure.shutdown();
+        insecure.shutdown();
+        closeClient(client);
     }
 
     boolean send(NavMessage m) {
@@ -72,89 +74,138 @@ final class PhoneLink {
         }
     }
 
-    private void loop() {
-        while (running) {
-            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-            if (adapter == null) {
-                listener.onPhoneState(false, "нет Bluetooth");
-                sleep(5000);
-                continue;
+    /** Diagnostic text shown on the HUD while no phone is connected. */
+    private String diagnostics() {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null) return "Нет Bluetooth на очках";
+        if (!adapter.isEnabled()) return "Bluetooth на очках выключен";
+        String name;
+        try {
+            name = adapter.getName();
+        } catch (SecurityException e) {
+            name = null;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("Очки: ").append(name == null ? "?" : name);
+        sb.append("\nЖду мост: ").append(secure.state).append(" / ").append(insecure.state);
+        if (connections > 0) sb.append("\nПодключений было: ").append(connections);
+        sb.append("\nЗапустите «Мост навигации» на телефоне");
+        return sb.toString();
+    }
+
+    private void report() {
+        if (out == null) listener.onPhoneState(false, diagnostics());
+    }
+
+    private void handle(BluetoothSocket s) {
+        // a new phone connection replaces the old one
+        BluetoothSocket old = client;
+        client = s;
+        closeClient(old);
+        try {
+            OutputStream o = s.getOutputStream();
+            out = o;
+            connections++;
+            listener.onPhoneState(true, null);
+            send(new NavMessage(NavMessage.TYPE_HELLO).put(NavKeys.VERSION, NavMessage.VERSION));
+            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
+            String line;
+            while (running && (line = in.readLine()) != null) {
+                NavMessage m = NavMessage.decode(line);
+                if (m != null) listener.onPhoneMessage(m);
             }
-            if (!adapter.isEnabled()) {
-                listener.onPhoneState(false, "Bluetooth выключен");
-                sleep(3000);
-                continue;
-            }
-            try {
-                if (server == null) server = adapter.listenUsingRfcommWithServiceRecord(NavKeys.SPP_NAME, NavKeys.SPP_UUID);
-                BluetoothSocket s = server.accept();
-                socket = s;
-                out = s.getOutputStream();
-                listener.onPhoneState(true, null);
-                send(new NavMessage(NavMessage.TYPE_HELLO).put(NavKeys.VERSION, NavMessage.VERSION));
-                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
-                String line;
-                while (running && (line = in.readLine()) != null) {
-                    NavMessage m = NavMessage.decode(line);
-                    if (m != null) listener.onPhoneMessage(m);
-                }
-            } catch (IOException e) {
-                // phone gone; listen again
-                closeServerIfBroken();
-            } catch (SecurityException e) {
-                listener.onPhoneState(false, "нет разрешения Bluetooth");
-                sleep(5000);
-            }
-            closeClient();
-            if (running) listener.onPhoneState(false, null);
-            sleep(500);
+        } catch (IOException e) {
+            // phone gone
+        }
+        if (client == s) {
+            client = null;
+            out = null;
+            closeClient(s);
+            if (running) report();
         }
     }
 
-    private void closeServerIfBroken() {
-        BluetoothServerSocket sv = server;
-        if (socket == null && sv != null) {
-            // accept() failed rather than the client: reopen the server socket
-            try {
-                sv.close();
-            } catch (IOException ignored) {
-                // closing anyway
-            }
-            server = null;
+    private static void closeClient(BluetoothSocket s) {
+        if (s == null) return;
+        try {
+            s.close();
+        } catch (IOException ignored) {
+            // already closed
         }
     }
 
-    private void closeClient() {
-        out = null;
-        BluetoothSocket s = socket;
-        socket = null;
-        if (s != null) {
-            try {
-                s.close();
-            } catch (IOException ignored) {
-                // already closed
-            }
-        }
-    }
-
-    private void closeQuietly() {
-        closeClient();
-        BluetoothServerSocket sv = server;
-        server = null;
-        if (sv != null) {
-            try {
-                sv.close();
-            } catch (IOException ignored) {
-                // already closed
-            }
-        }
-    }
-
-    private void sleep(long ms) {
+    private static void pause(long ms) {
         try {
             Thread.sleep(ms);
         } catch (InterruptedException ignored) {
-            // stop() interrupts the wait
+            // shutdown interrupts the wait
+        }
+    }
+
+    /** One listening socket (secure or insecure) with its own accept loop. */
+    private final class Acceptor extends Thread {
+        private final boolean isSecure;
+        private volatile BluetoothServerSocket server;
+        volatile String state = "…";
+
+        Acceptor(boolean isSecure) {
+            super(isSecure ? "phone-link-secure" : "phone-link-insecure");
+            this.isSecure = isSecure;
+        }
+
+        void shutdown() {
+            interrupt();
+            BluetoothServerSocket sv = server;
+            server = null;
+            if (sv != null) {
+                try {
+                    sv.close();
+                } catch (IOException ignored) {
+                    // already closed
+                }
+            }
+        }
+
+        @Override
+        public void run() {
+            String label = isSecure ? "защищ." : "обычн.";
+            while (running) {
+                BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                if (adapter == null || !adapter.isEnabled()) {
+                    state = label + " нет BT";
+                    report();
+                    pause(3000);
+                    continue;
+                }
+                try {
+                    if (server == null) {
+                        server = isSecure
+                                ? adapter.listenUsingRfcommWithServiceRecord(NavKeys.SPP_NAME, NavKeys.SPP_UUID)
+                                : adapter.listenUsingInsecureRfcommWithServiceRecord(NavKeys.SPP_NAME, NavKeys.SPP_UUID);
+                    }
+                    state = label + " ок";
+                    report();
+                    BluetoothSocket s = server.accept();
+                    handle(s);
+                } catch (IOException e) {
+                    state = label + " ошибка";
+                    BluetoothServerSocket sv = server;
+                    server = null;
+                    if (sv != null) {
+                        try {
+                            sv.close();
+                        } catch (IOException ignored) {
+                            // reopening below
+                        }
+                    }
+                    report();
+                    pause(2000);
+                } catch (SecurityException e) {
+                    state = label + " нет разрешения";
+                    report();
+                    pause(5000);
+                }
+            }
         }
     }
 }

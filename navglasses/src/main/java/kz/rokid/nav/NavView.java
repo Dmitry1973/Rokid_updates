@@ -67,12 +67,20 @@ final class NavView extends View {
         String modeName = mode == MODE_DRIVE ? "АВТО" : "ПЕШКОМ";
         if (menuOpen) {
             drawMenu(c);
+        } else if (linked && last == null) {
+            header(c, modeName, "");
+            big(c, "Телефон найден", 120);
+            line(c, "жду данные от моста…", 170, 30, DIM, false);
         } else if (!linked || last == null) {
             header(c, modeName, "");
             big(c, "Нет связи", 120);
             line(c, "с телефоном", 170, 34, GREEN, false);
-            line(c, linkProblem != null ? linkProblem : "Запустите «Мост навигации»", 230, 24, DIM, false);
-            line(c, "на телефоне", 262, 24, DIM, false);
+            float y = 225;
+            String detail = linkProblem != null ? linkProblem : "Запустите «Мост навигации»\nна телефоне";
+            for (String l : detail.split("\n")) {
+                line(c, l, y, 22, DIM, false);
+                y += 30;
+            }
         } else {
             String osm = last.get(NavKeys.OSMAND, "wait");
             if (last.getBool(NavKeys.ARRIVED)) {

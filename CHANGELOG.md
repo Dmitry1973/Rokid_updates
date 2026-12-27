@@ -1,5 +1,13 @@
 # Changelog
 
+## Navigation 0.1.1 + Nav bridge 0.1.1 (2026-12-27)
+- First device test showed «Нет связи с телефоном» with no way to tell why. The bridge screen
+  now shows a checklist (Bluetooth on, "Nearby devices" permission, glasses selected, bridge
+  running, glasses link with attempt number and error text, OsmAnd link).
+- Bridge tries a secure RFCOMM socket first, then an insecure one; the glasses listen on both.
+- Glasses show their Bluetooth name, listener state and connection count while waiting, and
+  «Телефон найден, жду данные» once the phone connects.
+
 ## Navigation 0.1 + Nav bridge 0.1 (2026-12-14)
 - New glasses app «Навигация» (`navglasses`, `kz.rokid.nav`): turn-by-turn HUD with Walk and
   Drive layouts (maneuver arrow, distance, maneuver text, street, remaining distance/time or

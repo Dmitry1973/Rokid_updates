@@ -172,8 +172,44 @@ public class MainActivity extends Activity {
 
     private void renderStatus() {
         startStop.setText(BridgeService.running ? "Остановить мост" : "Запустить мост");
-        status.setText(String.format(Locale.US, "Очки: %s\nOsmAnd: %s\nПодсказка: %s",
-                BridgeService.statusGlasses, BridgeService.statusOsmAnd, BridgeService.statusGuidance));
+        StringBuilder sb = new StringBuilder();
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        boolean btOn = adapter != null && adapter.isEnabled();
+        boolean perm = Build.VERSION.SDK_INT < 31
+                || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        String saved = getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).getString(BridgeService.PREF_ADDRESS, null);
+        check(sb, btOn, btOn ? "Bluetooth включён" : "Bluetooth выключен: включите его");
+        check(sb, perm, perm ? "Разрешение «Устройства поблизости» есть"
+                : "Нет разрешения «Устройства поблизости»: Настройки → Приложения → Мост навигации → Разрешения");
+        check(sb, saved != null, saved != null ? "Очки выбраны: " + deviceName(adapter, saved)
+                : "Очки не выбраны в списке выше");
+        check(sb, BridgeService.running, BridgeService.running ? "Мост запущен" : "Мост остановлен: нажмите «Запустить мост»");
+        if (BridgeService.running) {
+            check(sb, BridgeService.glassesConnected, "Очки: " + BridgeService.statusGlasses);
+            boolean osmOk = BridgeService.statusOsmAnd.startsWith("подключён");
+            check(sb, osmOk, "OsmAnd: " + BridgeService.statusOsmAnd);
+            sb.append("\nПодсказка: ").append(BridgeService.statusGuidance);
+        }
+        status.setText(sb.toString());
+    }
+
+    private static void check(StringBuilder sb, boolean ok, String text) {
+        if (sb.length() > 0) sb.append('\n');
+        sb.append(ok ? "✅ " : "❌ ").append(text);
+    }
+
+    private String deviceName(BluetoothAdapter adapter, String addr) {
+        try {
+            if (adapter != null) {
+                String n = adapter.getRemoteDevice(addr).getName();
+                if (n != null) return n + " (" + addr + ")";
+            }
+        } catch (SecurityException ignored) {
+            // no permission to read the name
+        } catch (IllegalArgumentException ignored) {
+            // bad address
+        }
+        return addr;
     }
 
     private void fillDevices() {
