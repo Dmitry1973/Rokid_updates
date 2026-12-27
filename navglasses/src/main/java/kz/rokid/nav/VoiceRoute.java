@@ -174,6 +174,11 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     void onGoResult(NavMessage m) {
         // a late answer after our own timeout still counts: the route may well be built
+        String rq = m.get(NavKeys.REQUEST, "");
+        if (rq.length() > 0 && !rq.equals(String.valueOf(goAttempt))) {
+            android.util.Log.i("NavVoice", "go result for old request " + rq + " ignored");
+            return;
+        }
         if (state != START && !(state == RESULT && timedOut)) {
             android.util.Log.i("NavVoice", "go result ignored in state " + state);
             return;
@@ -309,6 +314,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         host.voiceChanged();
         timedOut = false;
         final int attempt = ++goAttempt;
+        go.put(NavKeys.REQUEST, String.valueOf(attempt));
         if (!link.send(go)) failed("Нет связи с телефоном");
         // the phone waits up to ~2 + 24 s for OsmAnd; a stale timer of an earlier attempt
         // must not fail this one

@@ -394,6 +394,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
     private void goFromGlasses(NavMessage m) {
+        final String req = m.get(NavKeys.REQUEST, "");
         final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
         final boolean coords = m.has(NavKeys.LAT);
         final double lat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
@@ -401,20 +402,20 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
         if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
-            openTransit(coords, lat, lon, query);
+            openTransit(req, coords, lat, lon, query);
             return;
         }
         if (osmand.installedPackage() == null) {
-            goResult(false, "OsmAnd не установлен");
+            goResult(req, false, "OsmAnd не установлен");
             return;
         }
         if (!OsmAndLink.STATE_OK.equals(osmand.state())) {
-            goResult(false, "Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»");
+            goResult(req, false, "Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»");
             return;
         }
         final Location here = bestLocation();
         if (!coords && here == null) {
-            goResult(false, "Нет координат телефона");
+            goResult(req, false, "Нет координат телефона");
             return;
         }
         final double oldLat = destLat;
@@ -432,16 +433,16 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 boolean ok = coords ? osmand.navigate(name, lat, lon, profile)
                         : osmand.navigateSearch(query, profile, here.getLatitude(), here.getLongitude());
                 if (!ok) {
-                    goResult(false, "OsmAnd не принял запрос");
+                    goResult(req, false, "OsmAnd не принял запрос");
                     return;
                 }
-                checkRouteStarted(coords, lat, lon, oldLat, oldLon, 0);
+                checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, 0);
             }
         }, 2000);
     }
 
     /** Waits up to ~24 s for OsmAnd to show the new destination in getAppInfo. */
-    private void checkRouteStarted(final boolean coords, final double lat, final double lon,
+    private void checkRouteStarted(final String req, final boolean coords, final double lat, final double lon,
                                    final double oldLat, final double oldLon, final int tries) {
         handler.postDelayed(new Runnable() {
             @Override
@@ -453,11 +454,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 else if (coords) started = Geo.distance(dl, dn, lat, lon) < 300;
                 else started = Double.isNaN(oldLat) || Geo.distance(dl, dn, oldLat, oldLon) > 30;
                 if (started) {
-                    goResult(true, "OsmAnd ведёт к цели");
+                    goResult(req, true, "OsmAnd ведёт к цели");
                 } else if (tries < 7) {
-                    checkRouteStarted(coords, lat, lon, oldLat, oldLon, tries + 1);
+                    checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, tries + 1);
                 } else {
-                    goResult(false, "OsmAnd не начал маршрут. Разблокируйте телефон, откройте OsmAnd и повторите");
+                    goResult(req, false, "OsmAnd не начал маршрут. Разблокируйте телефон, откройте OsmAnd и повторите");
                 }
             }
         }, 3000);
@@ -476,7 +477,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     /** OsmAnd cannot route by public transport through its API: hand the trip to Google Maps. */
-    private void openTransit(boolean coords, double lat, double lon, String query) {
+    private void openTransit(String req, boolean coords, double lat, double lon, String query) {
         String dest;
         try {
             dest = coords ? String.format(java.util.Locale.US, "%.6f,%.6f", lat, lon)
@@ -495,16 +496,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         try {
             startActivity(i);
-            goResult(true, "Транспорт: маршрут открыт в Google Картах на телефоне");
+            goResult(req, true, "Транспорт: маршрут открыт в Google Картах на телефоне");
         } catch (Exception e) {
-            goResult(false, "Не удалось открыть Google Карты");
+            goResult(req, false, "Не удалось открыть Google Карты");
         }
     }
 
-    private void goResult(boolean ok, String text) {
+    private void goResult(String req, boolean ok, String text) {
         statusGuidance = "очки: " + text;
-        glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text));
-        android.util.Log.i("NavRoute", "go result " + ok + ": " + text);
+        glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text)
+                .put(NavKeys.REQUEST, req));
+        android.util.Log.i("NavRoute", "go " + req + " result " + ok + ": " + text);
     }
 
     // ---- OsmAnd ---------------------------------------------------------------------------

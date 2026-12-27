@@ -52,6 +52,8 @@ public final class NavKeys {
     public static final String MAP_ID = "id";
     /** Phone compass heading, degrees, sent only while the phone screen is on (in the hand). */
     public static final String PHONE_AZIMUTH = "az";
+    /** Request number of a go, echoed in its go result. */
+    public static final String REQUEST = "rq";
     /** Destination name, when OsmAnd's destination is the place chosen on the glasses. */
     public static final String DEST_NAME = "dn";
     /** Phone battery, percent. */
