@@ -594,6 +594,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (!Double.isNaN(posLat) && now - posAt < 30000) {
             msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
         }
+        android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+        if (bm != null) {
+            int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            if (pct > 0 && pct <= 100) msg.put(NavKeys.PHONE_BATTERY, pct);
+        }
         String om = osmProfile;
         if (om != null) msg.put(NavKeys.OSM_PROFILE, om);
         glasses.send(msg);

@@ -1,14 +1,17 @@
 package kz.rokid.navbridge;
 
 import android.Manifest;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.ParcelFileDescriptor;
 import android.speech.RecognitionListener;
+import android.speech.RecognitionService;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Base64;
@@ -16,6 +19,7 @@ import android.util.Base64;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.List;
 
 import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
@@ -45,10 +49,16 @@ final class PhoneAsr {
     private final Context context;
     private final Handler main;
     private final Sink sink;
+
+    // Bluetooth thread: writer of the current phrase. Writing goes through its own thread, so a
+    // recognizer that does not read the pipe can never block the Bluetooth link.
+    private volatile Writer writer;
+
+    // main thread only
+    private int session;
+    private boolean answered = true;
     private SpeechRecognizer recognizer;
-    private volatile OutputStream pipeOut;
     private ParcelFileDescriptor pipeIn;
-    private boolean answered;
 
     PhoneAsr(Context context, Handler main, Sink sink) {
         this.context = context;
@@ -60,99 +70,117 @@ final class PhoneAsr {
     void onGlassesMessage(final NavMessage m) {
         String t = m.type();
         if (NavMessage.TYPE_ASR_DATA.equals(t)) {
-            OutputStream o = pipeOut;
-            if (o == null) return;
+            Writer w = writer;
+            if (w == null) return;
             try {
-                o.write(Base64.decode(m.get(NavKeys.AUDIO, ""), Base64.NO_WRAP));
-            } catch (IOException e) {
-                closePipe();
+                w.add(Base64.decode(m.get(NavKeys.AUDIO, ""), Base64.NO_WRAP));
             } catch (IllegalArgumentException ignored) {
                 // broken chunk
             }
             return;
         }
-        final boolean start = NavMessage.TYPE_ASR_START.equals(t);
-        final int rate = m.getInt("r", 16000);
-        final boolean cancelled = m.getBool(NavKeys.CANCEL);
-        if (start) {
-            // open the pipe right away so no early audio chunk is lost
-            openPipe();
-        }
-        main.post(new Runnable() {
-            @Override
-            public void run() {
-                if (start) begin(rate);
-                else end(cancelled);
-            }
-        });
-    }
-
-    private synchronized void openPipe() {
-        closePipe();
-        try {
-            ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();
-            pipeIn = p[0];
-            pipeOut = new ParcelFileDescriptor.AutoCloseOutputStream(p[1]);
-        } catch (IOException e) {
-            pipeIn = null;
-            pipeOut = null;
-        }
-    }
-
-    private synchronized void closePipe() {
-        OutputStream o = pipeOut;
-        pipeOut = null;
-        if (o != null) {
+        if (NavMessage.TYPE_ASR_START.equals(t)) {
+            final int rate = m.getInt("r", 16000);
+            // open the pipe right away, so the first audio chunks queue up in it
+            ParcelFileDescriptor in = null;
+            Writer old = writer;
+            writer = null;
+            if (old != null) old.finish();
             try {
-                o.close();
-            } catch (IOException ignored) {
-                // already closed
+                ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();
+                in = p[0];
+                Writer w = new Writer(new ParcelFileDescriptor.AutoCloseOutputStream(p[1]));
+                w.start();
+                writer = w;
+            } catch (IOException e) {
+                in = null;
             }
+            final ParcelFileDescriptor readEnd = in;
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    begin(rate, readEnd);
+                }
+            });
+        } else if (NavMessage.TYPE_ASR_END.equals(t)) {
+            final boolean cancelled = m.getBool(NavKeys.CANCEL);
+            Writer w = writer;
+            writer = null;
+            if (w != null) w.finish(); // end of stream lets the recognizer finish
+            main.post(new Runnable() {
+                @Override
+                public void run() {
+                    end(cancelled);
+                }
+            });
         }
     }
 
-    private void begin(int rate) {
-        destroy();
+    private static void closeOut(OutputStream o) {
+        if (o == null) return;
+        try {
+            o.close();
+        } catch (IOException ignored) {
+            // already closed
+        }
+    }
+
+    /** Main thread: a new phrase; any earlier one is dropped without an answer. */
+    private void begin(int rate, ParcelFileDescriptor readEnd) {
+        releaseSession();
+        final int my = ++session;
         answered = false;
+        pipeIn = readEnd;
         if (Build.VERSION.SDK_INT < 33) {
-            fail("Нужен Android 13+ на телефоне");
+            fail(my, "Нужен Android 13+ на телефоне");
             return;
         }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            fail("Разрешите микрофон в «Мосте навигации»");
+            fail(my, "Разрешите микрофон в «Мосте навигации»");
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            fail("На телефоне нет распознавания речи");
+            fail(my, "На телефоне нет распознавания речи");
             return;
         }
-        if (pipeIn == null) {
-            fail("Ошибка канала звука");
+        if (readEnd == null) {
+            fail(my, "Ошибка канала звука");
             return;
         }
         try {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(context);
-            recognizer.setRecognitionListener(new Listener());
+            ComponentName google = googleService();
+            recognizer = google != null ? SpeechRecognizer.createSpeechRecognizer(context, google)
+                    : SpeechRecognizer.createSpeechRecognizer(context);
+            recognizer.setRecognitionListener(new Listener(my));
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-            i.putExtra(EXTRA_AUDIO_SOURCE, pipeIn);
+            i.putExtra(EXTRA_AUDIO_SOURCE, readEnd);
             i.putExtra(EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
             i.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, ENCODING_PCM_16BIT);
             i.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, rate);
             recognizer.startListening(i);
-            status = "слушаю очки…";
+            status = "слушаю очки" + (google != null ? " (Google)" : "") + "…";
         } catch (RuntimeException e) {
-            fail("Распознавание не запустилось: " + e.getClass().getSimpleName());
+            fail(my, "Распознавание не запустилось: " + e.getClass().getSimpleName());
         }
+        // the glasses stop after at most 10 s of audio; answer by 25 s whatever happens
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                fail(my, "Распознавание не ответило");
+            }
+        }, 25000);
     }
 
+    /** Main thread: the glasses stopped sending audio. */
     private void end(boolean cancelled) {
-        closePipe(); // end of stream lets the recognizer finish
+        if (answered) return;
         if (cancelled) {
             answered = true;
-            destroy();
+            releaseSession();
+            status = "отменено на очках";
             return;
         }
         if (recognizer != null) {
@@ -162,15 +190,26 @@ final class PhoneAsr {
                 // finishing anyway
             }
         }
-        main.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (!answered) fail("Распознавание не ответило");
-            }
-        }, 10000);
     }
 
-    void destroy() {
+    /** Google's recognizer understands EXTRA_AUDIO_SOURCE; prefer it when installed. */
+    private ComponentName googleService() {
+        try {
+            List<ResolveInfo> list = context.getPackageManager()
+                    .queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE), 0);
+            for (ResolveInfo ri : list) {
+                if (ri.serviceInfo != null && "com.google.android.googlequicksearchbox".equals(ri.serviceInfo.packageName)) {
+                    return new ComponentName(ri.serviceInfo.packageName, ri.serviceInfo.name);
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // default recognizer
+        }
+        return null;
+    }
+
+    /** Frees the recognizer and our read end of the pipe. */
+    private void releaseSession() {
         if (recognizer != null) {
             try {
                 recognizer.destroy();
@@ -189,20 +228,68 @@ final class PhoneAsr {
         }
     }
 
-    private void result(String text) {
-        if (answered) return;
+    void destroy() {
+        answered = true;
+        session++;
+        releaseSession();
+        Writer w = writer;
+        writer = null;
+        if (w != null) w.finish();
+    }
+
+    /** Feeds one phrase into the pipe on its own thread; closing it ends the stream. */
+    private static final class Writer extends Thread {
+        private static final byte[] END = new byte[0];
+        private final java.util.concurrent.LinkedBlockingQueue<byte[]> queue =
+                new java.util.concurrent.LinkedBlockingQueue<byte[]>(400); // ~40 s of audio
+        private final OutputStream out;
+
+        Writer(OutputStream out) {
+            super("asr-writer");
+            setDaemon(true);
+            this.out = out;
+        }
+
+        void add(byte[] b) {
+            queue.offer(b); // dropped if the recognizer stopped reading long ago
+        }
+
+        void finish() {
+            queue.clear();
+            queue.offer(END);
+        }
+
+        @Override
+        public void run() {
+            try {
+                while (true) {
+                    byte[] b = queue.take();
+                    if (b == END) break;
+                    out.write(b);
+                }
+            } catch (IOException ignored) {
+                // recognizer closed its end; its callback reports the error
+            } catch (InterruptedException ignored) {
+                // stopping
+            }
+            closeOut(out);
+        }
+    }
+
+    private void result(int my, String text) {
+        if (my != session || answered) return;
         answered = true;
         status = "распознано: «" + text + "»";
         sink.sendToGlasses(new NavMessage(NavMessage.TYPE_ASR_RESULT).put(NavKeys.TEXT, text));
-        destroy();
+        releaseSession();
     }
 
-    private void fail(String why) {
-        if (answered) return;
+    private void fail(int my, String why) {
+        if (my != session || answered) return;
         answered = true;
         status = "ошибка: " + why;
         sink.sendToGlasses(new NavMessage(NavMessage.TYPE_ASR_RESULT).put(NavKeys.ERROR, why));
-        destroy();
+        releaseSession();
     }
 
     private static String errorText(int e) {
@@ -227,17 +314,23 @@ final class PhoneAsr {
     }
 
     private final class Listener implements RecognitionListener {
+        private final int my;
+
+        Listener(int my) {
+            this.my = my;
+        }
+
         @Override
         public void onResults(Bundle results) {
             ArrayList<String> list = results == null ? null
                     : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-            if (list == null || list.isEmpty() || list.get(0).trim().isEmpty()) fail("Не расслышал");
-            else result(list.get(0).trim());
+            if (list == null || list.isEmpty() || list.get(0).trim().isEmpty()) fail(my, "Не расслышал");
+            else result(my, list.get(0).trim());
         }
 
         @Override
         public void onError(int error) {
-            fail(errorText(error));
+            fail(my, errorText(error));
         }
 
         @Override public void onReadyForSpeech(Bundle params) { }

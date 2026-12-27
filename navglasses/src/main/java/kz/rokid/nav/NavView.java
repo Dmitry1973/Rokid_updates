@@ -54,6 +54,8 @@ final class NavView extends View {
     /** Walk / drive follows OsmAnd's active profile. */
     boolean modeAuto = true;
     String osmProfile;
+    private long batteryAt;
+    private int glassesBattery = -1;
     int tilt = MapRenderer.DEFAULT_TILT;
     int rotateMode = kz.rokid.navshared.HeadingFusion.MODE_HEAD;
     final kz.rokid.navshared.HeadingFusion fusion = new kz.rokid.navshared.HeadingFusion();
@@ -90,6 +92,7 @@ final class NavView extends View {
                     mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000, tilt,
                     fusion.source());
         }
+        if ((voice == null || !voice.isOpen()) && !menuOpen) drawBattery(c, now);
         if (voice != null && voice.isOpen()) {
             drawVoice(c);
         } else if (menuOpen) {
@@ -218,6 +221,30 @@ final class NavView extends View {
         text.setTextSize(24);
         text.setColor(DIM);
         c.drawText("км/ч", 16 + vw + 8, y, text);
+    }
+
+    /** Small battery line under the header, right side: glasses and phone. */
+    private void drawBattery(Canvas c, long now) {
+        if (now - batteryAt > 30000) {
+            batteryAt = now;
+            android.content.Intent b = getContext().registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            if (b != null) {
+                int level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+                int scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                glassesBattery = level >= 0 && scale > 0 ? level * 100 / scale : -1;
+            }
+        }
+        int phone = last == null ? -1 : last.getInt(NavKeys.PHONE_BATTERY, -1);
+        if (glassesBattery < 0 && phone < 0) return;
+        String s = (glassesBattery >= 0 ? "очки " + glassesBattery + "%" : "")
+                + (glassesBattery >= 0 && phone >= 0 ? " · " : "")
+                + (phone >= 0 ? "тел " + phone + "%" : "");
+        text.setTypeface(normal);
+        text.setTextSize(17);
+        boolean low = (glassesBattery >= 0 && glassesBattery <= 15) || (phone >= 0 && phone <= 15);
+        text.setColor(low ? GREEN : FAINT);
+        c.drawText(s, 464 - text.measureText(s), 54, text);
     }
 
     private void header(Canvas c, String left, String right) {

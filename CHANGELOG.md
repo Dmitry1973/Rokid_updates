@@ -1,5 +1,14 @@
 # Changelog
 
+## Navigation 0.5.3 + Nav bridge 0.5.2 (2026-12-27)
+- Voice route always failed with «Ошибка канала звука»: the bridge closed the audio pipe it
+  had just opened. Phone recognition rewritten with one session per phrase (stale callbacks
+  and timeouts of an earlier phrase are ignored), pipe writes on their own thread so a
+  recognizer that does not read can never block the Bluetooth link, Google's recognizer
+  preferred when installed, 25 s answer timeout.
+- Battery of the glasses and the phone under the header («очки 80% · тел 65%»), brighter at
+  15 % and below.
+
 ## Navigation 0.5.2 (2026-12-27)
 - Voice route test started a Telegram audiobook on the phone and opened other things. Fixes:
   the glasses' own speech recognizer is no longer used (on the Rokid it can be the stock

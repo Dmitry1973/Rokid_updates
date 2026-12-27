@@ -50,6 +50,8 @@ public final class NavKeys {
     public static final String COURSE = "crs";
     /** Map region id ("mb" / "me" messages). */
     public static final String MAP_ID = "id";
+    /** Phone battery, percent. */
+    public static final String PHONE_BATTERY = "pb";
     /** Active OsmAnd profile key (pedestrian, car, bicycle, …), from its settings; absent if unknown. */
     public static final String OSM_PROFILE = "om";
     /** Glasses to phone (TYPE_MODE): "walk" or "drive". */
