@@ -146,11 +146,9 @@ tap. A route never starts without a place shown on the glasses and chosen by voi
 
 ### Houses missing in OSM (bridge 0.5.17)
 OSM lacks many Aktau house numbers. If the exact house is not found there, the bridge asks
-the Android Geocoder on the phone (Google data, no key) and 2GIS (only with the user's own key,
-typed on the bridge screen; never stored in the repository or the APK). Options carry their
-source and distance; the user confirms one as usual. 2GIS demo key: Platform Manager → API
-Keys → Free Demo Key (one per account, 1 month, 1000 requests per service); longer use needs a
-paid key from 2GIS.
+the Android Geocoder on the phone (Google data, no key). Its house comes first, labelled
+«Google» with its distance; the user confirms it as usual. The 2GIS API (0.5.17–0.5.18) was
+removed in 0.5.19: it needs a registered key, which the user does not want.
 
 ## Auto-start
 

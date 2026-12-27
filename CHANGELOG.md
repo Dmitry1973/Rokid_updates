@@ -1,5 +1,9 @@
 # Changelog
 
+## Nav bridge 0.5.19 (2026-12-27)
+- 2GIS API search and the key field removed (the user will not register for a key). The
+  phone's Android Geocoder (Google data, no key) stays as the fallback for houses OSM lacks.
+
 ## Nav bridge 0.5.18 (2026-12-27)
 - 2GIS errors are logged by exception class only: a network exception message can contain the
   request URL, which carries the user's key.

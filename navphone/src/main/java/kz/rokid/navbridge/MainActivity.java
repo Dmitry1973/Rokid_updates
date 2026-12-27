@@ -98,27 +98,6 @@ public class MainActivity extends Activity {
         });
         root.addView(auto);
 
-        // 2GIS: houses OSM lacks. Only his own key (2GIS Platform Manager), stored on the phone.
-        TextView dgisLabel = new TextView(this);
-        dgisLabel.setText("Ключ 2ГИС (необязательно): поиск домов, которых нет в OSM");
-        root.addView(dgisLabel);
-        final EditText dgis = new EditText(this);
-        dgis.setSingleLine(true);
-        dgis.setHint("вставьте ключ из кабинета 2ГИС");
-        dgis.setText(getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).getString(BridgeService.PREF_DGIS_KEY, ""));
-        root.addView(dgis);
-        Button dgisSave = new Button(this);
-        dgisSave.setText("Сохранить ключ 2ГИС");
-        dgisSave.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit()
-                        .putString(BridgeService.PREF_DGIS_KEY, dgis.getText().toString().trim()).apply();
-                android.widget.Toast.makeText(MainActivity.this, "Ключ сохранён", android.widget.Toast.LENGTH_SHORT).show();
-            }
-        });
-        root.addView(dgisSave);
-
         battery = new Button(this);
         battery.setText("Снять ограничения батареи (для автозапуска)");
         battery.setOnClickListener(new View.OnClickListener() {
