@@ -37,6 +37,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     static final String ACTION_STOP = "kz.rokid.navbridge.STOP";
     static final String ACTION_GO = "kz.rokid.navbridge.GO";
+    /** Sent by the visible phone screen: re-enter the foreground with microphone access. */
+    static final String ACTION_FOREGROUND = "kz.rokid.navbridge.FOREGROUND";
     static final String EXTRA_QUERY = "q";
     static final String EXTRA_PROFILE = "p";
     static final String ACTION_AREA_DOWNLOAD = "kz.rokid.navbridge.AREA_DOWNLOAD";
@@ -68,6 +70,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Guidance guidance = new Guidance();
     private OsmAndLink osmand;
+    private PhoneAsr asr;
     private GlassesLink glasses;
     private LocationManager lm;
     private Location lastLocation;
@@ -131,9 +134,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onCreate() {
         super.onCreate();
         running = true;
-        startForeground(NOTIFICATION_ID, buildNotification("Запуск…"));
+        enterForeground(false);
         osmand = new OsmAndLink(this, handler, this);
         glasses = new GlassesLink(this);
+        asr = new PhoneAsr(this, handler, new PhoneAsr.Sink() {
+            @Override
+            public void sendToGlasses(NavMessage m) {
+                glasses.send(m);
+            }
+        });
         osmand.start();
         glasses.start();
         lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
@@ -164,14 +173,40 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 deleteArea(intent.getStringExtra(EXTRA_AREA_ID));
             } else if (ACTION_GO.equals(a)) {
                 go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
+            } else if (ACTION_FOREGROUND.equals(a)) {
+                enterForeground(true);
             }
         }
         return START_STICKY;
     }
 
+    /**
+     * Foreground with location, plus microphone when started from the visible phone screen:
+     * Android grants microphone access to a foreground service only if it was started while the
+     * app was visible. The microphone type is skipped at boot, where Android 15 forbids it.
+     */
+    private void enterForeground(boolean visible) {
+        Notification n = buildNotification(running && statusGlasses != null ? statusGlasses : "Запуск…");
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            startForeground(NOTIFICATION_ID, n);
+            return;
+        }
+        int type = 8; // ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (visible && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            type |= 128; // ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        }
+        try {
+            startForeground(NOTIFICATION_ID, n, type);
+        } catch (RuntimeException e) {
+            startForeground(NOTIFICATION_ID, n, 8);
+        }
+    }
+
     @Override
     public void onDestroy() {
         running = false;
+        if (asr != null) asr.destroy();
         glassesConnected = false;
         handler.removeCallbacksAndMessages(null);
         stopGps();
@@ -281,6 +316,115 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }, 1500);
     }
 
+    /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
+    private void goFromGlasses(NavMessage m) {
+        final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
+        final boolean coords = m.has(NavKeys.LAT);
+        final double lat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
+        final double lon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
+        final String query = m.get(NavKeys.QUERY, "");
+        final String name = m.get(NavKeys.NAME, query);
+        if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
+            openTransit(coords, lat, lon, query);
+            return;
+        }
+        if (osmand.installedPackage() == null) {
+            goResult(false, "OsmAnd не установлен");
+            return;
+        }
+        if (!OsmAndLink.STATE_OK.equals(osmand.state())) {
+            goResult(false, "Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»");
+            return;
+        }
+        final Location here = bestLocation();
+        if (!coords && here == null) {
+            goResult(false, "Нет координат телефона");
+            return;
+        }
+        final double oldLat = destLat;
+        final double oldLon = destLon;
+        bringOsmAndToFront();
+        statusGuidance = "очки: маршрут к «" + name + "»";
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                boolean ok = coords ? osmand.navigate(name, lat, lon, profile)
+                        : osmand.navigateSearch(query, profile, here.getLatitude(), here.getLongitude());
+                if (!ok) {
+                    goResult(false, "OsmAnd не принял запрос");
+                    return;
+                }
+                checkRouteStarted(coords, lat, lon, oldLat, oldLon, 0);
+            }
+        }, 2000);
+    }
+
+    /** Waits up to ~24 s for OsmAnd to show the new destination in getAppInfo. */
+    private void checkRouteStarted(final boolean coords, final double lat, final double lon,
+                                   final double oldLat, final double oldLon, final int tries) {
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                double dl = destLat;
+                double dn = destLon;
+                boolean started;
+                if (Double.isNaN(dl)) started = false;
+                else if (coords) started = Geo.distance(dl, dn, lat, lon) < 300;
+                else started = Double.isNaN(oldLat) || Geo.distance(dl, dn, oldLat, oldLon) > 30;
+                if (started) {
+                    goResult(true, "OsmAnd ведёт к цели");
+                } else if (tries < 7) {
+                    checkRouteStarted(coords, lat, lon, oldLat, oldLon, tries + 1);
+                } else {
+                    goResult(false, "OsmAnd не начал маршрут. Разблокируйте телефон, откройте OsmAnd и повторите");
+                }
+            }
+        }, 3000);
+    }
+
+    private void bringOsmAndToFront() {
+        String pkg = osmand.installedPackage();
+        Intent launch = pkg == null ? null : getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch == null) return;
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch); // works from the background only with "display over other apps"
+        } catch (Exception ignored) {
+            // OsmAnd may already be in front
+        }
+    }
+
+    /** OsmAnd cannot route by public transport through its API: hand the trip to Google Maps. */
+    private void openTransit(boolean coords, double lat, double lon, String query) {
+        String dest;
+        try {
+            dest = coords ? String.format(java.util.Locale.US, "%.6f,%.6f", lat, lon)
+                    : java.net.URLEncoder.encode(query, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            dest = query;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
+                "https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=" + dest));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getPackageManager().getPackageInfo("com.google.android.apps.maps", 0);
+            i.setPackage("com.google.android.apps.maps");
+        } catch (Exception ignored) {
+            // no Google Maps: any browser
+        }
+        try {
+            startActivity(i);
+            goResult(true, "Транспорт: маршрут открыт в Google Картах на телефоне");
+        } catch (Exception e) {
+            goResult(false, "Не удалось открыть Google Карты");
+        }
+    }
+
+    private void goResult(boolean ok, String text) {
+        statusGuidance = "очки: " + text;
+        glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text));
+    }
+
     // ---- OsmAnd ---------------------------------------------------------------------------
 
     /** Polls getAppInfo once a second; OsmAnd's turn callbacks alone are too sparse. */
@@ -379,11 +523,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     @Override
     public void onGlassesMessage(final NavMessage m) {
-        if (NavMessage.TYPE_GO.equals(m.type())) {
+        String type = m.type();
+        if (NavMessage.TYPE_ASR_START.equals(type) || NavMessage.TYPE_ASR_DATA.equals(type)
+                || NavMessage.TYPE_ASR_END.equals(type)) {
+            asr.onGlassesMessage(m);
+        } else if (NavMessage.TYPE_FIND.equals(type)) {
+            final String q = m.get(NavKeys.QUERY, "");
+            final Location here = bestLocation();
+            statusGuidance = "ищу место: " + q;
+            mapHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    glasses.send(PlaceFinder.find(q, here == null ? 0 : here.getLatitude(),
+                            here == null ? 0 : here.getLongitude()));
+                }
+            });
+        } else if (NavMessage.TYPE_GO.equals(type)) {
             handler.post(new Runnable() {
                 @Override
                 public void run() {
-                    go(m.get(NavKeys.QUERY), m.get(NavKeys.PROFILE, "pedestrian"));
+                    goFromGlasses(m);
                 }
             });
         } else if (NavMessage.TYPE_MODE.equals(m.type())) {

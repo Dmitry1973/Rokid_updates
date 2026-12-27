@@ -17,7 +17,10 @@ public final class NavMessage {
     public static final String TYPE_NAV = "nav";
     /** Glasses to phone: hello after connecting, carries the protocol version. */
     public static final String TYPE_HELLO = "hello";
-    /** Glasses to phone: start a route to a free-text query ("q") with a profile ("p"). */
+    /**
+     * Glasses to phone: start a route with a profile ("p": pedestrian, car or transit), either to
+     * coordinates (la/lo, name "nm") or to a free-text query ("q") that OsmAnd searches itself.
+     */
     public static final String TYPE_GO = "go";
 
     /** Phone to glasses: a new map region starts (id, origin la/lo). Followed by "mf" lines. */
@@ -31,7 +34,22 @@ public final class NavMessage {
     /** Glasses to phone: walk or drive mode, so the phone picks the routing profile. */
     public static final String TYPE_MODE = "mode";
 
-    public static final int VERSION = 2;
+    /** Glasses to phone: voice audio starts (16 kHz mono PCM16), phone recognizes it. */
+    public static final String TYPE_ASR_START = "as";
+    /** Glasses to phone: a chunk of voice audio, base64 in "au". */
+    public static final String TYPE_ASR_DATA = "ad";
+    /** Glasses to phone: voice audio ends ("x" = 1 when cancelled). */
+    public static final String TYPE_ASR_END = "ae";
+    /** Phone to glasses: recognized text "tx" or error "er". */
+    public static final String TYPE_ASR_RESULT = "asr";
+    /** Glasses to phone: look up a spoken place "q" near the phone. */
+    public static final String TYPE_FIND = "find";
+    /** Phone to glasses: places found for TYPE_FIND, "n" entries, see {@link NavKeys#placeName}. */
+    public static final String TYPE_PLACES = "pl";
+    /** Phone to glasses: outcome of TYPE_GO, "ok" flag and text "tx". */
+    public static final String TYPE_GO_RESULT = "gr";
+
+    public static final int VERSION = 3;
 
     private final Map<String, String> fields = new LinkedHashMap<String, String>();
 

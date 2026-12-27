@@ -67,6 +67,31 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   bottom; forward view = pinhole camera 18 m (walk) / 40 m (drive) above the ground,
   near plane 4 m, buildings extruded to OSM height or 9 m.
 
+## Voice route (0.4)
+
+Glasses menu → «Маршрут голосом». The glasses ask «Куда?», the phone looks the place up, the
+glasses list up to three places (nearest first) plus «Искать в OsmAnd», then ask «Пешком, на
+машине или на транспорте?». Every step also works with the ring (wheel = choose, press = yes,
+Back = stop); after two misheard answers the dialog stops listening and waits for the ring.
+
+- **Speech.** The glasses microphone is always used. If the glasses have an Android
+  `SpeechRecognizer`, it runs there. Otherwise the glasses record 16 kHz mono PCM (simple
+  energy VAD, max 10 s), stream it as base64 chunks (`as` / `ad` / `ae`), and the phone feeds
+  it to its own recognizer through `RecognizerIntent.EXTRA_AUDIO_SOURCE` (Android 13+), answering
+  with `asr`. The phone needs the microphone permission and a foreground service of type
+  microphone, which Android only grants when the service (re)starts while the bridge screen
+  is visible, so the bridge re-enters the foreground on every visit to its screen.
+  An all-zero recording is reported as «Микрофон занят» (stock Hi Rokid assistant).
+- **Prompts** go through the glasses `TextToSpeech` if a Russian voice exists; otherwise a beep.
+  Listening starts after the prompt ends.
+- **Places.** `find` → Nominatim, first inside ±0.2° of the phone, then anywhere → `pl`.
+- **Start.** `go` with la/lo/nm (or q for OsmAnd's own search) and p. Walk and car call
+  OsmAnd `navigate` (AIDL code FIRST_CALL_TRANSACTION + 31) after bringing OsmAnd to the front;
+  OsmAnd handles it only while its map screen exists, and a background app may open OsmAnd only
+  with «Поверх других приложений». The bridge then watches `getAppInfo` for the new destination
+  (up to ~24 s) and answers `gr`. OsmAnd's API accepts only car, bicycle and pedestrian, so
+  «транспорт» opens Google Maps transit directions on the phone instead.
+
 ## Auto-start
 
 `BootReceiver` starts the service on `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` and

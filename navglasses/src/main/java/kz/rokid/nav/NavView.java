@@ -50,6 +50,7 @@ final class NavView extends View {
     private final MapRenderer renderer = new MapRenderer();
     final List<String> menuItems = new ArrayList<String>();
     int menuIndex;
+    VoiceRoute voice;
 
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shape = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -74,14 +75,16 @@ final class NavView extends View {
         boolean stale = last == null || now - lastAt > STALE_MS;
 
         String modeName = mode == MODE_DRIVE ? "АВТО" : "ПЕШКОМ";
-        if (!menuOpen && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
+        if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), last.getInt(NavKeys.COURSE, -1),
                     mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
                     mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000);
         }
-        if (menuOpen) {
+        if (voice != null && voice.isOpen()) {
+            drawVoice(c);
+        } else if (menuOpen) {
             drawMenu(c);
         } else if (linked && last == null) {
             header(c, modeName, "");
@@ -278,6 +281,34 @@ final class NavView extends View {
         if (a == null) return b == null ? "" : b;
         if (b == null) return a;
         return a + " · " + b;
+    }
+
+    /** Voice route dialog: question, choices, status; ring hints at the bottom of the text block. */
+    private void drawVoice(Canvas c) {
+        header(c, "МАРШРУТ ГОЛОСОМ", voice.listening ? "● слушаю" : "");
+        text.setTypeface(bold);
+        text.setTextSize(fit(voice.title, 40, 448, bold));
+        text.setColor(GREEN);
+        c.drawText(voice.title, 16, 90, text);
+        float y = 140;
+        for (int i = 0; i < voice.items.size() && i < 5; i++) {
+            boolean sel = i == voice.sel;
+            String item = (sel ? "› " : "  ") + voice.items.get(i);
+            text.setTypeface(sel ? bold : normal);
+            text.setTextSize(fit(item, 30, 448, sel ? bold : normal));
+            text.setColor(sel ? GREEN : DIM);
+            c.drawText(item, 16, y, text);
+            y += 44;
+        }
+        if (voice.status != null && voice.status.length() > 0) {
+            wrap(c, voice.status, 16, y + 4, 24, DIM, 448, 2);
+            y += 64;
+        }
+        text.setTypeface(normal);
+        text.setTextSize(20);
+        text.setColor(FAINT);
+        c.drawText(voice.items.isEmpty() ? "нажатие — повторить · назад — отмена"
+                : "колесо — выбор · нажатие — да · назад — отмена", 16, y + 10, text);
     }
 
     private void drawMenu(Canvas c) {

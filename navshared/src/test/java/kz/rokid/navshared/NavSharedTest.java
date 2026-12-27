@@ -149,4 +149,23 @@ public class NavSharedTest {
         assertEquals(111.32, Geo.north(43.65, 43.651), 0.01);
         assertEquals(43650000, Geo.e6(43.65));
     }
+
+    @Test
+    public void voiceModeWords() {
+        assertEquals(NavKeys.PROFILE_WALK, VoiceWords.parseMode("Пешком"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("на машине"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("Авто."));
+        assertEquals(NavKeys.PROFILE_TRANSIT, VoiceWords.parseMode("на автобусе"));
+        assertEquals(NavKeys.PROFILE_TRANSIT, VoiceWords.parseMode("общественным транспортом"));
+        assertEquals(null, VoiceWords.parseMode("не знаю"));
+    }
+
+    @Test
+    public void voiceChoiceWords() {
+        assertEquals(0, VoiceWords.parseChoice("да", 3));
+        assertEquals(1, VoiceWords.parseChoice("второй", 3));
+        assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("третий", 2));
+        assertEquals(VoiceWords.CANCEL, VoiceWords.parseChoice("нет, отмена", 3));
+        assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("дальше", 3));
+    }
 }

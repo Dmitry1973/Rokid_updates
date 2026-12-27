@@ -54,6 +54,31 @@ public final class NavKeys {
     public static final String MODE = "m";
     /** Free-text query for TYPE_GO. */
     public static final String QUERY = "q";
-    /** OsmAnd profile for TYPE_GO: pedestrian or car. */
+    /** Profile for TYPE_GO: pedestrian, car or transit. */
     public static final String PROFILE = "p";
+    /** Place name for TYPE_GO with coordinates. */
+    public static final String NAME = "nm";
+    /** Recognized text (TYPE_ASR_RESULT) or result text (TYPE_GO_RESULT). */
+    public static final String TEXT = "tx";
+    /** Error text (TYPE_ASR_RESULT, TYPE_PLACES). */
+    public static final String ERROR = "er";
+    /** Base64 audio chunk (TYPE_ASR_DATA). */
+    public static final String AUDIO = "au";
+    /** 1 when the audio was cancelled (TYPE_ASR_END). */
+    public static final String CANCEL = "x";
+    /** Number of entries (TYPE_PLACES). */
+    public static final String COUNT = "n";
+    /** Success flag (TYPE_GO_RESULT). */
+    public static final String OK = "ok";
+
+    /** Keys of place i in TYPE_PLACES: name, address line, lat/lon (micro-degrees), distance (m). */
+    public static String placeName(int i) { return "pn" + i; }
+    public static String placeAddress(int i) { return "pa" + i; }
+    public static String placeLat(int i) { return "py" + i; }
+    public static String placeLon(int i) { return "px" + i; }
+    public static String placeDist(int i) { return "pd" + i; }
+
+    public static final String PROFILE_WALK = "pedestrian";
+    public static final String PROFILE_CAR = "car";
+    public static final String PROFILE_TRANSIT = "transit";
 }

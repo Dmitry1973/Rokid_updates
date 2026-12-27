@@ -49,6 +49,9 @@ final class OsmAndLink implements ServiceConnection {
     private static final String CALLBACK = "net.osmand.aidlapi.IOsmAndAidlCallback";
 
     private static final int TX_NAVIGATE_SEARCH = IBinder.FIRST_CALL_TRANSACTION + 42;
+
+
+    private static final int TX_NAVIGATE = IBinder.FIRST_CALL_TRANSACTION + 31;
     private static final int TX_REGISTER_NAV = IBinder.FIRST_CALL_TRANSACTION + 65;
     private static final int TX_REGISTER_VOICE = IBinder.FIRST_CALL_TRANSACTION + 71;
     private static final int TX_GET_APP_INFO = IBinder.FIRST_CALL_TRANSACTION + 78;
@@ -270,6 +273,37 @@ final class OsmAndLink implements ServiceConnection {
             data.writeInterfaceToken(API);
             writeParams(data, params);
             remote.transact(TX_NAVIGATE_SEARCH, data, reply, 0);
+            reply.readException();
+            return reply.readInt() != 0;
+        } catch (RemoteException e) {
+            return false;
+        } catch (RuntimeException e) {
+            return false;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    /** Starts a route to coordinates (NavigateParams). Needs the OsmAnd map screen alive. */
+    boolean navigate(String destName, double destLat, double destLon, String profile) {
+        if (remote == null) return false;
+        Bundle params = new Bundle();
+        params.putString("startName", null);
+        params.putDouble("startLat", 0);
+        params.putDouble("startLon", 0);
+        params.putString("destName", destName);
+        params.putDouble("destLat", destLat);
+        params.putDouble("destLon", destLon);
+        params.putString("profile", profile);
+        params.putBoolean("force", true);
+        params.putBoolean("needLocationPermission", false);
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(API);
+            writeParams(data, params);
+            remote.transact(TX_NAVIGATE, data, reply, 0);
             reply.readException();
             return reply.readInt() != 0;
         } catch (RemoteException e) {

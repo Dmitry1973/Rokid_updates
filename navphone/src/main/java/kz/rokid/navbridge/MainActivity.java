@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button startStop;
     private Button battery;
+    private Button overlay;
     private EditText areaPlace;
     private EditText areaName;
     private Button areaGo;
@@ -94,6 +95,21 @@ public class MainActivity extends Activity {
         });
         root.addView(battery);
 
+        overlay = new Button(this);
+        overlay.setText("Разрешить «Поверх других приложений» (OsmAnd с очков)");
+        overlay.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (RuntimeException e) {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                }
+            }
+        });
+        root.addView(overlay);
+
         status = new TextView(this);
         status.setTextSize(16);
         status.setPadding(0, dp(8), 0, dp(8));
@@ -136,6 +152,14 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         handler.post(refresh);
+        if (BridgeService.running) {
+            // re-enter the foreground while visible, so the bridge may use the microphone path
+            try {
+                startForegroundService(new Intent(this, BridgeService.class).setAction(BridgeService.ACTION_FOREGROUND));
+            } catch (RuntimeException ignored) {
+                // not allowed right now; the next visit retries
+            }
+        }
     }
 
     @Override
@@ -187,7 +211,7 @@ public class MainActivity extends Activity {
 
     private void startBridge() {
         getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit().putBoolean(BridgeService.PREF_AUTOSTART, true).apply();
-        startForegroundService(new Intent(this, BridgeService.class));
+        startForegroundService(new Intent(this, BridgeService.class).setAction(BridgeService.ACTION_FOREGROUND));
     }
 
     private void buildAreaSection(LinearLayout root) {
@@ -358,6 +382,13 @@ public class MainActivity extends Activity {
         check(sb, unrestricted, unrestricted ? "Автозапуск: батарея без ограничений"
                 : "Для автозапуска снимите ограничения батареи (кнопка ниже)");
         battery.setVisibility(unrestricted ? View.GONE : View.VISIBLE);
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        check(sb, mic, mic ? "Микрофон: можно (распознавание голоса с очков)"
+                : "Нет разрешения «Микрофон»: нужно для маршрута голосом с очков");
+        boolean canOverlay = Settings.canDrawOverlays(this);
+        check(sb, canOverlay, canOverlay ? "Поверх других приложений: можно (OsmAnd откроется с очков)"
+                : "Разрешите «Поверх других приложений», чтобы очки могли открыть OsmAnd (кнопка ниже)");
+        overlay.setVisibility(canOverlay ? View.GONE : View.VISIBLE);
         if (BridgeService.running) {
             check(sb, BridgeService.glassesConnected, "Очки: " + BridgeService.statusGlasses);
             boolean osmOk = BridgeService.statusOsmAnd.startsWith("подключён");
@@ -368,6 +399,7 @@ public class MainActivity extends Activity {
             }
             sb.append("\nПодсказка: ").append(BridgeService.statusGuidance);
             sb.append("\nКарта: ").append(BridgeService.statusMap);
+            sb.append("\nГолос: ").append(PhoneAsr.status);
         }
         status.setText(sb.toString());
     }
@@ -397,6 +429,7 @@ public class MainActivity extends Activity {
             need.add(Manifest.permission.BLUETOOTH_CONNECT);
         }
         need.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        need.add(Manifest.permission.RECORD_AUDIO);
         if (Build.VERSION.SDK_INT >= 33) need.add("android.permission.POST_NOTIFICATIONS");
         List<String> missing = new ArrayList<String>();
         for (String p : need) {

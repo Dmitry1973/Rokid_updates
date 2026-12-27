@@ -1,5 +1,16 @@
 # Changelog
 
+## Navigation 0.4 + Nav bridge 0.4 (2026-12-27)
+- Voice route from the glasses: menu → «Маршрут голосом» → say the place → pick it from up to
+  three found places → say «пешком», «на машине» or «транспорт». Ring works at every step.
+- Speech is recognized on the glasses if they have a recognizer, else the glasses microphone
+  audio is streamed to the phone and recognized there (Android 13+). Prompts are spoken if the
+  glasses have a Russian TTS voice.
+- Places are found with Nominatim near the phone; «Искать в OsmAnd» falls back to OsmAnd's own
+  (offline) search. Walk / car routes start in OsmAnd by coordinates; public transport opens
+  Google Maps on the phone (OsmAnd's API cannot route by transit).
+- Bridge screen: new checks for the microphone permission and «Поверх других приложений».
+
 ## Navigation 0.3 + Nav bridge 0.3 (2026-12-27)
 - Offline map areas in the bridge: download streets and buildings for an area around the
   current position or a place name (Nominatim), radius 2 / 5 / 10 / 15 km, with a name.
