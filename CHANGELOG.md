@@ -5,6 +5,21 @@
   scale (10/20/30/60°), blue sky / brown ground card banked 12° with pitch ladder, fixed
   orange aircraft symbol. App behaviour unchanged from 1.4.
 
+## 2.10.2-ru (2026-12-27)
+- The «✓ Фото …» message showed the raw size before EXIF rotation (1134×2016 for a landscape
+  photo); it now shows the size as viewed (2016×1134).
+- 2.10.1 crash fix confirmed on the glasses over USB: five recordings stopped and followed at once
+  by OK / zoom keys, no crash, all videos saved.
+
+## 2.10.1-ru (2026-12-27)
+- Fixed a crash found over USB on the glasses: pressing OK while a stopped video was still being
+  saved (~1 s) sent the still capture to the recording session, which has no photo surface
+  (IllegalArgumentException "CaptureRequest contains unconfigured Input/Output Surface").
+  Photos now go only to the preview session that includes the photo surface; in that window
+  OK shows «Камера готовится, нажмите ещё раз». Zoom changes in the same window are skipped
+  (the new preview picks up the zoom). Camera calls now catch any RuntimeException instead of
+  only IllegalStateException.
+
 ## 2.10.0-ru (2026-11-27)
 - Photo format «весь кадр» (full frame) removed: it duplicated 3:4 portrait and showed a frame
   that did not say what gets saved. Every photo format now has its own frame matching the saved
