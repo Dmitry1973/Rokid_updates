@@ -341,10 +341,11 @@ final class VoiceInput {
                         report[c] += e;
                         energy[c] = energy[c] * 0.7 + e * 0.3;
                         if (energy[c] > energy[best]) best = c;
-                        loudest = Math.max(loudest, Math.sqrt(e));
+                        if (c == 0) loudest = Math.sqrt(e); // VAD on the mic channel only
                     }
                     reportFrames++;
-                    if (!locked && (pick < 0 || energy[best] > energy[pick] * 2.0)) pick = best;
+                    // device logs: ch0/ch1 = main mic (loudest), ch6/ch7 = playback reference
+                    pick = 0;
                     for (int f = f0; f < f1; f++) {
                         short v = buf[f * ch + pick];
                         chunk[inChunk++] = (byte) v;
@@ -377,10 +378,7 @@ final class VoiceInput {
                     thr = Math.max(150, Math.min(noise * 3, 900));
                     if (loudest > thr) {
                         if (++loudFrames >= 3) {
-                            if (!speech) {
-                                locked = true;
-                                pick = best;
-                            }
+                            if (!speech) locked = true;
                             speech = true;
                             lastVoice = now;
                         }

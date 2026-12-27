@@ -70,6 +70,8 @@ public final class NavKeys {
     public static final String AUDIO = "au";
     /** 1 when the audio was cancelled (TYPE_ASR_END). */
     public static final String CANCEL = "x";
+    /** Remark shown above the places (TYPE_PLACES), e.g. the exact house is missing. */
+    public static final String NOTE = "nt";
     /** Number of entries (TYPE_PLACES). */
     public static final String COUNT = "n";
     /** Success flag (TYPE_GO_RESULT). */

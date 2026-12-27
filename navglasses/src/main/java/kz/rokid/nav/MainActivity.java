@@ -92,7 +92,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         rebuildMenu();
         setContentView(view);
         link = new PhoneLink(this);
-        speaker = new Speaker(this);
+        speaker = new Speaker(this, link);
         voiceInput = new VoiceInput(this, link);
         voice = new VoiceRoute(link, voiceInput, speaker, this);
         view.voice = voice;
@@ -172,6 +172,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             return;
         }
         final String type = m.type();
+        if (NavMessage.TYPE_SAY_AUDIO.equals(type)) {
+            speaker.onPhoneAudio(m);
+            return;
+        }
         if (NavMessage.TYPE_ASR_RESULT.equals(type) || NavMessage.TYPE_PLACES.equals(type)
                 || NavMessage.TYPE_GO_RESULT.equals(type)) {
             handler.post(new Runnable() {

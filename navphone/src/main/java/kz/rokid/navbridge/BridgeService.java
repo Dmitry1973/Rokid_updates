@@ -71,6 +71,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private final Guidance guidance = new Guidance();
     private OsmAndLink osmand;
     private PhoneAsr asr;
+    private SpeechOut speech;
     private GlassesLink glasses;
     private LocationManager lm;
     private Location lastLocation;
@@ -144,6 +145,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         enterForeground(false);
         osmand = new OsmAndLink(this, handler, this);
         glasses = new GlassesLink(this);
+        speech = new SpeechOut(this, new SpeechOut.Sink() {
+            @Override
+            public void sendToGlasses(NavMessage m) {
+                glasses.send(m);
+            }
+        });
         asr = new PhoneAsr(this, handler, new PhoneAsr.Sink() {
             @Override
             public void sendToGlasses(NavMessage m) {
@@ -246,6 +253,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         running = false;
         micReady = false;
         if (asr != null) asr.destroy();
+        if (speech != null) speech.shutdown();
         glassesConnected = false;
         handler.removeCallbacksAndMessages(null);
         stopGps();
@@ -571,6 +579,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (NavMessage.TYPE_ASR_START.equals(type) || NavMessage.TYPE_ASR_DATA.equals(type)
                 || NavMessage.TYPE_ASR_END.equals(type)) {
             asr.onGlassesMessage(m);
+        } else if (NavMessage.TYPE_SAY.equals(type)) {
+            speech.say(m.get(NavKeys.TEXT), m.get(NavKeys.MAP_ID, ""));
         } else if (NavMessage.TYPE_FIND.equals(type)) {
             final String q = m.get(NavKeys.QUERY, "");
             final Location here = bestLocation();

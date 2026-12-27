@@ -1,5 +1,16 @@
 # Changelog
 
+## Navigation 0.5.8 + Nav bridge 0.5.7 (2026-12-27)
+- Spoken prompts: the glasses have no TTS engine (only a beep played). The phone now
+  synthesizes each prompt (Google TTS, Russian), sends the PCM over Bluetooth and the glasses
+  play it as navigation guidance; prompts are cached on the phone. Beep if the phone does not
+  answer within 3 s.
+- Missing house: OSM often lacks Aktau house numbers (7 мкр has 1–7, 11, 14–35…). When the
+  exact house is missing, the bridge offers the two numerically closest houses of that
+  microdistrict and its centre, and the glasses say «Дома N нет на карте. Рядом:».
+- Microphone: always channel 0 of the 8-channel capture (device logs: ch0/1 main mic,
+  ch6/7 playback reference); speech detection on that channel only.
+
 ## Navigation 0.5.7 (2026-12-27)
 - A route started with no place confirmed on the glasses. Likely causes, all closed:
   the mic heard our own prompt («Пешком, на машине…» was read as «пешком», «…Верно?» as a

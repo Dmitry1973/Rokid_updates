@@ -49,6 +49,11 @@ public final class NavMessage {
     /** Phone to glasses: outcome of TYPE_GO, "ok" flag and text "tx". */
     public static final String TYPE_GO_RESULT = "gr";
 
+    /** Glasses to phone: speak "tx" for me (the glasses have no TTS engine), request "id". */
+    public static final String TYPE_SAY = "say";
+    /** Phone to glasses: synthesized speech for request "id": PCM16 mono "au" (base64) at rate "r". */
+    public static final String TYPE_SAY_AUDIO = "sa";
+
     public static final int VERSION = 3;
 
     private final Map<String, String> fields = new LinkedHashMap<String, String>();

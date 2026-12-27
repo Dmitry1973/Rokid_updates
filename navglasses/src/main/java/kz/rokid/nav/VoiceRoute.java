@@ -162,10 +162,12 @@ final class VoiceRoute implements VoiceInput.Listener {
             speaker.say("Не нашёл. Скажите иначе.", null);
             return;
         }
-        title = places.size() == 1 ? "Это место?" : "Какое место?";
+        String nt = m.get(NavKeys.NOTE);
+        title = nt != null ? nt : places.size() == 1 ? "Это место?" : "Какое место?";
         int d0 = parse(places.get(0)[4]);
         String far = d0 > FAR_M ? ", это далеко, " + Fmt.distance(d0) : "";
-        askAndListen(places.size() == 1 ? places.get(0)[0] + far + ". Это оно?" : "Нашёл " + places.size() + ". Какое?");
+        String ask = places.size() == 1 ? places.get(0)[0] + far + ". Это оно?" : "Нашёл " + places.size() + ". Какое?";
+        askAndListen(nt != null ? nt + " " + ask : ask);
     }
 
     void onGoResult(NavMessage m) {

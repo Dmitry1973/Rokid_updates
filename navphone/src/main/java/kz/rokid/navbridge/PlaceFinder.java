@@ -47,6 +47,7 @@ final class PlaceFinder {
         NavMessage m = new NavMessage(NavMessage.TYPE_PLACES);
         boolean havePos = !(lat == 0 && lon == 0);
         String norm = AddressWords.normalize(query);
+        note = null;
         List<Place> found = new ArrayList<Place>();
         boolean netOk = false;
         try {
@@ -83,7 +84,7 @@ final class PlaceFinder {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
         }
         dedupe(found);
-        if (havePos) {
+        if (havePos && note == null) {
             Collections.sort(found, new Comparator<Place>() {
                 @Override
                 public int compare(Place x, Place y) {
@@ -94,6 +95,7 @@ final class PlaceFinder {
         int n = Math.min(MAX, found.size());
         Log.i(TAG, "find «" + query + "» → «" + norm + "»: " + found.size() + " places");
         m.put(NavKeys.COUNT, n);
+        if (note != null) m.put(NavKeys.NOTE, note);
         for (int i = 0; i < n; i++) {
             Place p = found.get(i);
             Log.i(TAG, "  " + p.name + " / " + p.city + " / " + p.dist + " m");
@@ -114,21 +116,35 @@ final class PlaceFinder {
         }
     }
 
-    /** OSM buildings / addresses with house number H whose address mentions district D. */
+    /** Set by microdistrict() when the exact house is missing, shown on the glasses. */
+    private static String note;
+
+    /**
+     * OSM addresses in district D (address tags naming it) plus the district itself
+     * (place / residential area named with D), within 25 km. Exact house H if present;
+     * otherwise the two numerically closest houses and the district centre, with a note.
+     */
     private static List<Place> microdistrict(String d, String h, double lat, double lon) throws Exception {
         String around = String.format(Locale.US, "(around:25000,%.6f,%.6f)", lat, lon);
         String num = "(^|[^0-9])" + d + "([^0-9]|$)";
-        StringBuilder q = new StringBuilder("[out:json][timeout:20];(");
+        StringBuilder q = new StringBuilder("[out:json][timeout:25];(");
         for (String key : new String[] {"addr:street", "addr:place", "addr:suburb", "addr:quarter",
                 "addr:neighbourhood", "addr:district"}) {
-            q.append("nwr[\"addr:housenumber\"~\"^").append(h).append("([^0-9]|$)\",i][\"").append(key)
-                    .append("\"~\"").append(num).append("\"]").append(around).append(';');
+            q.append("nwr[\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num).append("\"]")
+                    .append(around).append(';');
         }
-        q.append(");out center tags 20;");
+        q.append("nwr[\"place\"~\"neighbourhood|suburb|quarter|locality|city_block\"][\"name\"~\"").append(num)
+                .append("\"]").append(around).append(';');
+        q.append("way[\"landuse\"=\"residential\"][\"name\"~\"").append(num).append("\"]").append(around).append(';');
+        q.append(");out center tags 300;");
         String json = MapFetcher.quickQuery(q.toString());
         if (json == null) return null;
         JSONArray els = new JSONObject(json).getJSONArray("elements");
-        List<Place> out = new ArrayList<Place>();
+        List<Place> exact = new ArrayList<Place>();
+        List<Place> houses = new ArrayList<Place>();
+        List<Integer> houseNums = new ArrayList<Integer>();
+        Place district = null;
+        int hn = leadingInt(h);
         for (int i = 0; i < els.length(); i++) {
             JSONObject e = els.getJSONObject(i);
             JSONObject tags = e.optJSONObject("tags");
@@ -145,16 +161,54 @@ final class PlaceFinder {
                 continue;
             }
             Place p = new Place();
-            String where = tags.optString("addr:street", tags.optString("addr:place",
-                    tags.optString("addr:suburb", tags.optString("addr:quarter", d + " мкр"))));
-            p.name = where + ", " + tags.optString("addr:housenumber", h);
-            p.city = tags.optString("addr:city", "");
             p.lat = plat;
             p.lon = plon;
             p.dist = (int) Math.round(Geo.distance(lat, lon, plat, plon));
-            out.add(p);
+            String house = tags.optString("addr:housenumber", "");
+            if (house.length() == 0) {
+                if (district == null || p.dist < district.dist) {
+                    p.name = tags.optString("name", d + " микрорайон") + " (центр)";
+                    p.city = tags.optString("addr:city", "");
+                    district = p;
+                }
+                continue;
+            }
+            String where = tags.optString("addr:street", tags.optString("addr:place",
+                    tags.optString("addr:suburb", tags.optString("addr:quarter", d + " мкр"))));
+            p.name = where + ", " + house;
+            p.city = tags.optString("addr:city", "");
+            if (house.equalsIgnoreCase(h) || (hn >= 0 && leadingInt(house) == hn && house.matches("\\d+"))) {
+                exact.add(p);
+            } else if (leadingInt(house) >= 0) {
+                houses.add(p);
+                houseNums.add(leadingInt(house));
+            }
         }
+        Log.i(TAG, "district " + d + ": exact " + exact.size() + ", houses " + houses.size()
+                + ", centre " + (district != null));
+        if (!exact.isEmpty()) return exact;
+        List<Place> out = new ArrayList<Place>();
+        if (hn >= 0 && !houses.isEmpty()) {
+            // the two numerically closest houses: "дома 10 нет, есть 9 и 11"
+            for (int k = 0; k < 2 && !houses.isEmpty(); k++) {
+                int best = 0;
+                for (int j = 1; j < houses.size(); j++) {
+                    if (Math.abs(houseNums.get(j) - hn) < Math.abs(houseNums.get(best) - hn)) best = j;
+                }
+                out.add(houses.remove(best));
+                houseNums.remove(best);
+            }
+        }
+        if (district != null) out.add(district);
+        if (!out.isEmpty()) note = "Дома " + h + " нет на карте. Рядом:";
         return out;
+    }
+
+    private static int leadingInt(String s) {
+        int i = 0;
+        while (i < s.length() && Character.isDigit(s.charAt(i))) i++;
+        if (i == 0 || i > 6) return -1;
+        return Integer.parseInt(s.substring(0, i));
     }
 
     /** Nominatim search; span = half size of the bounding box in degrees, 0 = anywhere. */
