@@ -1,5 +1,13 @@
 # Changelog
 
+## Nav bridge 0.5.18 (2026-12-27)
+- 2GIS errors are logged by exception class only: a network exception message can contain the
+  request URL, which carries the user's key.
+- Public transport for a new destination: after Google Maps opens, OsmAnd's navigation is
+  stopped (AIDL stopNavigation, FCT+38), the shared line is dropped at once and the glasses'
+  turns are cleared, so the glasses no longer follow the previous route. Glasses message:
+  «Маршрут в Google Картах на телефоне».
+
 ## Nav bridge 0.5.17 (2026-12-27)
 - Place search: when OSM lacks the exact house (or finds nothing), the bridge also asks the
   phone's Android Geocoder (Google's data, no key) and, if the user typed his own key in the

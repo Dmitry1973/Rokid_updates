@@ -129,6 +129,11 @@ public final class Guidance {
         osmand = state;
     }
 
+    /** The route ended on purpose (e.g. handed to another app): stop showing turns at once. */
+    public void clear() {
+        lastDirectionAt = -1;
+    }
+
     public boolean isActive(long now) {
         return lastDirectionAt >= 0 && now - lastDirectionAt < ACTIVE_TIMEOUT_MS;
     }

@@ -48,6 +48,7 @@ final class OsmAndLink implements ServiceConnection {
     private static final String API = "net.osmand.aidlapi.IOsmAndAidlInterface";
     private static final String CALLBACK = "net.osmand.aidlapi.IOsmAndAidlCallback";
 
+    private static final int TX_STOP_NAVIGATION = IBinder.FIRST_CALL_TRANSACTION + 38;
     private static final int TX_NAVIGATE_SEARCH = IBinder.FIRST_CALL_TRANSACTION + 42;
 
 
@@ -335,6 +336,11 @@ final class OsmAndLink implements ServiceConnection {
         params.putInt("snapToRoadThreshold", 0);
         params.putString("fileName", fileName);
         return call(TX_NAVIGATE_GPX, params);
+    }
+
+    /** Ends OsmAnd's current navigation (StopNavigationParams has no fields). */
+    boolean stopNavigation() {
+        return call(TX_STOP_NAVIGATION, new Bundle());
     }
 
     /** Deletes a GPX file that an earlier navigateGpx saved. */

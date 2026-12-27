@@ -539,10 +539,33 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         try {
             startActivity(i);
-            goResult(req, true, "Транспорт: маршрут открыт в Google Картах на телефоне");
+            endRouteForTransit();
+            goResult(req, true, "Маршрут в Google Картах на телефоне");
         } catch (Exception e) {
             goResult(req, false, "Не удалось открыть Google Карты");
         }
+    }
+
+    /**
+     * The trip went to Google Maps: the old OsmAnd route (and our line) must not keep guiding
+     * the glasses towards the previous destination.
+     */
+    private void endRouteForTransit() {
+        boolean stopped = OsmAndLink.STATE_OK.equals(osmand.state()) && osmand.stopNavigation();
+        android.util.Log.i("NavRoute", "transit: OsmAnd navigation stopped " + stopped);
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                sharedAt = 0; // no hand-over to wait out: we ended it ourselves
+                dropShared("public transport handed to Google Maps");
+                route = null;
+                routeDestLat = Double.NaN;
+                routeDestLon = Double.NaN;
+                glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // clear the line
+                guidance.clear();
+                sendNow();
+            }
+        });
     }
 
     private void goResult(String req, boolean ok, String text) {

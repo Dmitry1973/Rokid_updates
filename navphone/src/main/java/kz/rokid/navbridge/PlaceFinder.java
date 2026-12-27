@@ -574,7 +574,7 @@ final class PlaceFinder {
                 return p;
             }
         } catch (Exception e) {
-            Log.i(TAG, "2GIS: " + e);
+            Log.i(TAG, "2GIS: " + e.getClass().getSimpleName()); // never the message: it may hold the URL with the key
         } finally {
             if (c != null) c.disconnect();
         }
