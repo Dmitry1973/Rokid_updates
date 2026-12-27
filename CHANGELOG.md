@@ -1,5 +1,15 @@
 # Changelog
 
+## Navigation 0.3 + Nav bridge 0.3 (2026-12-27)
+- Offline map areas in the bridge: download streets and buildings for an area around the
+  current position or a place name (Nominatim), radius 2 / 5 / 10 / 15 km, with a name.
+  Progress, stop and resume. The list shows size (km², MB), date and an unfinished mark;
+  each area can be deleted after a confirmation. Saved areas never expire.
+- Map storage moved from 400 m cells to 1 km tiles shared by areas and on-the-go loading;
+  the map near the phone is read from tiles first and goes to the network only for missing
+  ones. The old 0.2 cache is cleared.
+- Glasses app: version bump only.
+
 ## Navigation 0.2.1 (2026-12-27)
 - Map zoom on the ring wheel when the menu is closed: forward = closer, back = farther, in
   both views, remembered separately for walk (6 steps, 1–5 px/m) and drive (4 steps,

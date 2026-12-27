@@ -11,8 +11,8 @@ android {
         minSdk 26
         // 30 on purpose: legacy Bluetooth permissions, no runtime permission dialog on the HUD
         targetSdk 30
-        versionCode 6
-        versionName '0.2.1'
+        versionCode 7
+        versionName '0.3'
     }
 
     sourceSets {

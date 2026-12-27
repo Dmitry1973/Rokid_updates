@@ -23,6 +23,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -36,6 +40,16 @@ public class MainActivity extends Activity {
     private TextView status;
     private Button startStop;
     private Button battery;
+    private EditText areaPlace;
+    private EditText areaName;
+    private Button areaGo;
+    private TextView areaStatus;
+    private LinearLayout areaList;
+    private final Button[] radiusButtons = new Button[4];
+    private static final int[] RADII = {2, 5, 10, 15};
+    private int radiusIndex = 1;
+    private int shownAreaVersion = -1;
+    private long areaListAt;
     private EditText query;
 
     private final Runnable refresh = new Runnable() {
@@ -98,6 +112,8 @@ public class MainActivity extends Activity {
         row.addView(goButton("Пешком", "pedestrian"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(goButton("На машине", "car"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(row);
+
+        buildAreaSection(root);
 
         TextView help = label("Как пользоваться:\n"
                 + "1. Нажмите «Запустить мост» один раз. Дальше мост запускается сам: после перезагрузки "
@@ -174,7 +190,160 @@ public class MainActivity extends Activity {
         startForegroundService(new Intent(this, BridgeService.class));
     }
 
+    private void buildAreaSection(LinearLayout root) {
+        TextView title = new TextView(this);
+        title.setText("Офлайн-карты для очков");
+        title.setTextSize(18);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, dp(20), 0, 0);
+        root.addView(title);
+        root.addView(label("Город или место (пусто — вокруг меня):"));
+        areaPlace = new EditText(this);
+        areaPlace.setSingleLine(true);
+        areaPlace.setHint("например: Баку");
+        root.addView(areaPlace);
+        root.addView(label("Название (необязательно):"));
+        areaName = new EditText(this);
+        areaName.setSingleLine(true);
+        root.addView(areaName);
+        root.addView(label("Радиус вокруг центра:"));
+        LinearLayout row = new LinearLayout(this);
+        for (int i = 0; i < RADII.length; i++) {
+            final int idx = i;
+            Button b = new Button(this);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    radiusIndex = idx;
+                    renderRadius();
+                }
+            });
+            radiusButtons[i] = b;
+            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        root.addView(row);
+        renderRadius();
+        areaGo = new Button(this);
+        areaGo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (AreaDownloader.busy) {
+                    startService(new Intent(MainActivity.this, BridgeService.class)
+                            .setAction(BridgeService.ACTION_AREA_CANCEL));
+                } else {
+                    startForegroundService(new Intent(MainActivity.this, BridgeService.class)
+                            .setAction(BridgeService.ACTION_AREA_DOWNLOAD)
+                            .putExtra(BridgeService.EXTRA_PLACE, areaPlace.getText().toString())
+                            .putExtra(BridgeService.EXTRA_NAME, areaName.getText().toString())
+                            .putExtra(BridgeService.EXTRA_RADIUS, RADII[radiusIndex]));
+                }
+            }
+        });
+        root.addView(areaGo);
+        areaStatus = new TextView(this);
+        areaStatus.setTextSize(14);
+        root.addView(areaStatus);
+        root.addView(label("Сохранённые районы:"));
+        areaList = new LinearLayout(this);
+        areaList.setOrientation(LinearLayout.VERTICAL);
+        root.addView(areaList);
+    }
+
+    private void renderRadius() {
+        for (int i = 0; i < RADII.length; i++) {
+            int side = RADII[i] * 2;
+            radiusButtons[i].setText((i == radiusIndex ? "● " : "") + RADII[i] + " км\n~" + side * side + " км²");
+        }
+    }
+
+    private void renderAreas() {
+        areaGo.setText(AreaDownloader.busy ? "Остановить загрузку" : "Скачать район");
+        String st = AreaDownloader.status;
+        areaStatus.setText(st == null || st.length() == 0
+                ? "Скачивайте дома по Wi-Fi: 5 км ≈ 100 км², это десятки МБ и 10–30 минут." : st);
+        AreaStore store = AreaStore.get(this);
+        long now = System.currentTimeMillis();
+        if (store.version() == shownAreaVersion && now - areaListAt < 5000) return;
+        shownAreaVersion = store.version();
+        areaListAt = now;
+        areaList.removeAllViews();
+        List<AreaStore.Area> list = store.list();
+        if (list.isEmpty()) {
+            areaList.addView(label("пока нет"));
+            return;
+        }
+        File dir = new File(getFilesDir(), "tiles");
+        for (final AreaStore.Area a : list) {
+            long bytes = 0;
+            int have = 0;
+            for (String t : a.tiles) {
+                File f = new File(dir, "t_" + t + ".txt");
+                if (f.exists()) {
+                    bytes += f.length();
+                    have++;
+                }
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+            TextView t = new TextView(this);
+            t.setTextSize(15);
+            String date = new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).format(new java.util.Date(a.created));
+            t.setText(a.name + " — радиус " + a.radiusKm + " км, " + have + " из " + a.tiles.size() + " км², "
+                    + String.format(Locale.US, "%.1f", bytes / 1048576.0) + " МБ, " + date
+                    + (a.complete ? "" : " (не докачан)"));
+            row.addView(t);
+            LinearLayout buttons = new LinearLayout(this);
+            if (!a.complete || have < a.tiles.size()) {
+                Button more = new Button(this);
+                more.setText("Докачать");
+                more.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (AreaDownloader.busy) return;
+                        startForegroundService(new Intent(MainActivity.this, BridgeService.class)
+                                .setAction(BridgeService.ACTION_AREA_DOWNLOAD)
+                                .putExtra(BridgeService.EXTRA_AREA_ID, a.id)
+                                .putExtra(BridgeService.EXTRA_NAME, a.name)
+                                .putExtra(BridgeService.EXTRA_RADIUS, a.radiusKm)
+                                .putExtra("lat", a.lat).putExtra("lon", a.lon));
+                    }
+                });
+                buttons.addView(more);
+            }
+            Button del = new Button(this);
+            del.setText("Удалить");
+            del.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setMessage("Удалить офлайн-карту «" + a.name + "»?")
+                            .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    if (BridgeService.running) {
+                                        startService(new Intent(MainActivity.this, BridgeService.class)
+                                                .setAction(BridgeService.ACTION_AREA_DELETE)
+                                                .putExtra(BridgeService.EXTRA_AREA_ID, a.id));
+                                    } else {
+                                        for (String tile : AreaStore.get(MainActivity.this).remove(a.id)) {
+                                            new File(new File(getFilesDir(), "tiles"), "t_" + tile + ".txt").delete();
+                                        }
+                                    }
+                                }
+                            })
+                            .setNegativeButton("Отмена", null)
+                            .show();
+                }
+            });
+            buttons.addView(del);
+            row.addView(buttons);
+            areaList.addView(row);
+        }
+    }
+
     private void renderStatus() {
+        renderAreas();
         startStop.setText(BridgeService.running ? "Остановить мост" : "Запустить мост");
         StringBuilder sb = new StringBuilder();
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();

@@ -40,13 +40,23 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   `t=nav|hello|go`. Keys are in `NavKeys`. The phone sends `nav` on every OsmAnd update and every
   2 s. Arrival time is computed on the phone because the glasses clock runs on Beijing time.
 
-## Map (0.2)
+## Map (0.2, tiles and areas 0.3)
 
-- **Data.** The bridge queries Overpass (`overpass-api.de`, fallback `overpass.kumi.systems`)
-  for `way[highway]` and `way[building]` with `out tags geom`, in square cells of 400 m
-  (`MapFetcher.cellId`), bbox = cell centre ± 600 m. Shapes are simplified (Douglas-Peucker,
-  1.5 m streets / 0.8 m buildings), stored in local integer meters and cached in
-  `files/map/cell_<id>.txt` for 30 days.
+- **Data (0.3).** The bridge keeps OSM data in 1 km tiles (`MapFetcher`, files
+  `files/tiles/t_<a>_<b>.txt`). Missing tiles come from Overpass (`overpass-api.de`, fallback
+  `overpass.kumi.systems`; `way[highway]` + `way[building]`, `out tags geom`), one query per
+  2x2 tile block, with retries and a 20 s backoff on 429/504. Shapes are simplified
+  (Douglas-Peucker, 1.5 m streets / 0.8 m buildings) and stored in integer meters relative to
+  the tile centre, with the OSM way id so ways crossing tiles are not duplicated. The region
+  sent to the glasses is still a 400 m cell ± 600 m, assembled from tiles. Tiles fetched on
+  the go expire after 30 days; tiles in a saved area never expire. The 0.2 cell cache
+  (`files/map`) is deleted on first start.
+- **Offline areas (0.3).** `AreaStore` (prefs `areas`, JSON) keeps named areas: centre,
+  radius 2/5/10/15 km, tile count, complete flag. `AreaDownloader` geocodes a place name with
+  Nominatim (or uses the phone position), then fetches the missing tiles with a 1.5 s pause
+  between queries (Overpass etiquette). A stopped download stays in the list as «не докачан»
+  and can be resumed. Deleting an area removes only tiles no other area uses. The route line
+  (OSRM) still needs the network; OsmAnd itself routes offline from its own maps.
 - **Wire.** `mb` (id, origin la/lo) → one `mf` per feature (`k` = s street / p path / b
   building, `l` label, `h` height, `p` = "x,y x,y …") → `me`. `rt` carries the route line with
   its own origin. `nav` adds the phone position (`la`/`lo`, micro-degrees) and `crs` course.

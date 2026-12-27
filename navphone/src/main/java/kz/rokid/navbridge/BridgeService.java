@@ -39,6 +39,14 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static final String ACTION_GO = "kz.rokid.navbridge.GO";
     static final String EXTRA_QUERY = "q";
     static final String EXTRA_PROFILE = "p";
+    static final String ACTION_AREA_DOWNLOAD = "kz.rokid.navbridge.AREA_DOWNLOAD";
+    static final String ACTION_AREA_CANCEL = "kz.rokid.navbridge.AREA_CANCEL";
+    static final String ACTION_AREA_DELETE = "kz.rokid.navbridge.AREA_DELETE";
+    /** City or place to search; empty = around the phone. */
+    static final String EXTRA_PLACE = "place";
+    static final String EXTRA_NAME = "name";
+    static final String EXTRA_RADIUS = "radius";
+    static final String EXTRA_AREA_ID = "areaId";
     static final String PREFS = "bridge";
     /** Start the bridge by itself (boot, glasses Bluetooth connect); off after "Stop". */
     static final String PREF_AUTOSTART = "autostart";
@@ -84,6 +92,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private HandlerThread mapThread;
     private Handler mapHandler;
     private MapFetcher mapFetcher;
+    private AreaStore areaStore;
     private RouteFetcher routeFetcher;
     private String sentCell;
     private double routeDestLat = Double.NaN;
@@ -128,7 +137,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         osmand.start();
         glasses.start();
         lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
-        mapFetcher = new MapFetcher(this);
+        areaStore = AreaStore.get(this);
+        mapFetcher = new MapFetcher(this, areaStore);
         routeFetcher = new RouteFetcher();
         mapThread = new HandlerThread("map");
         mapThread.start();
@@ -146,6 +156,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             if (ACTION_STOP.equals(a)) {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_AUTOSTART, false).apply();
                 stopSelf();
+            } else if (ACTION_AREA_DOWNLOAD.equals(a)) {
+                startAreaDownload(intent);
+            } else if (ACTION_AREA_CANCEL.equals(a)) {
+                AreaDownloader.cancel();
+            } else if (ACTION_AREA_DELETE.equals(a)) {
+                deleteArea(intent.getStringExtra(EXTRA_AREA_ID));
             } else if (ACTION_GO.equals(a)) {
                 go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
             }
@@ -171,6 +187,62 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    // ---- offline areas --------------------------------------------------------------------
+
+    private void startAreaDownload(Intent intent) {
+        if (AreaDownloader.busy) return;
+        final String place = intent.getStringExtra(EXTRA_PLACE);
+        final String typedName = intent.getStringExtra(EXTRA_NAME);
+        final int radius = intent.getIntExtra(EXTRA_RADIUS, 5);
+        final String areaId = intent.getStringExtra(EXTRA_AREA_ID);
+        final double lat0 = intent.getDoubleExtra("lat", Double.NaN);
+        final double lon0 = intent.getDoubleExtra("lon", Double.NaN);
+        final Location here = bestLocation();
+        AreaDownloader.busy = true;
+        AreaDownloader.status = "подготовка…";
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                double lat;
+                double lon;
+                String name = typedName;
+                if (!Double.isNaN(lat0)) {
+                    lat = lat0; // resume of a saved area
+                    lon = lon0;
+                } else if (place != null && place.trim().length() > 0) {
+                    AreaDownloader.status = "ищу «" + place.trim() + "»…";
+                    String[] found = new String[1];
+                    double[] p = AreaDownloader.geocode(place.trim(), found);
+                    if (p == null) {
+                        AreaDownloader.status = "не нашёл «" + place.trim() + "» (нужен интернет)";
+                        AreaDownloader.busy = false;
+                        return;
+                    }
+                    lat = p[0];
+                    lon = p[1];
+                    if (name == null || name.trim().length() == 0) name = found[0];
+                } else {
+                    if (here == null) {
+                        AreaDownloader.status = "нет координат телефона: включите геолокацию";
+                        AreaDownloader.busy = false;
+                        return;
+                    }
+                    lat = here.getLatitude();
+                    lon = here.getLongitude();
+                }
+                if (name == null || name.trim().length() == 0) {
+                    name = String.format(java.util.Locale.US, "Район %.3f, %.3f", lat, lon);
+                }
+                AreaDownloader.run(mapFetcher, areaStore, areaId, name.trim(), lat, lon, radius);
+            }
+        }, "area-download").start();
+    }
+
+    private void deleteArea(String id) {
+        if (id == null) return;
+        for (String t : areaStore.remove(id)) mapFetcher.deleteTile(t);
     }
 
     // ---- destination search -------------------------------------------------------------
