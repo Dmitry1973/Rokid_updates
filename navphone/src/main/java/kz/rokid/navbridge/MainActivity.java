@@ -85,6 +85,19 @@ public class MainActivity extends Activity {
         });
         root.addView(startStop);
 
+        final android.widget.CheckBox auto = new android.widget.CheckBox(this);
+        auto.setText("Запускать мост сам (после перезагрузки, обновления и при подключении очков)");
+        auto.setChecked(getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE)
+                .getBoolean(BridgeService.PREF_AUTOSTART, true));
+        auto.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit()
+                        .putBoolean(BridgeService.PREF_AUTOSTART, on).apply();
+            }
+        });
+        root.addView(auto);
+
         battery = new Button(this);
         battery.setText("Снять ограничения батареи (для автозапуска)");
         battery.setOnClickListener(new View.OnClickListener() {
@@ -210,7 +223,6 @@ public class MainActivity extends Activity {
     }
 
     private void startBridge() {
-        getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).edit().putBoolean(BridgeService.PREF_AUTOSTART, true).apply();
         startForegroundService(new Intent(this, BridgeService.class).setAction(BridgeService.ACTION_FOREGROUND));
     }
 

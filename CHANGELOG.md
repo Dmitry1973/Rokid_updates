@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Bridge «Остановить» now stops only until the next boot, update or glasses connect; a new
+  checkbox «Запускать мост сам» (on by default) controls auto-start.
+- Glasses without a link say «Запустите мост на телефоне» in large text.
+
 ## Navigation 0.5.5 + Nav bridge 0.5.5 (2026-12-27)
 - Voice: the recognizer heard speech but we answered «Не расслышал». The bridge now asks for
   partial results, also takes segment results (API 33 callbacks), keeps the last non-blank

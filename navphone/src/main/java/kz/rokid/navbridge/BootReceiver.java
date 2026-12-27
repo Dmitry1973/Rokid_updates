@@ -18,7 +18,7 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null || BridgeService.running) return;
         if (!context.getSharedPreferences(BridgeService.PREFS, Context.MODE_PRIVATE)
-                .getBoolean(BridgeService.PREF_AUTOSTART, false)) {
+                .getBoolean(BridgeService.PREF_AUTOSTART, true)) {
             return;
         }
         String a = intent.getAction();

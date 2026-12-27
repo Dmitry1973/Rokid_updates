@@ -104,9 +104,9 @@ final class NavView extends View {
         } else if (!linked || last == null) {
             header(c, modeName, "");
             big(c, "Нет связи", 120);
-            line(c, "с телефоном", 170, 34, GREEN, false);
+            line(c, "Запустите мост на телефоне", 170, 32, GREEN, false);
             float y = 225;
-            String detail = linkProblem != null ? linkProblem : "Запустите «Мост навигации»\nна телефоне";
+            String detail = linkProblem != null ? linkProblem : "«Мост навигации» не отвечает";
             for (String l : detail.split("\n")) {
                 line(c, l, y, 22, DIM, false);
                 y += 30;

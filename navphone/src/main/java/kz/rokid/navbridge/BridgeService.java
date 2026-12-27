@@ -175,7 +175,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (intent != null) {
             String a = intent.getAction();
             if (ACTION_STOP.equals(a)) {
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_AUTOSTART, false).apply();
+                // stops for now only: the next boot, update or glasses connect starts it again
+                // unless auto-start is switched off on the bridge screen
                 stopSelf();
             } else if (ACTION_AREA_DOWNLOAD.equals(a)) {
                 startAreaDownload(intent);

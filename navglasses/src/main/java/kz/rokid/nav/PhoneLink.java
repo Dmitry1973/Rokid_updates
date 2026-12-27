@@ -157,7 +157,6 @@ final class PhoneLink {
                 if (lastError != null) {
                     sb.append(": ").append(lastError.length() > 40 ? lastError.substring(0, 40) : lastError);
                 }
-                sb.append("\nЗапустите «Мост навигации» на телефоне");
                 listener.onPhoneState(false, sb.toString());
             }
             pause(RETRY_MS);
