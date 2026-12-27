@@ -1126,6 +1126,10 @@ public final class MainActivity extends Activity {
         String message;
         try {
             PhotoProcessor.Result result = PhotoProcessor.process(jpeg, zoom, aspect, maxSide, quality, getCacheDir());
+            // result.width/height are raw pixels; the photo is viewed turned by EXIF.
+            boolean turned = PhotoProcessor.isRotated(result.jpeg);
+            int viewW = turned ? result.height : result.width;
+            int viewH = turned ? result.width : result.height;
             String name = PHOTO_FILE_PREFIX + timestamp() + "_" +
                     String.format(Locale.US, "%.1fx_%s.jpg", zoom, aspectTag(aspect));
             ContentValues values = new ContentValues();
@@ -1151,7 +1155,7 @@ public final class MainActivity extends Activity {
                         MediaLabels.fileSize(result.jpeg.length));
                 message = String.format(Locale.US, "✓ Фото %.1f× · %s · %s\n%d×%d · JPEG %d%%",
                         zoom, MediaLabels.megapixels(result.width, result.height),
-                        MediaLabels.fileSize(result.jpeg.length), result.width, result.height, quality);
+                        MediaLabels.fileSize(result.jpeg.length), viewW, viewH, quality);
                 runOnUiThread(new Runnable() {
                     @Override public void run() { updatePhotoInfo(); }
                 });

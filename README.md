@@ -8,7 +8,7 @@ The project builds two APKs:
 
 | Module | App on the glasses | Purpose |
 |---|---|---|
-| `app` | **ZOOM Камера RU** (2.10.1-ru) | camera with smooth digital zoom, photo and video formats, resolution and fps choice |
+| `app` | **ZOOM Камера RU** (2.10.2-ru) | camera with smooth digital zoom, photo and video formats, resolution and fps choice |
 | `inputtest` | **Тест кнопок и кольца** (1.4) | shows which signals the temple touchpad, the button and the RGR06 ring send |
 
 The camera installs **next to** the original app (different application ID).
