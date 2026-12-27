@@ -4,8 +4,8 @@ Two apps work together:
 
 | Module | App | ID | Runs on |
 |---|---|---|---|
-| `navglasses` | «Навигация» 0.5.8 | `kz.rokid.nav` | Rokid RV101 glasses |
-| `navphone` | «Мост навигации» 0.5.7 | `kz.rokid.navbridge` | Android phone |
+| `navglasses` | «Навигация» 0.5.9 | `kz.rokid.nav` | Rokid RV101 glasses |
+| `navphone` | «Мост навигации» 0.5.8 | `kz.rokid.navbridge` | Android phone |
 | `navshared` | protocol, maneuver texts, formatting | (source set of both) | — |
 
 The glasses have no GPS and no magnetometer, so routing and position come from the phone.
@@ -76,9 +76,17 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
 - **3D view.** Camera pitched down by the tilt (30/45/60°), looking at a ground point ahead of
   the user from distance R = FOCAL / (0.9 · zoom px/m); the user mark sits 55 px above the
   bottom. Clipping is done on camera depth.
-- **Heading** (`HeadingFusion`): head yaw from the glasses game rotation vector plus an offset
-  learned from the GPS course while moving ≥ 3 km/h with a steady head; dropped after 10 min
-  (gyro drift). Falls back to the last GPS course, then north up with a hint.
+- **Heading** (`HeadingFusion`): head yaw from the glasses game rotation vector (the glasses
+  have no magnetometer) plus an offset that ties it to north. The offset comes from:
+  - the GPS course while moving ≥ 3 km/h with a steady head, when two fixes in a row agree
+    within 30°; this wins for at least a minute;
+  - otherwise the phone compass (rotation vector, key `az` in `nav`), sent only while the
+    phone screen is on, i.e. the phone is in the hand and points roughly where the head looks.
+  The offset is dropped after 10 min (gyro drift). Without one: last GPS course, then north up
+  with the hint «север вверху: пройдитесь или возьмите телефон».
+- **Menu.** «‹ К карте» first (Back also closes the menu); «Закрыть навигацию» last, needs a
+  second OK, and never stops the route in OsmAnd. Map region and route line are kept for the
+  process, so returning to the app shows them at once.
 
 ## Voice route (0.4, reworked in 0.5.x)
 

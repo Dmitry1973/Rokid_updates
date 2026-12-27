@@ -34,6 +34,8 @@ public final class HeadingFusion {
     private double offset = Double.NaN;
     private long offsetAt;
     private int lastCourse = -1;
+    /** The offset came from walking with a GPS course (better than the phone compass). */
+    private boolean offsetFromGps;
     private int source = SRC_NONE;
 
     /** Head yaw from the gyro, degrees (any zero). */
@@ -49,12 +51,31 @@ public final class HeadingFusion {
     /** GPS course from the phone (degrees, -1 unknown) and speed (km/h, -1 unknown). */
     public void onCourse(int course, int speedKmh, long now) {
         if (course < 0) return;
+        int prev = lastCourse;
         lastCourse = course;
+        // GPS noise while standing gives random courses: need two in a row that agree
+        if (prev < 0 || Math.abs(wrap(course - prev)) > 30) return;
         if (speedKmh < MIN_SPEED || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > MAX_TURN_RATE) return;
         double diff = wrap(course - yaw);
-        if (Double.isNaN(offset) || now - offsetAt > OFFSET_TTL_MS) offset = diff;
+        if (Double.isNaN(offset) || now - offsetAt > OFFSET_TTL_MS || !offsetFromGps) offset = diff;
         else offset = wrap(offset + 0.15 * wrap(diff - offset));
         offsetAt = now;
+        offsetFromGps = true;
+    }
+
+    /**
+     * Phone compass while its screen is on (held in the hand, roughly where the head looks).
+     * Aligns the head yaw when there is no recent GPS alignment, so the map turns with the head
+     * also before walking. Never overrides a GPS alignment younger than a minute.
+     */
+    public void onPhoneCompass(int azimuth, long now) {
+        if (azimuth < 0 || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > MAX_TURN_RATE) return;
+        if (offsetFromGps && now - offsetAt < 60000) return;
+        double diff = wrap(azimuth - yaw);
+        if (Double.isNaN(offset) || offsetFromGps || now - offsetAt > OFFSET_TTL_MS) offset = diff;
+        else offset = wrap(offset + 0.2 * wrap(diff - offset));
+        offsetAt = now;
+        offsetFromGps = false;
     }
 
     /** Heading for the map, degrees 0..359, or -1 for north up. */

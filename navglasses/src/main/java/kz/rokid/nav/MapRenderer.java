@@ -417,7 +417,7 @@ final class MapRenderer {
         c.drawText("С", x + dx * 26 - 5, y + dy * 26 + 5, text);
         if (source == kz.rokid.navshared.HeadingFusion.SRC_NONE) {
             text.setTextSize(17);
-            String hint = "север вверху · карта повернётся в движении";
+            String hint = "север вверху: пройдитесь или возьмите телефон";
             c.drawText(hint, 16, top + 20, text);
         }
     }

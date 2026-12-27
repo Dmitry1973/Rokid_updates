@@ -40,7 +40,9 @@ final class NavView extends View {
     NavMessage last;
     long lastAt;
     boolean menuOpen;
-    final MapStore store = new MapStore();
+    /** Kept for the whole process: coming back to the app shows map and route at once. */
+    private static final MapStore SHARED_STORE = new MapStore();
+    final MapStore store = SHARED_STORE;
     int mapView = MapRenderer.VIEW_TOP;
     boolean streetNames = true;
     boolean houseNumbers = true;

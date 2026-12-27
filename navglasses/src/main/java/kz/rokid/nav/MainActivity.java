@@ -25,14 +25,19 @@ import kz.rokid.navshared.NavMessage;
 public class MainActivity extends Activity implements PhoneLink.Listener, VoiceRoute.Host,
         android.hardware.SensorEventListener {
 
-    private static final int ITEM_VOICE = 0;
-    private static final int ITEM_MODE = 1;
-    private static final int ITEM_MAP = 2;
-    private static final int ITEM_TILT = 3;
-    private static final int ITEM_ROTATE = 4;
-    private static final int ITEM_STREETS = 5;
-    private static final int ITEM_NUMBERS = 6;
-    private static final int ITEM_EXIT = 7;
+    private static final int ITEM_BACK = 0;
+    private static final int ITEM_VOICE = 1;
+    private static final int ITEM_MODE = 2;
+    private static final int ITEM_MAP = 3;
+    private static final int ITEM_TILT = 4;
+    private static final int ITEM_ROTATE = 5;
+    private static final int ITEM_STREETS = 6;
+    private static final int ITEM_NUMBERS = 7;
+    private static final int ITEM_EXIT = 8;
+    /** Last guidance, kept for the process so a return shows it before the phone answers. */
+    private static NavMessage lastNav;
+    private boolean exitArmed;
+    private static long lastNavAt;
 
     /** Walk / drive setting: follow OsmAnd's active profile, or fixed. */
     static final int MODE_SET_AUTO = 0;
@@ -96,6 +101,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         voiceInput = new VoiceInput(this, link);
         voice = new VoiceRoute(link, voiceInput, speaker, this);
         view.voice = voice;
+        if (lastNav != null && System.currentTimeMillis() - lastNavAt < 10 * 60 * 1000L) {
+            view.last = lastNav; // shown as stale until fresh data arrives
+            view.lastAt = lastNavAt;
+        }
         link.start();
     }
 
@@ -194,6 +203,9 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             public void run() {
                 view.last = m;
                 view.lastAt = System.currentTimeMillis();
+                lastNav = m;
+                lastNavAt = view.lastAt;
+                view.fusion.onPhoneCompass(m.getInt(NavKeys.PHONE_AZIMUTH, -1), view.lastAt);
                 view.fusion.onCourse(m.getInt(NavKeys.COURSE, -1), m.getInt(NavKeys.SPEED, -1), view.lastAt);
                 view.osmProfile = m.get(NavKeys.OSM_PROFILE);
                 if (modeSetting == MODE_SET_AUTO && NavKeys.isTravelProfile(view.osmProfile)) {
@@ -212,7 +224,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 view.linked = connected;
                 if (connected) sendMode();
                 view.linkProblem = problem;
-                if (!connected) view.last = null;
+                // keep the last guidance on a link drop: it shows as stale, and the route
+                // in OsmAnd is untouched; fresh data replaces it on reconnect
                 view.invalidate();
             }
         });
@@ -222,6 +235,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     private void rebuildMenu() {
         view.menuItems.clear();
+        view.menuItems.add("‹ К карте");
         view.menuItems.add("Маршрут голосом");
         String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : "пешком";
         view.menuItems.add(modeSetting == MODE_SET_AUTO ? "Режим: как в OsmAnd (" + cur + ")" : "Режим: " + cur);
@@ -234,6 +248,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
         view.menuItems.add("Закрыть навигацию");
+        exitArmed = false;
     }
 
     /** OK opens the menu; in the menu it changes the selected setting (the menu stays open). */
@@ -252,6 +267,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         }
         SharedPreferences.Editor e = prefs.edit();
         switch (view.menuIndex) {
+            case ITEM_BACK:
+                view.menuOpen = false;
+                view.invalidate();
+                return;
             case ITEM_VOICE:
                 view.menuOpen = false;
                 startVoice();
@@ -288,6 +307,12 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 e.putBoolean("houseNumbers", view.houseNumbers);
                 break;
             default:
+                if (!exitArmed) { // second OK confirms; the route in OsmAnd stays either way
+                    exitArmed = true;
+                    view.menuItems.set(ITEM_EXIT, "Закрыть? Нажмите ещё раз");
+                    view.invalidate();
+                    return;
+                }
                 finish();
                 return;
         }
@@ -374,6 +399,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         lastMenuMove = now;
         int n = view.menuItems.size();
         view.menuIndex = (view.menuIndex + dir + n) % n;
+        if (exitArmed) rebuildMenu();
         view.invalidate();
     }
 

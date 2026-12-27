@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## Navigation 0.5.9 + Nav bridge 0.5.8 (2026-12-27)
+- Map did not turn while standing (indoors no GPS course, so no head alignment). The bridge
+  now sends the phone compass heading while the phone screen is on (phone in the hand points
+  roughly where the head looks); the glasses align the head gyro to it until a GPS alignment
+  from walking takes over (that one wins for at least a minute). Hint while unaligned:
+  «север вверху: пройдитесь или возьмите телефон».
+- GPS course aligns the heading only when two fixes in a row agree within 30° (noise while
+  standing could turn the map at random).
+- Menu: «‹ К карте» at the top closes the menu (Back still does too); «Закрыть навигацию»
+  stays last and needs a second OK. Closing never touches the route in OsmAnd.
+- A link drop keeps the last guidance on screen (marked stale) instead of clearing it.
+- Coming back to the glasses app: map region and route line are kept for the process and
+  shown at once; the bridge no longer drops the route line when the glasses resend an
+  unchanged mode on reconnect, and sends map and route right away instead of on the next
+  5 s tick. A profile change also clears the 60 s route-retry block. Route fetches are
+  logged under NavRoute.
 - Places whose OSM address has no city show the phone's city (Nominatim reverse, cached).
 
 ## Navigation 0.5.8 + Nav bridge 0.5.7 (2026-12-27)

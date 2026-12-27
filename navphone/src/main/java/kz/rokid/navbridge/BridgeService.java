@@ -71,6 +71,31 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private final Guidance guidance = new Guidance();
     private OsmAndLink osmand;
     private PhoneAsr asr;
+    private android.hardware.SensorManager sensorManager;
+    private volatile int compassDeg = -1;
+    private volatile long compassAt;
+    private final float[] rotM = new float[9];
+    private final android.hardware.SensorEventListener compass = new android.hardware.SensorEventListener() {
+        @Override
+        public void onSensorChanged(android.hardware.SensorEvent e) {
+            android.hardware.SensorManager.getRotationMatrixFromVector(rotM, e.values);
+            // heading of the phone's top edge when flat, of its back when upright:
+            // take whichever axis lies flatter
+            double ye = rotM[1], yn = rotM[4], yu = rotM[7];
+            double ze = -rotM[2], zn = -rotM[5], zu = -rotM[8];
+            boolean useY = Math.abs(yu) < Math.abs(zu);
+            double east = useY ? ye : ze;
+            double north = useY ? yn : zn;
+            if (Math.hypot(east, north) < 0.3) return;
+            int d = (int) Math.round(Math.toDegrees(Math.atan2(east, north)));
+            compassDeg = (d + 360) % 360;
+            compassAt = System.currentTimeMillis();
+        }
+
+        @Override
+        public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+        }
+    };
     private SpeechOut speech;
     private GlassesLink glasses;
     private LocationManager lm;
@@ -253,6 +278,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         running = false;
         micReady = false;
         if (asr != null) asr.destroy();
+        startCompass(false);
         if (speech != null) speech.shutdown();
         glassesConnected = false;
         handler.removeCallbacksAndMessages(null);
@@ -600,8 +626,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
             });
         } else if (NavMessage.TYPE_MODE.equals(m.type())) {
-            profile = "drive".equals(m.get(NavKeys.MODE)) ? "car" : "foot";
-            route = null; // recompute with the new profile
+            String p = "drive".equals(m.get(NavKeys.MODE)) ? "car" : "foot";
+            if (!p.equals(profile)) { // the glasses resend their mode on every connect
+                profile = p;
+                route = null; // recompute with the new profile
+                routeFailAt = 0;
+            }
         } else if (NavMessage.TYPE_HELLO.equals(m.type())) {
             handler.post(new Runnable() {
                 @Override
@@ -620,11 +650,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 glassesConnected = connected;
                 statusGlasses = detail;
                 if (connected) {
+                    startCompass(true);
                     startGps();
                     resetMapSending();
                     ensureMic();
                 } else {
                     stopGps();
+                    startCompass(false);
                 }
                 updateNotification();
                 if (connected) sendNow();
@@ -645,6 +677,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             int pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
             if (pct > 0 && pct <= 100) msg.put(NavKeys.PHONE_BATTERY, pct);
         }
+        if (compassAt > 0 && now - compassAt < 3000) {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+            // only while the screen is on: then the phone is in the hand, pointing roughly ahead
+            if (pm != null && pm.isInteractive()) msg.put(NavKeys.PHONE_AZIMUTH, compassDeg);
+        }
         String om = osmProfile;
         if (om != null) msg.put(NavKeys.OSM_PROFILE, om);
         glasses.send(msg);
@@ -652,6 +689,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     // ---- GPS ------------------------------------------------------------------------------
+
+    private void startCompass(boolean on) {
+        if (sensorManager == null) sensorManager = (android.hardware.SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        if (sensorManager == null) return;
+        sensorManager.unregisterListener(compass);
+        if (!on) return;
+        android.hardware.Sensor rv = sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR);
+        if (rv != null) sensorManager.registerListener(compass, rv, 200000); // 5 Hz
+    }
 
     private void stopGps() {
         if (lm != null && gpsOn) {
@@ -736,6 +782,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 sentCell = null;
                 routeSent = false;
+                mapWork(); // send map and route right away, not on the next 5 s tick
             }
         });
     }
@@ -778,6 +825,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             double[] r = routeFetcher.fetch(profile, lat, lon, dLat, dLon);
             routeAt = now;
             if (r == null) routeFailAt = now;
+            android.util.Log.i("NavRoute", "route fetch " + profile + (r == null ? " failed" : " ok"));
             if (r != null) {
                 route = r;
                 routeDestLat = dLat;

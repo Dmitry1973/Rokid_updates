@@ -214,4 +214,21 @@ public class NavSharedTest {
         assertTrue(!VoiceWords.isEcho("на машине", "Пешком, на машине, или на транспорте?"));
         assertEquals(VoiceWords.UNKNOWN, VoiceWords.parseChoice("точно туда", 1));
     }
+
+    @Test
+    public void phoneCompassAlignsHeadWhileStanding() {
+        HeadingFusion f = new HeadingFusion();
+        for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
+        f.onPhoneCompass(200, 2000); // standing, phone in hand points 200
+        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 2000));
+        f.onHead(40, 2100); // head turns right 30
+        assertEquals(230, f.heading(HeadingFusion.MODE_HEAD, 2100));
+        // walking: GPS course wins and the compass may not override it for a minute
+        for (int t = 2200; t <= 5000; t += 100) f.onHead(40, t);
+        f.onCourse(100, 5, 4900);
+        f.onCourse(100, 5, 5000);
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 5000));
+        f.onPhoneCompass(300, 6000);
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 6000));
+    }
 }
