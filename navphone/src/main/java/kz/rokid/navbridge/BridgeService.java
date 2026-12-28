@@ -627,7 +627,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private volatile long osmFarAt;
     private volatile boolean virt;
     private volatile String virtName = "";
-    private double virtLat, virtLon;
+    private volatile double virtLat, virtLon;
     private double[] virtLine;
     private double virtAlong;
     private long virtAt, virtTickAt, virtArrivedAt;
@@ -1462,6 +1462,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (Double.isNaN(dLat)) return;
         double fLat = !Double.isNaN(posLat) ? posLat : from != null ? from.getLatitude() : Double.NaN;
         double fLon = !Double.isNaN(posLat) ? posLon : from != null ? from.getLongitude() : Double.NaN;
+        if (virt) {
+            // a trip from another start: every line (first, queued, renewed) starts at the
+            // virtual position, never at the phone's GPS
+            fLat = virtLat;
+            fLon = virtLon;
+        }
         if (Double.isNaN(fLat)) return;
         int want = -1, tDist = -1, tSide = 0, t2Dist = -1, t2Side = 0;
         if (fresh) {

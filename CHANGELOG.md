@@ -1,5 +1,10 @@
 # Changelog
 
+## Nav bridge 0.5.28 (2026-12-28)
+- Trip from another start: every shared line (first, queued after a profile change, renewed)
+  now starts at the virtual position; the 2079 km line of the Baku run started at the phone's
+  GPS in Aktau instead of GYD.
+
 ## Navigation 0.6.11 + Nav bridge 0.5.27 (2026-12-28)
 Fixes from the failed Baku run (car, 11:38 local):
 - Old destination mix-up: a profile change queued a shared renewal with the previous (Aktau)
