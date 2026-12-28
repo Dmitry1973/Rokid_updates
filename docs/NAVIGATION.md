@@ -4,8 +4,8 @@ Two apps work together:
 
 | Module | App | ID | Runs on |
 |---|---|---|---|
-| `navglasses` | «Навигация» 0.6.8 | `kz.rokid.nav` | Rokid RV101 glasses |
-| `navphone` | «Мост навигации» 0.5.16 | `kz.rokid.navbridge` | Android phone |
+| `navglasses` | «Навигация» 0.7.12 | `kz.rokid.nav` | Rokid RV101 glasses |
+| `navphone` | «Мост навигации» 0.6.12 | `kz.rokid.navbridge` | Android phone |
 | `navshared` | protocol, maneuver texts, formatting | (source set of both) | — |
 
 The glasses have no GPS and no magnetometer, so routing and position come from the phone.

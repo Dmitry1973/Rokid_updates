@@ -285,8 +285,8 @@ Fixes from the failed Baku run (car, 11:38 local):
 
 ## Nav bridge 0.5.22 (2026-12-27)
 - Microdistrict search also finds buildings whose number is only in `addr:unit` (no
-  `addr:housenumber`), e.g. Aktau 12 мкр 74 and 74/1. After an exact match, houses with the same
-  number (74/1 for 74 and the other way round) are offered as near ones; if only those exist they
+  `addr:housenumber`), e.g. 38 and 38/1. After an exact match, houses with the same
+  number (38/1 for 38 and the other way round) are offered as near ones; if only those exist they
   come before the closest numbers. House numbers compare without spaces, «к»/«-» = «/».
 - Overpass limit 300 → 1000 objects per district, logged when reached.
 - Start diagnostics: the boot/update/Bluetooth receiver logs each start request and refusal; the
@@ -491,7 +491,7 @@ Fixes from the failed Baku run (car, 11:38 local):
   synthesizes each prompt (Google TTS, Russian), sends the PCM over Bluetooth and the glasses
   play it as navigation guidance; prompts are cached on the phone. Beep if the phone does not
   answer within 3 s.
-- Missing house: OSM often lacks Aktau house numbers (7 мкр has 1–7, 11, 14–35…). When the
+- Missing house: OSM often lacks house numbers in microdistricts. When the
   exact house is missing, the bridge offers the two numerically closest houses of that
   microdistrict and its centre, and the glasses say «Дома N нет на карте. Рядом:».
 - Microphone: always channel 0 of the 8-channel capture (device logs: ch0/1 main mic,
@@ -508,8 +508,8 @@ Fixes from the failed Baku run (car, 11:38 local):
   phone has no network. Every step is logged under NavVoice.
 
 ## Navigation 0.5.6 + Nav bridge 0.5.6 (2026-12-27)
-- Voice place search built a route to Astrakhan for «седьмой микрорайон, дом десять» in
-  Aktau. Now: number words become digits («7 микрорайон дом 10»); the Aktau form
+- Voice place search built a route to Astrakhan for «седьмой микрорайон, дом двадцать» in
+  the phone's own city. Now: number words become digits («7 микрорайон дом 20»); the Aktau form
   «N микрорайон, дом H» (or «N-H») first looks for OSM addresses with house number H whose
   address names district N within 25 km (Overpass); then Nominatim inside ~15 km, then
   ~150 km, then anywhere, with several spellings. Each option shows the city and distance.

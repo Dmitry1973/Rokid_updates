@@ -146,10 +146,10 @@ public class NavSharedTest {
 
     @Test
     public void geoLocalMeters() {
-        double e = Geo.east(43.65, 51.17, 51.17 + 0.001);
+        double e = Geo.east(43.25, 76.97, 76.97 + 0.001);
         assertTrue(e > 79 && e < 82);
-        assertEquals(111.32, Geo.north(43.65, 43.651), 0.01);
-        assertEquals(43650000, Geo.e6(43.65));
+        assertEquals(111.32, Geo.north(43.25, 43.251), 0.01);
+        assertEquals(43250000, Geo.e6(43.25));
     }
 
     @Test
@@ -195,17 +195,17 @@ public class NavSharedTest {
 
     @Test
     public void spokenAddresses() {
-        assertEquals("7 микрорайон дом 10", AddressWords.normalize("седьмой микрорайон, дом десять"));
+        assertEquals("7 микрорайон дом 20", AddressWords.normalize("седьмой микрорайон, дом двадцать"));
         assertEquals("25 микрорайон 3", AddressWords.normalize("двадцать пятый мкр 3"));
         assertEquals("проспект абая 10", AddressWords.normalize("Проспект Абая десять"));
-        String[] md = AddressWords.microdistrict(AddressWords.normalize("седьмой микрорайон, дом десять"));
+        String[] md = AddressWords.microdistrict(AddressWords.normalize("седьмой микрорайон, дом двадцать"));
         assertEquals("7", md[0]);
-        assertEquals("10", md[1]);
-        md = AddressWords.microdistrict(AddressWords.normalize("7-й микрорайон, 10"));
+        assertEquals("20", md[1]);
+        md = AddressWords.microdistrict(AddressWords.normalize("7-й микрорайон, 20"));
         assertEquals("7", md[0]);
-        assertEquals("10", md[1]);
-        md = AddressWords.microdistrict("7-10");
-        assertEquals("10", md[1]);
+        assertEquals("20", md[1]);
+        md = AddressWords.microdistrict("7-20");
+        assertEquals("20", md[1]);
         assertEquals(null, AddressWords.microdistrict("проспект абая 10"));
     }
 
@@ -267,7 +267,7 @@ public class NavSharedTest {
     @Test
     public void firstTurnOfRouteLine() {
         // north 100 m (in 4 points), then west 100 m: a left turn after ~100 m
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         double dLat = 100 / 111195.0;
         double dLon = 100 / (111195.0 * Math.cos(Math.toRadians(lat0)));
         double[] r = {lat0, lon0, lat0 + dLat / 3, lon0, lat0 + 2 * dLat / 3, lon0, lat0 + dLat, lon0,
@@ -283,7 +283,7 @@ public class NavSharedTest {
     @Test
     public void turnMatchSkipsTheLegOntoTheLine() {
         // line starts 60 m east of the user and goes north 200 m, then turns right
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         double m = 1 / 111195.0;
         double e = 1 / (111195.0 * Math.cos(Math.toRadians(lat0)));
         double[] r = {lat0, lon0 + 60 * e, lat0 + 100 * m, lon0 + 60 * e, lat0 + 200 * m, lon0 + 60 * e,
@@ -310,7 +310,7 @@ public class NavSharedTest {
 
     /** Line from (east, north) points in meters around a fixed origin. */
     private static double[] lineM(double... en) {
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         double[] r = new double[en.length];
         for (int i = 0; i + 1 < en.length; i += 2) {
             r[i] = lat0 + en[i + 1] / 111195.0;
@@ -320,11 +320,11 @@ public class NavSharedTest {
     }
 
     private static double latM(double n) {
-        return 43.65 + n / 111195.0;
+        return 43.25 + n / 111195.0;
     }
 
     private static double lonM(double e) {
-        return 51.15 + e / (111195.0 * Math.cos(Math.toRadians(43.65)));
+        return 76.95 + e / (111195.0 * Math.cos(Math.toRadians(43.25)));
     }
 
     @Test
@@ -354,7 +354,7 @@ public class NavSharedTest {
         assertTrue(RouteShape.turnMatches(shared, latM(0), lonM(0), 57, 1, 240, 1));
     }
 
-    // ---- OffRouteRule: the 30 s renewal loop seen at home (12-28 00:48) -----------------
+    // ---- OffRouteRule: the 30 s renewal loop while standing still off the road -----------------
 
     private static final double M_LAT = 1 / 111320.0;
 
@@ -362,7 +362,7 @@ public class NavSharedTest {
     public void standingFiftyMetresFromTheRoadNeverRenews() {
         OffRouteRule rule = new OffRouteRule();
         java.util.Random rnd = new java.util.Random(7);
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         Object line = new Object();
         int renewals = 0;
         for (int t = 0; t < 1800; t++) { // 30 min, one fix a second
@@ -380,7 +380,7 @@ public class NavSharedTest {
     public void walkingAwayFromTheLineRenewsOnceThenWaits() {
         OffRouteRule rule = new OffRouteRule();
         java.util.Random rnd = new java.util.Random(3);
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         Object line = new Object();
         long firstAt = -1;
         int renewals = 0;
@@ -407,7 +407,7 @@ public class NavSharedTest {
     @Test
     public void walkingOnAwayFromRenewedLinesSpacesRenewalsOut() {
         OffRouteRule rule = new OffRouteRule();
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         Object line = new Object();
         java.util.List<Integer> at = new java.util.ArrayList<Integer>();
         double baseAway = 0;
@@ -429,7 +429,7 @@ public class NavSharedTest {
     public void reachingTheLineThenLeavingItRenewsAtFortyMetres() {
         OffRouteRule rule = new OffRouteRule();
         java.util.Random rnd = new java.util.Random(11);
-        double lat0 = 43.65, lon0 = 51.15;
+        double lat0 = 43.25, lon0 = 76.95;
         Object line = new Object();
         int t = 0;
         // starts 48 m off (yard), walks 40 s to the line
@@ -461,8 +461,8 @@ public class NavSharedTest {
     public void fromToPhrase() {
         assertArrayEquals(new String[] {"отель хилтон", "площадь фонтанов", ""},
                 AddressWords.fromTo("от отеля Хилтон до площади Фонтанов"));
-        assertArrayEquals(new String[] {"12 микрорайон дом 74", "7 микрорайон дом 5", ""},
-                AddressWords.fromTo("из 12 микрорайона дом 74 до 7 микрорайона дом 5"));
+        assertArrayEquals(new String[] {"14 микрорайон дом 38", "9 микрорайон дом 3", ""},
+                AddressWords.fromTo("из 14 микрорайона дом 38 до 9 микрорайона дом 3"));
         // Dmitry 12-28: the city first, "из … до …"
         assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
                 AddressWords.fromTo("баку из аэропорта до гостиницы ирбис"));
@@ -474,7 +474,7 @@ public class NavSharedTest {
                 AddressWords.fromTo("до гостиницы ирбис от вокзала"));
         assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", ""},
                 AddressWords.fromTo("с аэропорта в гостиницу ирбис".replace("гостиницу", "гостиницы")));
-        assertNull(AddressWords.fromTo("12 микрорайон дом 74"));
+        assertNull(AddressWords.fromTo("14 микрорайон дом 38"));
         assertNull(AddressWords.fromTo("Холидей Инн"));
     }
 
@@ -743,8 +743,8 @@ public class NavSharedTest {
         double gyd = 40.4728, gydLon = 50.0491;
         // sitting at the airport (terminal ~1 km from the geocoded point): an ordinary route from GPS
         assertEquals(RunRule.HERE, RunRule.decide(gyd, gydLon, 40.4645, 50.0525, now - 3000, now));
-        // at home in Aktau: far, preview only
-        assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, 43.65, 51.17, now - 3000, now));
+        // in another city (Almaty): far, preview only
+        assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, 43.25, 76.97, now - 3000, now));
         // just over 2 km: far
         assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, gyd + 2100 / 111320.0, gydLon, now - 3000, now));
         // no fix, or a stale one: never guessed as "here"
@@ -754,16 +754,16 @@ public class NavSharedTest {
 
     @Test
     public void houseFirstAddressInAnyOrder() {
-        for (String q : new String[] {"дом 76 микрорайон 12 Актау", "Актау дом 76 12 микрорайон",
-                "12 микрорайон дом 76", "микрорайон 12 дом 76 актау", "двенадцатый микрорайон дом семьдесят шесть"}) {
+        for (String q : new String[] {"дом 38 микрорайон 14 Алматы", "Алматы дом 38 14 микрорайон",
+                "14 микрорайон дом 38", "микрорайон 14 дом 38 алматы", "четырнадцатый микрорайон дом тридцать восемь"}) {
             String[] md = AddressWords.microdistrict(AddressWords.normalize(q));
             assertNotNull(q, md);
-            assertEquals(q, "12", md[0]);
-            assertEquals(q, "76", md[1]);
+            assertEquals(q, "14", md[0]);
+            assertEquals(q, "38", md[1]);
         }
-        String[] md = AddressWords.microdistrict(AddressWords.normalize("7-10"));
+        String[] md = AddressWords.microdistrict(AddressWords.normalize("7-20"));
         assertEquals("7", md[0]);
-        assertEquals("10", md[1]);
+        assertEquals("20", md[1]);
     }
 
     @Test
@@ -834,15 +834,15 @@ public class NavSharedTest {
 
     @Test
     public void osmAndPlanFromElsewhereIsNotFollowed() {
-        // Aktau home, OsmAnd's plan in Baku: 22,344 m left, ~400 km straight → a plan
-        assertFalse(OsmAndPlanRule.startsHere(43.6510, 51.1600, 40.3827, 49.8749, 22344));
+        // phone in Almaty, OsmAnd's plan in Baku: 22,344 m left, ~2,200 km straight → a plan
+        assertFalse(OsmAndPlanRule.startsHere(43.2510, 76.9600, 40.3827, 49.8749, 22344));
         // following from here: 1.2 km left, 900 m straight
-        assertTrue(OsmAndPlanRule.startsHere(43.6510, 51.1600, 43.6591, 51.1600, 1200));
+        assertTrue(OsmAndPlanRule.startsHere(43.2510, 76.9600, 43.2591, 76.9600, 1200));
         // just off the route start (GPS noise, yard): still his
-        assertTrue(OsmAndPlanRule.startsHere(43.6510, 51.1600, 43.6510, 51.1650, 100));
+        assertTrue(OsmAndPlanRule.startsHere(43.2510, 76.9600, 43.2510, 76.9650, 100));
         // nothing to compare: not ignored
         assertTrue(OsmAndPlanRule.startsHere(Double.NaN, 0, 40.38, 49.87, 22344));
-        assertTrue(OsmAndPlanRule.startsHere(43.65, 51.16, 40.38, 49.87, -1));
+        assertTrue(OsmAndPlanRule.startsHere(43.25, 76.96, 40.38, 49.87, -1));
     }
 
     @Test

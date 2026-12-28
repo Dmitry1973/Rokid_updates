@@ -51,9 +51,22 @@ video had no preview, only a timer.
 | Module | App | ID |
 |---|---|---|
 | `app` | **ZOOM Камера RU** 2.10.2-ru | `io.github.ksuzukigh.rokidzoomincamera.ru` (next to the original) |
+| `horizon` | **Горизонт** 1.5 | `kz.rokid.horizon` |
+| `navglasses` | **Навигация** 0.7.12 (glasses) | `kz.rokid.nav` |
+| `navphone` | **Мост навигации** 0.6.12 (phone) | `kz.rokid.navbridge` |
 | `inputtest` | **Тест кнопок и кольца** 1.4 | `kz.rokid.inputtest` |
 
-Branch `v2.1`, PR #1 into `main` (one commit per version, 2.1.0 … 2.7.1). See CHANGELOG.md.
+Work goes into `main` through pull requests. See CHANGELOG.md.
+
+### Publishing a version
+The published APKs are in `downloads/`. For a new version keep the **file names**, so links people
+already have keep working:
+1. Set `versionCode` / `versionName` in the module's `build.gradle` to the numbers of the APK.
+2. Replace the APK in `downloads/` (Navigation: always both files).
+3. Update the version in the main README, the app's README and `CHANGELOG.md`.
+
+Every APK stays in the git history (Navigation is about 5 MB per version), so publish only versions
+meant for other people, not every test build.
 
 ### Input facts (input tests 1.1 / 1.3)
 | Source (InputDevice) | Signals |
@@ -87,7 +100,7 @@ the menu = exit.
 - `CrashLog` writes the trace on crash and copies it to Download on the next start.
 
 ### Build
-- GitHub Actions (`.github/workflows/android.yml`) → artifact `rokid-zoom-ru-apk` with both APKs.
+- GitHub Actions (`.github/workflows/android.yml`) → artifact `rokid-zoom-ru-apk` with all APKs.
 - Local: JDK 17 + Android SDK 35, `./gradlew test assembleDebug`.
 - Shared signing key `keystore/debug.keystore` (password `android`).
 - Cloud sessions cannot reach dl.google.com, so APKs are built without Gradle: aapt → javac
