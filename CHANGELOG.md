@@ -1,5 +1,20 @@
 # Changelog
 
+## Navigation 0.7.10 + Nav bridge 0.6.10 (2026-12-28)
+
+- Preview work belongs to one preview (navshared PreviewJobs): a replaced, reset or closed
+  preview's queued cells and roads are dropped and never sent; a closed preview never reopens.
+  One request per cell; the stage he looks at goes first, then the next one.
+- Stage cells slimmed to what a stage draws (buildings near the middle, capped): 72-94 KB
+  instead of 280-430 KB for central Baku.
+- Overpass: a busy server (429/503/504/no answer) rests 2 min and the next, independent one
+  is asked at once (navshared ServerPicker; overpass-api.de second); no 20 s sleeps.
+- Transit outside the shipped data: only the lines stopping within 800 m of the start or the
+  destination, not a whole 0.5° cell.
+- Closing a preview leaves no overview behind; its caption is gone from the preview and has a
+  black backing elsewhere. Spoken texts are logged (NavSay).
+- Rollback pair: vc 69 / 70.
+
 ## Navigation 0.7.9 + Nav bridge 0.6.9 (2026-12-28)
 
 - Preview fixed on the glasses: the overview was cleared when the preview opened, and two phone

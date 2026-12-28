@@ -70,6 +70,12 @@ public class E2E {
             check(v.store.regionNear(st.lat, st.lon, 450) != null, "stage " + k + "/" + n + " map: " + st.label);
             pics.add(draw(v));
         }
+        // a press closes it: his own map at once, no leftover overview of the preview
+        v.endPreview();
+        v.last = new NavMessage("st").put(NavKeys.LAT, Geo.e6(40.41)).put(NavKeys.LON, Geo.e6(49.87));
+        BufferedImage after = draw(v);
+        check(!v.previewOn && v.store.route == null && v.overviewUntil == 0, "closed: back to his own map, no overview left");
+        pics.add(after);
         for (int row = 0; row * 4 < pics.size(); row++) {
             int c = Math.min(4, pics.size() - row * 4);
             BufferedImage sheet = new BufferedImage(480 * c + 10 * (c - 1), 640, BufferedImage.TYPE_INT_RGB);

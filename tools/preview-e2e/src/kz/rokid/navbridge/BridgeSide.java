@@ -79,10 +79,10 @@ public final class BridgeSide {
         MapFetcher.Region r = mf.load(id, 1000, download);
         if (r == null) return;
         sent.add(id);
-        List<NavMessage> ms = BridgeService.mapMessages(r.id, r.lat0, r.lon0, r.features);
+        List<NavMessage> ms = BridgeService.mapMessages(r.id, r.lat0, r.lon0, BridgeService.previewSlim(r.features));
         long bytes = 0;
         for (NavMessage m : ms) { out(link, m); bytes += m.encode().length() + 1; }
-        System.out.println("  bridge: cell " + id + " " + r.features.size() + " features, " + bytes / 1024 + " KB");
+        System.out.println("  bridge: cell " + id + " " + r.features.size() + " features → " + (ms.size() - 2) + " sent, " + bytes / 1024 + " KB");
     }
 
     public static void car(List<String> link, double[] line, String sName, String dName, double dLat, double dLon, boolean two) throws Exception {
