@@ -85,14 +85,76 @@ public final class AddressWords {
         return null;
     }
 
+    private static final String FROM = "(?:от|из|изо|с|со)";
     private static final Pattern FROM_TO = Pattern.compile(
-            "^\\s*(?:от|из|с)\\s+(.+?)\\s+(?:до|в сторону)\\s+(.+?)\\s*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:до|к|ко)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern FROM_TO_LOOSE = Pattern.compile(
+            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:в|во|на)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern TO_FROM = Pattern.compile(
+            "^(.*?)(?:^|\\s)(?:до|к|ко)\\s+(.+?)\\s+" + FROM + "\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern CITY_TAIL = Pattern.compile("^(.+?)\\s+(?:в городе|город|г\\.?)\\s+(\\S+)$");
 
-    /** "от вокзала до отеля Хилтон" → {"вокзала", "отеля Хилтон"}; null if not a from-to phrase. */
+    /**
+     * A from-to phrase: {from, to, city}. "баку из аэропорта до гостиницы ирбис" →
+     * {"аэропорт", "гостиница ирбис", "баку"}; city is "" when none was said. Words before the
+     * phrase name the city for both points. Null if the phrase has no start.
+     */
     public static String[] fromTo(String query) {
         if (query == null) return null;
-        Matcher m = FROM_TO.matcher(query);
-        if (!m.find()) return null;
-        return new String[] {m.group(1), m.group(2)};
+        String q = query.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е')
+                .replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
+        q = q.replaceFirst("^(?:маршрут|построй маршрут|проложи маршрут|поехали|пешком|на машине|на велосипеде)\\s+", "");
+        String from = null, to = null, city = "";
+        Matcher m = FROM_TO.matcher(q);
+        if (m.find()) {
+            city = m.group(1);
+            from = m.group(2);
+            to = m.group(3);
+        } else if ((m = TO_FROM.matcher(q)).find()) {
+            city = m.group(1);
+            to = m.group(2);
+            from = m.group(3);
+        } else if ((m = FROM_TO_LOOSE.matcher(q)).find()) {
+            city = m.group(1);
+            from = m.group(2);
+            to = m.group(3);
+        } else {
+            return null;
+        }
+        city = city.replaceFirst("^(?:в городе|город|в)\\s+", "").trim();
+        Matcher t = CITY_TAIL.matcher(to);
+        if (city.length() == 0 && t.find()) {
+            to = t.group(1);
+            city = t.group(2);
+        }
+        return new String[] {nominative(from.trim()), nominative(to.trim()), city};
+    }
+
+    private static final String[][] CASES = {
+            {"аэропорта", "аэропорт"}, {"вокзала", "вокзал"}, {"гостиницы", "гостиница"}, {"отеля", "отель"},
+            {"площади", "площадь"}, {"улицы", "улица"}, {"проспекта", "проспект"}, {"парка", "парк"},
+            {"рынка", "рынок"}, {"базара", "базар"}, {"станции", "станция"}, {"центра", "центр"},
+            {"торгового", "торговый"}, {"микрорайона", "микрорайон"}, {"дома", "дом"}, {"кафе", "кафе"},
+            {"ресторана", "ресторан"}, {"музея", "музей"}, {"театра", "театр"}, {"больницы", "больница"},
+            {"аптеки", "аптека"}, {"магазина", "магазин"}, {"порта", "порт"}, {"пляжа", "пляж"},
+            {"набережной", "набережная"}, {"бульвара", "бульвар"}, {"старого", "старый"}, {"города", "город"},
+            {"башни", "башня"}, {"мечети", "мечеть"}, {"метро", "метро"}, {"моря", "море"}, {"school", "school"}};
+
+    /** Puts the usual place words of a "от X до Y" phrase back into the nominative case. */
+    public static String nominative(String s) {
+        String[] w = s.split(" ");
+        StringBuilder b = new StringBuilder();
+        for (String x : w) {
+            String y = x;
+            for (String[] c : CASES) {
+                if (x.equals(c[0])) {
+                    y = c[1];
+                    break;
+                }
+            }
+            if (b.length() > 0) b.append(' ');
+            b.append(y);
+        }
+        return b.toString();
     }
 }

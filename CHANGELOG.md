@@ -1,5 +1,15 @@
 # Changelog
 
+## Nav bridge 0.5.24 (2026-12-28)
+- From-to phrases as spoken: «баку из аэропорта до гостиницы ибис» found nothing in 0.5.23 (the
+  parser wanted «от» at the very start). Now: «от/из/с X до/к Y», «до Y от X», «из X в/на Y»;
+  words before the phrase (or «в городе N» at the end) name the city, which centres both
+  searches (Nominatim, settlements only); common place words go back to the nominative
+  (аэропорта → аэропорт, гостиницы → гостиница). Test with Dmitry's phrase.
+- Loose name search also tries every one-letter-less start of a word, so a misheard «ирбис»
+  finds «ibis» (several are listed to choose from).
+- Errors say which point is missing: «Не нашёл, откуда: …» or «Откуда нашёл: … Не нашёл, куда: …».
+
 ## Nav bridge 0.5.23 (2026-12-28)
 - Trip from another start ("look a route through from home"): say «от <место> до <место>» in the
   voice route. The start is the first hit near the phone; the destination is searched around the

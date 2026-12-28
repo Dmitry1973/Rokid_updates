@@ -608,27 +608,44 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** Run speeds along the line, about three times real speed (to look the route through). */
     private static final float RUN_FOOT = 4f, RUN_BIKE = 10f, RUN_CAR = 25f;
 
-    /** "от X до Y": X becomes the start (first hit near the phone), Y is searched around X. */
-    private NavMessage findFromTo(String from, String to, Location here) {
+    /**
+     * "от X до Y" (optionally with a city: "баку из аэропорта до гостиницы ибис"): X becomes the
+     * start (first hit near the city or the phone), Y is searched around X.
+     */
+    private NavMessage findFromTo(String[] ft, Location here) {
+        String from = ft[0], to = ft[1], city = ft[2];
         double hLat = here == null ? 0 : here.getLatitude();
         double hLon = here == null ? 0 : here.getLongitude();
+        if (city.length() > 0) {
+            double[] cc = PlaceFinder.cityCentre(city);
+            if (cc == null) {
+                return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 0)
+                        .put(NavKeys.ERROR, "Не нашёл город: " + city);
+            }
+            hLat = cc[0];
+            hLon = cc[1];
+        }
         NavMessage a = PlaceFinder.find(from, hLat, hLon);
         if (a.getInt(NavKeys.COUNT, 0) == 0) {
             return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 0)
-                    .put(NavKeys.ERROR, "Не нашёл, откуда: " + from);
+                    .put(NavKeys.ERROR, "Не нашёл, откуда: " + from + (city.length() > 0 ? " (" + city + ")" : ""));
         }
         double sLat = Geo.fromE6(a.getInt(NavKeys.placeLat(0), 0));
         double sLon = Geo.fromE6(a.getInt(NavKeys.placeLon(0), 0));
         String sName = a.get(NavKeys.placeName(0), from);
         NavMessage b = PlaceFinder.find(to, sLat, sLon);
-        String note = b.get(NavKeys.NOTE, "");
-        b.put(NavKeys.NOTE, "От: " + sName + (note.length() > 0 ? ". " + note : ". Куда:"));
         pendingStartLat = sLat;
         pendingStartLon = sLon;
         pendingStartName = sName;
         pendingStartAt = System.currentTimeMillis();
-        android.util.Log.i("NavRoute", "from-to: start «" + sName + "» " + Math.round(sLat * 1e5) / 1e5 + ","
-                + Math.round(sLon * 1e5) / 1e5 + ", " + b.getInt(NavKeys.COUNT, 0) + " places for «" + to + "»");
+        android.util.Log.i("NavRoute", "from-to: city «" + city + "», start «" + sName + "» " + Math.round(sLat * 1e5) / 1e5
+                + "," + Math.round(sLon * 1e5) / 1e5 + ", " + b.getInt(NavKeys.COUNT, 0) + " places for «" + to + "»");
+        if (b.getInt(NavKeys.COUNT, 0) == 0) {
+            return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 0)
+                    .put(NavKeys.ERROR, "Откуда нашёл: " + sName + ". Не нашёл, куда: " + to);
+        }
+        String note = b.get(NavKeys.NOTE, "");
+        b.put(NavKeys.NOTE, "От: " + sName + (note.length() > 0 ? ". " + note : ". Куда:"));
         return b;
     }
 
@@ -887,7 +904,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 public void run() {
                     String[] ft = kz.rokid.navshared.AddressWords.fromTo(q);
                     if (ft != null) {
-                        glasses.send(findFromTo(ft[0], ft[1], here));
+                        glasses.send(findFromTo(ft, here));
                         return;
                     }
                     pendingStartAt = 0; // a plain search: the route starts here

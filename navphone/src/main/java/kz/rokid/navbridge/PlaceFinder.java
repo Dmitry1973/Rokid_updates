@@ -393,8 +393,15 @@ final class PlaceFinder {
         if (words.isEmpty()) return null;
         Set<String> stems = new LinkedHashSet<String>();
         for (String w : words) {
-            stems.add(stem(w));
-            stems.add(stem(translit(w)));
+            for (String v : new String[] {w, translit(w)}) {
+                stems.add(stem(v));
+                // one letter misheard or extra ("ирбис" → ibis): every one-letter-less start
+                if (v.length() >= 4 && v.length() <= 8) {
+                    for (int k = 0; k < Math.min(4, v.length()); k++) {
+                        stems.add(stem(v.substring(0, k) + v.substring(k + 1)));
+                    }
+                }
+            }
         }
         StringBuilder alt = new StringBuilder();
         for (String st : stems) {
@@ -505,6 +512,30 @@ final class PlaceFinder {
     }
 
     // ---- other sources for houses OSM lacks ---------------------------------------------
+
+    /** Centre of a city or town by name (Nominatim, settlements only); null if unknown. */
+    static double[] cityCentre(String city) {
+        HttpURLConnection c = null;
+        try {
+            String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&featureType=settlement"
+                    + "&accept-language=ru&q=" + URLEncoder.encode(city, "UTF-8");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "RokidNavBridge/0.5");
+            if (c.getResponseCode() != 200) return null;
+            org.json.JSONArray a = new org.json.JSONArray(MapFetcher.readAll(c.getInputStream()));
+            if (a.length() == 0) return null;
+            org.json.JSONObject o = a.getJSONObject(0);
+            Log.i(TAG, "city «" + city + "»: " + o.optString("display_name"));
+            return new double[] {Double.parseDouble(o.getString("lat")), Double.parseDouble(o.getString("lon"))};
+        } catch (Exception e) {
+            Log.i(TAG, "city «" + city + "»: " + e.getClass().getSimpleName());
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
 
     /** Set by the bridge: the phone geocoder needs a context. */
     static volatile android.content.Context context;

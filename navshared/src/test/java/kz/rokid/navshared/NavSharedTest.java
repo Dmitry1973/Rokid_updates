@@ -1,5 +1,6 @@
 package kz.rokid.navshared;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -457,12 +458,21 @@ public class NavSharedTest {
 
     @Test
     public void fromToPhrase() {
-        String[] a = AddressWords.fromTo("от отеля Хилтон до площади Фонтанов");
-        assertEquals("отеля Хилтон", a[0]);
-        assertEquals("площади Фонтанов", a[1]);
-        String[] b = AddressWords.fromTo("из 12 микрорайона дом 74 до 7 микрорайона дом 5");
-        assertEquals("12 микрорайона дом 74", b[0]);
-        assertEquals("7 микрорайона дом 5", b[1]);
+        assertArrayEquals(new String[] {"отель хилтон", "площадь фонтанов", ""},
+                AddressWords.fromTo("от отеля Хилтон до площади Фонтанов"));
+        assertArrayEquals(new String[] {"12 микрорайон дом 74", "7 микрорайон дом 5", ""},
+                AddressWords.fromTo("из 12 микрорайона дом 74 до 7 микрорайона дом 5"));
+        // Dmitry 12-28: the city first, "из … до …"
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("баку из аэропорта до гостиницы ирбис"));
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("в Баку, из аэропорта до гостиницы Ирбис"));
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("из аэропорта до гостиницы ирбис в городе баку"));
+        assertArrayEquals(new String[] {"вокзал", "гостиница ирбис", ""},
+                AddressWords.fromTo("до гостиницы ирбис от вокзала"));
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", ""},
+                AddressWords.fromTo("с аэропорта в гостиницу ирбис".replace("гостиницу", "гостиницы")));
         assertNull(AddressWords.fromTo("12 микрорайон дом 74"));
         assertNull(AddressWords.fromTo("Холидей Инн"));
     }
