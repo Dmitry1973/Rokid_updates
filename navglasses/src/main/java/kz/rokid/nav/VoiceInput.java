@@ -39,6 +39,10 @@ final class VoiceInput {
     private static final int CHUNK_FRAMES = 5; // 100 ms per message
     private static final long MAX_MS = 10000;
     private static final long NO_SPEECH_MS = 6000;
+    /** Silence before giving up on this listen (the «Откуда» step uses 5 s). */
+    volatile long noSpeechMs = NO_SPEECH_MS;
+    /** Whether the last listen heard any voice at all (silence vs. not understood). */
+    volatile boolean hadSpeech;
     private static final long END_SILENCE_MS = 1000;
 
     private final Context context;
@@ -69,6 +73,7 @@ final class VoiceInput {
     void listen(Listener l) {
         cancel();
         listener = l;
+        hadSpeech = false;
         if (!localBroken && SpeechRecognizer.isRecognitionAvailable(context)) {
             listenLocal();
         } else {
@@ -388,7 +393,7 @@ final class VoiceInput {
                 }
                 long now = System.currentTimeMillis();
                 if (speech && now - lastVoice > END_SILENCE_MS) break;
-                if (!speech && now - start > NO_SPEECH_MS) break;
+                if (!speech && now - start > noSpeechMs) break;
                 if (now - start > MAX_MS) break;
             }
         } finally {
@@ -399,6 +404,7 @@ final class VoiceInput {
             }
             rec.release();
         }
+        hadSpeech = speech;
         Log.i(TAG, "end: speech " + speech + ", channel " + pick + "/" + ch + ", noise " + Math.round(noise)
                 + ", sent " + sentBytes + " B");
         if (!recording || id != session) return; // cancelled or answered early

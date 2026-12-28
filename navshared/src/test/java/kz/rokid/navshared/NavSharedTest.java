@@ -1,5 +1,6 @@
 package kz.rokid.navshared;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -233,7 +234,7 @@ public class NavSharedTest {
     }
 
     @Test
-    public void compassAlignsOnceAndTouchNudgeIsKeptOut() {
+    public void compassAlignsOnceAndTouchHoldsHeading() {
         HeadingFusion f = new HeadingFusion();
         for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
         f.onPhoneCompass(200, 2000);
@@ -246,9 +247,7 @@ public class NavSharedTest {
         f.hold(6100);
         f.onHead(78, 6200);
         assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6300));
-        assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 7200));
-        f.onHead(88, 7300); // real head turn afterwards still turns the map
-        assertEquals(270, f.heading(HeadingFusion.MODE_HEAD, 7300));
+        assertEquals(268, f.heading(HeadingFusion.MODE_HEAD, 7200)); // resumes, nothing absorbed
     }
 
     @Test
@@ -262,5 +261,286 @@ public class NavSharedTest {
         assertTrue(p.tilt(45) < 35);
         for (int i = 0; i < 50; i++) p.onPitch(-30, t += 20); // look down 20 deg
         assertTrue(p.tilt(45) > 60);
+    }
+
+    @Test
+    public void firstTurnOfRouteLine() {
+        // north 100 m (in 4 points), then west 100 m: a left turn after ~100 m
+        double lat0 = 43.65, lon0 = 51.15;
+        double dLat = 100 / 111195.0;
+        double dLon = 100 / (111195.0 * Math.cos(Math.toRadians(lat0)));
+        double[] r = {lat0, lon0, lat0 + dLat / 3, lon0, lat0 + 2 * dLat / 3, lon0, lat0 + dLat, lon0,
+                lat0 + dLat, lon0 - dLon};
+        double[] t = RouteShape.firstTurn(r, lat0, lon0, 35);
+        assertEquals(100, Math.round(t[0] / 10) * 10);
+        assertEquals(-1, (int) t[1]);
+        // south first, then east: right turn
+        double[] r2 = {lat0, lon0, lat0 - dLat, lon0, lat0 - dLat, lon0 - dLon};
+        assertEquals(1, (int) RouteShape.firstTurn(r2, lat0, lon0, 35)[1]);
+    }
+
+    @Test
+    public void turnMatchSkipsTheLegOntoTheLine() {
+        // line starts 60 m east of the user and goes north 200 m, then turns right
+        double lat0 = 43.65, lon0 = 51.15;
+        double m = 1 / 111195.0;
+        double e = 1 / (111195.0 * Math.cos(Math.toRadians(lat0)));
+        double[] r = {lat0, lon0 + 60 * e, lat0 + 100 * m, lon0 + 60 * e, lat0 + 200 * m, lon0 + 60 * e,
+                lat0 + 200 * m, lon0 + 160 * e};
+        // OsmAnd: left onto the street at 60 m (leg from the yard), then right after 260 m
+        assertTrue(RouteShape.turnMatches(r, lat0, lon0, 60, -1, 260, 1));
+        // the line goes another way at its first turn: no match
+        assertFalse(RouteShape.turnMatches(r, lat0, lon0, 60, -1, 260, -1));
+        // standing on the line: the next turn itself is compared
+        assertTrue(RouteShape.turnMatches(r, lat0 + 100 * m, lon0 + 60 * e, 100, 1, -1, 0));
+    }
+
+    @Test
+    public void bicycleMode() {
+        assertEquals(NavKeys.PROFILE_BIKE, VoiceWords.parseMode("на велосипеде"));
+        assertEquals(NavKeys.PROFILE_BIKE, VoiceWords.parseMode("еду на велике"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("поеду на машине"));
+        assertNull(VoiceWords.parseMode("пешком, на велосипеде, на машине, или на транспорте"));
+        assertEquals("bike", NavKeys.lineProfile("bicycle"));
+        assertEquals("car", NavKeys.lineProfile("motorcycle"));
+        assertEquals("foot", NavKeys.lineProfile("pedestrian"));
+        assertNull(NavKeys.lineProfile("public_transport"));
+    }
+
+    /** Line from (east, north) points in meters around a fixed origin. */
+    private static double[] lineM(double... en) {
+        double lat0 = 43.65, lon0 = 51.15;
+        double[] r = new double[en.length];
+        for (int i = 0; i + 1 < en.length; i += 2) {
+            r[i] = lat0 + en[i + 1] / 111195.0;
+            r[i + 1] = lon0 + en[i] / (111195.0 * Math.cos(Math.toRadians(lat0)));
+        }
+        return r;
+    }
+
+    private static double latM(double n) {
+        return 43.65 + n / 111195.0;
+    }
+
+    private static double lonM(double e) {
+        return 51.15 + e / (111195.0 * Math.cos(Math.toRadians(43.65)));
+    }
+
+    @Test
+    public void deviceCasesOfTheNight() {
+        // Right line (00:25:30 / 00:26:20): user ~20 m off, line's first turn left at ~61 m;
+        // OsmAnd left at 57..59 m (sometimes counted as the leg) then left at 167 m.
+        double[] right = lineM(20, 0, 20, 40, 20, 41, -200, 41, -200, 300);
+        for (int noise = -6; noise <= 6; noise += 2) {
+            double uLat = latM(0), uLon = lonM(noise); // 14..26 m from the line
+            assertTrue("noise " + noise, RouteShape.turnMatches(right, uLat, uLon, 57, -1, 167, -1));
+            assertTrue("noise " + noise, RouteShape.turnMatches(right, uLat, uLon, 59, -1, -1, 0));
+            assertTrue("noise " + noise, RouteShape.turnMatches(right, uLat, uLon, 62, -1, 230, 1));
+        }
+        // Wrong line from the start (23:4x): OsmAnd left at 124..127 m, the line goes the other
+        // way round the block, first turn right at ~228 m.
+        double[] wrong = lineM(20, 0, 20, -200, 20, -201, 300, -201, 300, 300);
+        for (int noise = -6; noise <= 6; noise += 2) {
+            double uLat = latM(0), uLon = lonM(noise);
+            assertFalse("noise " + noise, RouteShape.turnMatches(wrong, uLat, uLon, 124, -1, 290, -1));
+            assertFalse("noise " + noise, RouteShape.turnMatches(wrong, uLat, uLon, 127, -1, -1, 0));
+        }
+        // Alternative 1 of the Holiday Inn route (first turn left at 276 m) vs OsmAnd left at 124:
+        double[] alt1 = lineM(20, 0, 20, 255, 20, 256, -300, 256);
+        assertFalse(RouteShape.turnMatches(alt1, latM(0), lonM(0), 124, -1, 400, 1));
+        // Shared route from the yard: OsmAnd right at 57 m (leg), line's first turn right at 238 m
+        double[] shared = lineM(60, 0, 60, 218, 60, 219, 300, 219);
+        assertTrue(RouteShape.turnMatches(shared, latM(0), lonM(0), 57, 1, 240, 1));
+    }
+
+    // ---- OffRouteRule: the 30 s renewal loop seen at home (12-28 00:48) -----------------
+
+    private static final double M_LAT = 1 / 111320.0;
+
+    @Test
+    public void standingFiftyMetresFromTheRoadNeverRenews() {
+        OffRouteRule rule = new OffRouteRule();
+        java.util.Random rnd = new java.util.Random(7);
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        int renewals = 0;
+        for (int t = 0; t < 1800; t++) { // 30 min, one fix a second
+            double nLat = (rnd.nextGaussian() * 8) * M_LAT;
+            double off = 48 + rnd.nextGaussian() * 6; // 42..55 m, as in the log
+            if (rule.check(line, t * 1000L, lat0 + nLat, lon0, off)) {
+                renewals++;
+                line = new Object(); // the new line again starts on the same road
+            }
+        }
+        assertEquals(0, renewals);
+    }
+
+    @Test
+    public void walkingAwayFromTheLineRenewsOnceThenWaits() {
+        OffRouteRule rule = new OffRouteRule();
+        java.util.Random rnd = new java.util.Random(3);
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        long firstAt = -1;
+        int renewals = 0;
+        for (int t = 0; t < 120; t++) { // walks straight away from the line at 1.3 m/s
+            double away = 1.3 * t;
+            double off = away + rnd.nextGaussian() * 4;
+            if (rule.check(line, t * 1000L, lat0 + (away + rnd.nextGaussian() * 4) * M_LAT, lon0, Math.max(0, off))) {
+                renewals++;
+                if (firstAt < 0) firstAt = t;
+                line = new Object();
+                break;
+            }
+        }
+        assertEquals(1, renewals);
+        assertTrue("renewed at " + firstAt + " s", firstAt >= 30 && firstAt <= 60);
+        // the new line starts ~156 m away on the nearest road; he stops there: no more renewals
+        double here = lat0 + 156 * M_LAT;
+        for (int t = 120; t < 1200; t++) {
+            assertFalse(rule.check(line, t * 1000L, here + rnd.nextGaussian() * 8 * M_LAT, lon0,
+                    60 + rnd.nextGaussian() * 6));
+        }
+    }
+
+    @Test
+    public void walkingOnAwayFromRenewedLinesSpacesRenewalsOut() {
+        OffRouteRule rule = new OffRouteRule();
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        java.util.List<Integer> at = new java.util.ArrayList<Integer>();
+        double baseAway = 0;
+        for (int t = 0; t < 900; t++) { // keeps walking off every new line (wrong road on the map)
+            double away = 1.3 * t;
+            if (rule.check(line, t * 1000L, lat0 + away * M_LAT, lon0, away - baseAway)) {
+                at.add(t);
+                line = new Object();
+                baseAway = away - 20; // the new line starts 20 m from him
+            }
+        }
+        assertTrue(at.toString(), at.size() >= 3);
+        for (int k = 1; k < at.size(); k++) {
+            assertTrue(at.toString(), at.get(k) - at.get(k - 1) >= (k == 1 ? 30 : 60));
+        }
+    }
+
+    @Test
+    public void reachingTheLineThenLeavingItRenewsAtFortyMetres() {
+        OffRouteRule rule = new OffRouteRule();
+        java.util.Random rnd = new java.util.Random(11);
+        double lat0 = 43.65, lon0 = 51.15;
+        Object line = new Object();
+        int t = 0;
+        // starts 48 m off (yard), walks 40 s to the line
+        for (; t < 40; t++) {
+            double off = Math.max(0, 48 - 1.3 * t + rnd.nextGaussian() * 3);
+            assertFalse(rule.check(line, t * 1000L, lat0 + 1.3 * t * M_LAT, lon0, off));
+        }
+        // follows the line 60 s, then turns off it and walks away
+        for (; t < 100; t++) {
+            assertFalse(rule.check(line, t * 1000L, lat0 + 52 * M_LAT, lon0 + 1.3 * (t - 40) * M_LAT * 1.4,
+                    Math.abs(rnd.nextGaussian() * 4)));
+        }
+        int renewedAt = -1;
+        for (; t < 200; t++) {
+            double away = 1.3 * (t - 100);
+            if (rule.check(line, t * 1000L, lat0 + (52 + away) * M_LAT, lon0 + 78 * M_LAT * 1.4,
+                    away + rnd.nextGaussian() * 3)) {
+                renewedAt = t - 100;
+                break;
+            }
+        }
+        // 40 m off after ~31 s, plus the 10 s hold; never needs ~88 m (~68 s + hold)
+        assertTrue("renewed " + renewedAt + " s after leaving", renewedAt >= 30 && renewedAt <= 50);
+    }
+
+    // ---- trip from another start ----------------------------------------------------------
+
+    @Test
+    public void fromToPhrase() {
+        assertArrayEquals(new String[] {"отель хилтон", "площадь фонтанов", ""},
+                AddressWords.fromTo("от отеля Хилтон до площади Фонтанов"));
+        assertArrayEquals(new String[] {"12 микрорайон дом 74", "7 микрорайон дом 5", ""},
+                AddressWords.fromTo("из 12 микрорайона дом 74 до 7 микрорайона дом 5"));
+        // Dmitry 12-28: the city first, "из … до …"
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("баку из аэропорта до гостиницы ирбис"));
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("в Баку, из аэропорта до гостиницы Ирбис"));
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("из аэропорта до гостиницы ирбис в городе баку"));
+        assertArrayEquals(new String[] {"вокзал", "гостиница ирбис", ""},
+                AddressWords.fromTo("до гостиницы ирбис от вокзала"));
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", ""},
+                AddressWords.fromTo("с аэропорта в гостиницу ирбис".replace("гостиницу", "гостиницы")));
+        assertNull(AddressWords.fromTo("12 микрорайон дом 74"));
+        assertNull(AddressWords.fromTo("Холидей Инн"));
+    }
+
+    @Test
+    public void polylineRunAndProjection() {
+        double lat0 = 40.37, lon0 = 49.84; // Baku
+        double dLat = 100 / 111320.0;
+        double dLon = 100 / (111320.0 * Math.cos(Math.toRadians(lat0)));
+        double[] r = {lat0, lon0, lat0 + dLat, lon0, lat0 + dLat, lon0 + dLon}; // 100 m north, 100 m east
+        assertEquals(200, Polyline.length(r), 1);
+        double[] p = Polyline.pointAt(r, 50);
+        assertEquals(lat0 + dLat / 2, p[0], 1e-6);
+        assertEquals(0, p[2], 1);
+        double[] q = Polyline.pointAt(r, 150);
+        assertEquals(lon0 + dLon / 2, q[1], 1e-6);
+        assertEquals(90, q[2], 1);
+        double[] end = Polyline.pointAt(r, 999);
+        assertEquals(lon0 + dLon, end[1], 1e-6);
+        assertEquals(150, Polyline.project(r, lat0 + dLat + 10 / 111320.0, lon0 + dLon / 2), 2);
+        assertEquals(0, Polyline.project(r, lat0 - dLat, lon0), 1);
+    }
+
+    @Test
+    public void genitiveNamesGetNominativeForms() {
+        assertTrue(AddressWords.nominativeForms("девичьей башни").contains("девичья башня"));
+        assertTrue(AddressWords.nominativeForms("приморского бульвара").contains("приморский бульвар"));
+        assertTrue(AddressWords.nominativeForms("площади фонтанов").contains("площадь фонтанов"));
+        assertTrue(AddressWords.nominativeForms("старого города").contains("старый город"));
+        assertTrue(AddressWords.nominativeForms("приморской улицы").contains("приморская улица"));
+        assertEquals("девичьей башни", AddressWords.nominativeForms("девичьей башни").get(0));
+        assertTrue(AddressWords.nominativeForms("девичьей башни").size() <= 4);
+        assertEquals(1, AddressWords.nominativeForms("ибис").size());
+    }
+
+    @Test
+    public void hereWordsInTheFromStep() {
+        assertTrue(VoiceWords.isHere("отсюда"));
+        assertTrue(VoiceWords.isHere("Моё местоположение"));
+        assertTrue(VoiceWords.isHere("с места"));
+        assertTrue(VoiceWords.isHere("от меня"));
+        assertFalse(VoiceWords.isHere("аэропорт баку"));
+        assertFalse(VoiceWords.isHere("гостиница ибис"));
+        assertFalse(VoiceWords.isHere("тутовник"));
+    }
+
+    @Test
+    public void airportToIbisAsHeSaysIt() {
+        // two steps: «Откуда» = "аэропорт баку", «Куда» = "гостиница ирбис" (misheard Ibis)
+        assertFalse(VoiceWords.isHere("аэропорт баку"));
+        assertNull(AddressWords.fromTo("аэропорт баку"));
+        assertNull(AddressWords.fromTo("гостиница ирбис"));
+        // one phrase still works
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("баку из аэропорта до гостиницы ирбис"));
+        assertTrue(AddressWords.nominativeForms("девичьей башни").contains("девичья башня"));
+    }
+
+    @Test
+    public void farOsmAndTurnDoesNotMatchANearTurnOfTheLine() {
+        // 12-28 log: OsmAnd's next turn 365.7 km away (its route from Aktau), the line turns at 85 m
+        double lat0 = 40.47, lon0 = 50.05;
+        double m = 1 / 111320.0, mLon = 1 / (111320.0 * Math.cos(Math.toRadians(lat0)));
+        double[] turning = {lat0, lon0, lat0 + 85 * m, lon0, lat0 + 85 * m, lon0 + 400 * mLon};
+        assertFalse(RouteShape.turnMatches(turning, lat0, lon0, 365700, 1, -1, 0));
+        assertFalse(RouteShape.turnMatches(turning, lat0, lon0, 24600, -1, -1, 0));
+        // a line straight for 2 km agrees with "no turn for 5 km"
+        double[] straight = {lat0, lon0, lat0 + 1000 * m, lon0, lat0 + 2000 * m, lon0};
+        assertTrue(RouteShape.turnMatches(straight, lat0, lon0, 5000, 1, -1, 0));
     }
 }

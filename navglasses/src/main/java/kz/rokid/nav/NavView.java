@@ -35,6 +35,8 @@ final class NavView extends View {
 
     // state, set from the activity on the main thread
     int mode = MODE_WALK;
+    /** Bicycle: walk layout and zoom, its own name and route profile. */
+    boolean bike;
     boolean linked;
     String linkProblem;
     NavMessage last;
@@ -63,6 +65,11 @@ final class NavView extends View {
     final kz.rokid.navshared.HeadingFusion fusion = new kz.rokid.navshared.HeadingFusion();
     /** Head pitch moves the 3D camera when the tilt setting is «по голове». */
     final kz.rokid.navshared.PitchCamera pitchCam = new kz.rokid.navshared.PitchCamera();
+    /** Top of the map below the (compact) guidance block. */
+    static final int MAP_TOP = 196;
+    /** Whole-route overview is shown until this time (new destination, or menu «Весь маршрут»). */
+    long overviewUntil;
+    private long overviewSeenAt;
     private String note;
     private long noteAt;
 
@@ -94,20 +101,35 @@ final class NavView extends View {
         long now = System.currentTimeMillis();
         boolean stale = last == null || now - lastAt > STALE_MS;
 
-        String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : "ПЕШКОМ") + (modeAuto ? " · OsmAnd" : "");
+        String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : bike ? "НА ВЕЛОСИПЕДЕ" : "ПЕШКОМ")
+                + (modeAuto ? " · OsmAnd" : "");
         if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             int heading = fusion.heading(rotateMode, now);
-            renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+            if (store.newDestAt > overviewSeenAt) { // new destination: show the whole route first
+                overviewSeenAt = store.newDestAt;
+                overviewUntil = now + 7000;
+            }
+            if (now < overviewUntil && store.route != null && !Double.isNaN(store.route.destLat)) {
+                renderer.drawOverview(c, store, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+                        Geo.fromE6(last.getInt(NavKeys.LON, 0)), MAP_TOP,
+                        last.getInt(NavKeys.LEFT_DIST, -1));
+            } else renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
-                    mode == MODE_DRIVE, mode == MODE_DRIVE ? 330 : 300, streetNames, houseNumbers,
+                    mode == MODE_DRIVE, MAP_TOP, streetNames, houseNumbers,
                     mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000,
                     tilt >= MapRenderer.TILTS.length ? pitchCam.tilt(MapRenderer.HEAD_BASE_TILT) : MapRenderer.TILTS[tilt],
                     fusion.source());
         }
         if ((voice == null || !voice.isOpen()) && !menuOpen) drawBattery(c, now);
         if (note != null && now - noteAt < 5000 && !menuOpen && (voice == null || !voice.isOpen())) {
-            line(c, note, 84, 20, GREEN, false);
+            java.util.List<String> nl = breakLines(note, 22, 448, normal);
+            float ny = 84;
+            text.setColor(GREEN);
+            for (String l : nl) {
+                c.drawText(l, 16, ny, text);
+                ny += 28;
+            }
             postInvalidateDelayed(1000);
         }
         if (voice != null && voice.isOpen()) {
@@ -164,6 +186,11 @@ final class NavView extends View {
         postInvalidateDelayed(1000);
     }
 
+    /**
+     * Compact guidance above the map: line 1 (top, y 22) mode + battery icons; line 2 place,
+     * distance and time left; then a small arrow with the distance to the turn, the turn text,
+     * street and the turn after. The map starts at MAP_TOP.
+     */
     private void drawGuidance(Canvas c, String modeName, boolean stale) {
         NavMessage m = last;
         int dist = m.getInt(NavKeys.DIST, -1);
@@ -173,51 +200,71 @@ final class NavView extends View {
         int lt = m.getInt(NavKeys.LEFT_TIME, -1);
         String eta = m.get(NavKeys.ETA);
         String street = m.get(NavKeys.STREET);
-        String say = m.get(NavKeys.SAY);
+        boolean drive = mode == MODE_DRIVE;
 
-        String right;
-        if (stale) {
-            right = "нет данных";
-        } else if (mode == MODE_DRIVE) {
-            right = join(eta != null ? "прибытие " + eta : null, ld >= 0 ? Fmt.distance(ld) : null);
-        } else {
-            right = join(ld >= 0 ? "до цели " + Fmt.distance(ld) : null, lt >= 0 ? Fmt.duration(lt) : null);
+        text.setTypeface(bold);
+        text.setTextSize(18);
+        text.setColor(DIM);
+        c.drawText(modeName, 16, 22, text);
+
+        String dn = m.get(NavKeys.DEST_NAME);
+        String rest = stale ? "нет данных"
+                : join(ld >= 0 ? "до цели " + Fmt.distance(ld) : null,
+                        drive && eta != null ? "приб. " + eta : lt >= 0 ? Fmt.duration(lt) : null);
+        String tail = rest != null ? rest : "";
+        String place = dn != null && dn.length() > 0 ? dn : null;
+        text.setTypeface(normal);
+        text.setColor(stale ? DIM : GREEN);
+        text.setTextSize(20);
+        String l2 = place != null ? "→ " + place + " · " + tail : tail;
+        // shorten the place name, never the distance and time
+        while (place != null && place.length() > 4 && text.measureText(l2) > 448) {
+            place = place.substring(0, place.length() - 2);
+            l2 = "→ " + place + "… · " + tail;
         }
-        header(c, modeName, right);
+        c.drawText(l2, 16, 50, text);
 
         int color = stale ? DIM : GREEN;
-        boolean drive = mode == MODE_DRIVE;
-        float arrowSize = drive ? 110 : 130;
-        drawArrow(c, Maneuver.arrow(turn), 30, 58, arrowSize, color, Maneuver.arrow(turn) == Maneuver.Arrow.ROUNDABOUT ? exit : 0);
-
-        float tx = drive ? 200 : 220;
+        drawArrow(c, Maneuver.arrow(turn), 16, 62, 70, color,
+                Maneuver.arrow(turn) == Maneuver.Arrow.ROUNDABOUT ? exit : 0);
+        float tx = 100;
         text.setColor(color);
         text.setTypeface(bold);
-        text.setTextSize(fit(Fmt.distance(dist), drive ? 64 : 72, 480 - tx - 10, bold));
-        c.drawText(Fmt.distance(dist), tx, drive ? 125 : 135, text);
-        line(c, Maneuver.text(turn, exit), tx + 2, drive ? 168 : 188, drive ? 30 : 34, color, false, tx + 2);
-
-        float y = drive ? 222 : 248;
+        String ds = Fmt.distance(dist);
+        text.setTextSize(fit(ds, 44, drive ? 220 : 360, bold));
+        c.drawText(ds, tx, 102, text);
+        if (drive) speedSmall(c, 102);
+        line(c, Maneuver.text(turn, exit), tx, 130, 22, color, false, tx);
+        float y = 158;
         if (street != null && street.length() > 0) {
             text.setTypeface(bold);
-            text.setTextSize(fit(street, drive ? 34 : 36, 448, bold));
+            text.setTextSize(fit(street, 22, 448 - tx + 84, bold));
             text.setColor(color);
-            c.drawText(street, 16, y, text);
-            y += 40;
+            c.drawText(street, tx, y, text);
+            y += 26;
         }
         int nextTurn = m.getInt(NavKeys.NEXT_TURN, -1);
-        if (nextTurn > 0 && !stale) {
+        if (nextTurn > 0 && !stale && y < MAP_TOP - 4) {
             int nd = m.getInt(NavKeys.NEXT_DIST, -1);
             String then = "затем " + Maneuver.glyph(nextTurn) + " " + Maneuver.text(nextTurn, 0)
                     + (nd >= 0 ? " через " + Fmt.distance(nd) : "");
-            line(c, then, y, 24, DIM, false);
-            y += 34;
+            line(c, then, tx, Math.min(y, MAP_TOP - 6), 18, DIM, false, tx);
         }
-        if (drive) {
-            speedBig(c, y + 50);
-        } else if (say != null && say.length() > 0 && mapView == MapRenderer.VIEW_OFF) {
-            wrap(c, say, 16, y, 22, DIM, 448, 2);
-        }
+    }
+
+    /** Speed at the right end of the distance line (drive). */
+    private void speedSmall(Canvas c, float y) {
+        int spd = last == null ? -1 : last.getInt(NavKeys.SPEED, -1);
+        String v = spd >= 0 ? Integer.toString(spd) : "—";
+        text.setTypeface(normal);
+        text.setTextSize(18);
+        text.setColor(DIM);
+        float uw = text.measureText(" км/ч");
+        c.drawText(" км/ч", 464 - uw, y, text);
+        text.setTypeface(bold);
+        text.setTextSize(36);
+        text.setColor(GREEN);
+        c.drawText(v, 464 - uw - text.measureText(v), y, text);
     }
 
     private void speedLine(Canvas c, float y) {
@@ -241,6 +288,8 @@ final class NavView extends View {
     }
 
     /** Small battery line under the header, right side: glasses and phone. */
+    private float batteryW;
+
     private void drawBattery(Canvas c, long now) {
         if (now - batteryAt > 30000) {
             batteryAt = now;
@@ -254,27 +303,63 @@ final class NavView extends View {
         }
         int phone = last == null ? -1 : last.getInt(NavKeys.PHONE_BATTERY, -1);
         if (glassesBattery < 0 && phone < 0) return;
-        String s = (glassesBattery >= 0 ? "очки " + glassesBattery + "%" : "")
-                + (glassesBattery >= 0 && phone >= 0 ? " · " : "")
-                + (phone >= 0 ? "тел " + phone + "%" : "");
         text.setTypeface(normal);
-        text.setTextSize(17);
-        boolean low = (glassesBattery >= 0 && glassesBattery <= 15) || (phone >= 0 && phone <= 15);
-        text.setColor(low ? GREEN : FAINT);
-        c.drawText(s, 464 - text.measureText(s), 54, text);
+        text.setTextSize(19);
+        float x = 464;
+        float y = 22;
+        batteryW = 0;
+        if (phone >= 0) {
+            String p = phone + "%";
+            text.setColor(phone <= 15 ? GREEN : DIM);
+            x -= text.measureText(p);
+            c.drawText(p, x, y, text);
+            x -= 16;
+            phoneIcon(c, x, y, phone <= 15 ? GREEN : DIM);
+            x -= 14;
+        }
+        if (glassesBattery >= 0) {
+            String g = glassesBattery + "%";
+            text.setColor(glassesBattery <= 15 ? GREEN : DIM);
+            x -= text.measureText(g);
+            c.drawText(g, x, y, text);
+            x -= 30;
+            glassesIcon(c, x, y, glassesBattery <= 15 ? GREEN : DIM);
+        }
+        batteryW = 464 - x;
+    }
+
+    /** Phone outline, 9×16, bottom on the text baseline, left edge at x. */
+    private void phoneIcon(Canvas c, float x, float base, int color) {
+        shape.setStyle(Paint.Style.STROKE);
+        shape.setStrokeWidth(2);
+        shape.setColor(color);
+        rect.set(x, base - 16, x + 9, base);
+        c.drawRoundRect(rect, 2, 2, shape);
+        shape.setStyle(Paint.Style.FILL);
+    }
+
+    /** Glasses outline: two lenses and a bridge, 24 px wide, left edge at x. */
+    private void glassesIcon(Canvas c, float x, float base, int color) {
+        shape.setStyle(Paint.Style.STROKE);
+        shape.setStrokeWidth(2);
+        shape.setColor(color);
+        c.drawCircle(x + 5, base - 6, 5, shape);
+        c.drawCircle(x + 19, base - 6, 5, shape);
+        c.drawLine(x + 10, base - 7, x + 14, base - 7, shape);
+        shape.setStyle(Paint.Style.FILL);
     }
 
     private void header(Canvas c, String left, String right) {
         text.setTypeface(bold);
         text.setTextSize(22);
         text.setColor(DIM);
-        c.drawText(left, 16, 32, text);
+        c.drawText(left, 16, 50, text);
         float leftW = text.measureText(left);
         if (right != null && right.length() > 0) {
             text.setTypeface(normal);
             text.setTextSize(fit(right, 22, Math.max(120, 448 - leftW - 16), normal));
             float rw = text.measureText(right);
-            c.drawText(right, 464 - rw, 32, text);
+            c.drawText(right, 464 - rw, 50, text);
         }
     }
 
@@ -336,32 +421,90 @@ final class NavView extends View {
         return a + " · " + b;
     }
 
-    /** Voice route dialog: question, choices, status; ring hints at the bottom of the text block. */
+    /** Splits text into lines that fit the width; long words are broken, nothing is cut. */
+    private java.util.List<String> breakLines(String s, float size, float width, Typeface tf) {
+        text.setTypeface(tf);
+        text.setTextSize(size);
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        StringBuilder cur = new StringBuilder();
+        for (String w : s.trim().split("\\s+")) {
+            while (text.measureText(w) > width && w.length() > 1) {
+                // a word longer than a line: break it
+                int n = w.length();
+                while (n > 1 && text.measureText(w.substring(0, n)) > width) n--;
+                if (cur.length() > 0) {
+                    out.add(cur.toString());
+                    cur.setLength(0);
+                }
+                out.add(w.substring(0, n));
+                w = w.substring(n);
+            }
+            String next = cur.length() == 0 ? w : cur + " " + w;
+            if (text.measureText(next) <= width) {
+                cur.setLength(0);
+                cur.append(next);
+            } else {
+                out.add(cur.toString());
+                cur.setLength(0);
+                cur.append(w);
+            }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    /** Lines of the voice dialog that did not fit; a swipe pages them (VoiceRoute.scroll). */
+    int voiceOverflow;
+
+    /**
+     * Voice route dialog: question, choices, status, all wrapped (never cut); if it is taller
+     * than the screen, a swipe scrolls it (when there is nothing to choose).
+     */
     private void drawVoice(Canvas c) {
         header(c, "МАРШРУТ ГОЛОСОМ", voice.listening ? "● слушаю" : "");
-        text.setTypeface(bold);
-        text.setTextSize(fit(voice.title, 40, 448, bold));
-        text.setColor(GREEN);
-        c.drawText(voice.title, 16, 90, text);
-        float y = 140;
-        for (int i = 0; i < voice.items.size() && i < 5; i++) {
+        java.util.List<Object[]> rows = new java.util.ArrayList<Object[]>(); // text, size, color, bold, gapBefore
+        for (String l : breakLines(voice.title, 34, 448, bold)) rows.add(new Object[] {l, 34f, GREEN, true, 0f});
+        for (int i = 0; i < voice.items.size(); i++) {
             boolean sel = i == voice.sel;
-            String item = (sel ? "› " : "  ") + voice.items.get(i);
-            text.setTypeface(sel ? bold : normal);
-            text.setTextSize(fit(item, 30, 448, sel ? bold : normal));
-            text.setColor(sel ? GREEN : DIM);
-            c.drawText(item, 16, y, text);
-            y += 44;
+            java.util.List<String> ls = breakLines(voice.items.get(i), 28, 420, sel ? bold : normal);
+            for (int k = 0; k < ls.size(); k++) {
+                rows.add(new Object[] {(k == 0 ? (sel ? "› " : "  ") : "  ") + ls.get(k), 28f, sel ? GREEN : DIM, sel,
+                        k == 0 ? 10f : 0f});
+            }
         }
         if (voice.status != null && voice.status.length() > 0) {
-            wrap(c, voice.status, 16, y + 4, 24, DIM, 448, 2);
-            y += 64;
+            boolean first = true;
+            for (String l : breakLines(voice.status, 24, 448, normal)) {
+                rows.add(new Object[] {l, 24f, voice.items.isEmpty() ? GREEN : DIM, false, first ? 12f : 0f});
+                first = false;
+            }
         }
+        float top = 90, bottom = 600;
+        // how many rows fit from the scroll position
+        int start = Math.max(0, Math.min(voice.scroll, rows.size() - 1));
+        float y = top;
+        int shown = 0;
+        for (int i = start; i < rows.size(); i++) {
+            float size = (Float) rows.get(i)[1];
+            float gap = (Float) rows.get(i)[4];
+            if (y + gap > bottom) break;
+            text.setTypeface((Boolean) rows.get(i)[3] ? bold : normal);
+            text.setTextSize(size);
+            text.setColor((Integer) rows.get(i)[2]);
+            y += gap;
+            c.drawText((String) rows.get(i)[0], 16, y, text);
+            y += size * 1.3f;
+            shown++;
+        }
+        voiceOverflow = rows.size() - start - shown;
         text.setTypeface(normal);
         text.setTextSize(20);
         text.setColor(FAINT);
-        c.drawText(voice.items.isEmpty() ? "нажать — повторить · назад — отмена"
-                : "листать — выбор · нажать — да · назад — отмена", 16, y + 10, text);
+        String hint = voice.items.isEmpty() ? "нажать — закрыть · назад — отмена"
+                : "листать — выбор · нажать — да · назад — отмена";
+        if (voiceOverflow > 0 || start > 0) hint = (voiceOverflow > 0 ? "▼ листать — дальше · " : "▲ листать — назад · ")
+                + (voice.items.isEmpty() ? "нажать — закрыть" : "нажать — да");
+        c.drawText(hint, 16, Math.min(y + 14, 630), text);
     }
 
     private void drawMenu(Canvas c) {
@@ -369,21 +512,23 @@ final class NavView extends View {
         text.setTextSize(22);
         text.setColor(DIM);
         c.drawText("МЕНЮ", 16, 32, text);
-        float y = 80;
+        float y = 72;
+        float step = menuItems.size() > 10 ? 40 : 44;
         for (int i = 0; i < menuItems.size(); i++) {
             boolean sel = i == menuIndex;
             text.setTypeface(sel ? bold : normal);
-            String item = (sel ? "› " : "  ") + menuItems.get(i);
-            text.setTextSize(fit(item, 32, 448, sel ? bold : normal));
+            String item = menuItems.get(i);
+            text.setTextSize(fit("› " + item, 28, 448, sel ? bold : normal));
             text.setColor(sel ? GREEN : DIM);
-            c.drawText(item, 16, y, text);
-            y += 44;
+            if (sel) c.drawText("›", 16, y, text);
+            c.drawText(item, 40, y, text); // every item starts at the same x
+            y += step;
         }
         text.setTypeface(normal);
-        text.setTextSize(20);
-        text.setColor(FAINT);
-        c.drawText("листать — выбор, нажать — изменить", 16, y + 10, text);
-        c.drawText("вне меню листание — масштаб карты", 16, y + 36, text);
+        text.setTextSize(19);
+        text.setColor(DIM);
+        c.drawText("листать — выбор, нажать — изменить", 16, Math.min(y + 4, 612), text);
+        c.drawText("вне меню листание — масштаб карты", 16, Math.min(y + 30, 636), text);
     }
 
     // ---- arrows ---------------------------------------------------------------------------

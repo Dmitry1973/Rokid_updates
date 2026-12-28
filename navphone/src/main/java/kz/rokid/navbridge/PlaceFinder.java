@@ -40,10 +40,57 @@ final class PlaceFinder {
         double lat;
         double lon;
         int dist;
+        /** Loose-match score (0..1), 1 for exact searches. */
+        double score = 1;
     }
 
-    /** Returns the places message for the glasses. */
+    /** Returns the places message for the glasses (search around the position, then wider). */
     static NavMessage find(String query, double lat, double lon) {
+        return find(query, lat, lon, false);
+    }
+
+    /**
+     * {@code local}: around a chosen start or city only, never world-wide (a far hit must not win
+     * over "not found nearby"). A city named as the first or last word ("аэропорт баку") moves
+     * the search there, asks Nominatim "<place> <city>" first and keeps Nominatim's order.
+     */
+    static NavMessage find(String query, double lat, double lon, boolean local) {
+        String q = query.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
+        String[] w = q.split(" ");
+        if (w.length >= 2 && !local && !(lat == 0 && lon == 0)) {
+            for (int k : new int[] {w.length - 1, 0}) {
+                if (!cityCandidate(w[k])) continue;
+                double[] cc = cityCentre(w[k]);
+                if (cc == null) continue;
+                StringBuilder rest = new StringBuilder();
+                for (int i = 0; i < w.length; i++) if (i != k) rest.append(rest.length() > 0 ? " " : "").append(w[i]);
+                Log.i(TAG, "«" + q + "»: city " + w[k] + ", searching «" + rest + "» there");
+                return findAt(rest.toString(), cc[0], cc[1], true, w[k]);
+            }
+        }
+        return findAt(query, lat, lon, local, null);
+    }
+
+    private static final Set<String> NOT_CITIES = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "микрорайон", "микрорайона", "дом", "дома", "улица", "улицы", "отель", "отеля", "гостиница", "гостиницы",
+            "кафе", "ресторан", "магазин", "аэропорт", "аэропорта", "вокзал", "вокзала", "площадь", "площади",
+            "парк", "парка", "башня", "башни", "бульвар", "бульвара", "центр", "центра", "мечеть", "рынок", "порт",
+            "hotel", "мкр", "корпус", "проспект", "проспекта", "торговый", "молл", "mall", "пляж", "набережная"));
+
+    private static boolean cityCandidate(String w) {
+        return w.length() >= 4 && w.matches("[\\p{L}-]+") && !NOT_CITIES.contains(w)
+                && !w.matches(".*(ый|ий|ой|ая|ого|его|ей|ые|ых)$");
+    }
+
+    static boolean airportQuery(String q) {
+        return q.toLowerCase(Locale.ROOT).matches(".*(аэропорт|airport|aeroport|hava liman).*");
+    }
+
+    static boolean hotelQuery(String q) {
+        return q.toLowerCase(Locale.ROOT).matches(".*(отел|гостиниц|hotel|хостел|hostel).*");
+    }
+
+    private static NavMessage findAt(String query, double lat, double lon, boolean local, String city) {
         NavMessage m = new NavMessage(NavMessage.TYPE_PLACES);
         boolean havePos = !(lat == 0 && lon == 0);
         String norm = AddressWords.normalize(query);
@@ -65,9 +112,32 @@ final class PlaceFinder {
                 variants.add(md[0] + " микрорайон " + md[1]);
                 variants.add(md[0] + " мкр " + md[1]);
             }
-            variants.add(norm.replace(" дом ", " "));
+            // after «от/из/до» names come in the genitive: likely nominative forms first;
+            // hotel words are synonyms; with a city, "<place> <city>" goes first
+            List<String> forms = kz.rokid.navshared.AddressWords.nominativeForms(
+                    query.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim());
+            List<String> all = new ArrayList<String>();
+            for (int i = 1; i < forms.size(); i++) all.add(forms.get(i));
+            all.add(forms.get(0));
+            if (hotelQuery(query)) {
+                for (String f : new ArrayList<String>(all)) {
+                    all.add(f.replaceAll("гостиниц[аыеу]", "отель"));
+                    all.add(f.replaceAll("отел[ьяюе]", "гостиница"));
+                }
+            }
+            if (city != null) {
+                for (String f : all) variants.add(f + " " + city);
+            }
+            variants.addAll(all);
+            variants.add(norm.replace(" dom ", " ").replace(" дом ", " "));
             variants.add(query);
-            double[] spans = havePos ? new double[] {0.15, 1.5, 0} : new double[] {0};
+            if (variants.size() > 8) {
+                List<String> keep = new ArrayList<String>(variants);
+                variants.clear();
+                variants.addAll(keep.subList(0, 8));
+            }
+            // a named city: its airport, port or station can lie 20+ km from the centre
+            double[] spans = !havePos ? new double[] {0} : city != null ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
             for (double span : spans) {
                 if (!found.isEmpty()) break;
                 for (String v : variants) {
@@ -77,14 +147,54 @@ final class PlaceFinder {
                     if (!found.isEmpty()) break;
                 }
             }
+            worldVariants = new ArrayList<String>(variants);
         } catch (Exception e) {
             Log.i(TAG, "find: " + e);
         }
+        // OSM lacks the exact house (or anything): ask the phone geocoder (Google data, no key)
+        // and put its house first
+        boolean exactMissing = found.isEmpty() || (note != null && note.startsWith("Дома"));
+        // only for addresses with a number: a name like "аэропорт баку" would get "Актау, …"
+        if (exactMissing && havePos && query.matches(".*\\d.*")) {
+            List<Place> ext = external(query, norm, lat, lon);
+            if (!ext.isEmpty()) {
+                netOk = true;
+                List<Place> osm = new ArrayList<Place>(found);
+                found.clear();
+                found.addAll(ext);
+                found.addAll(osm);
+                note = "В OSM дома нет. Нашёл:";
+            }
+        }
+        if (found.isEmpty() && havePos) {
+            List<Place> l = loose(query, lat, lon);
+            if (l != null) {
+                netOk = true;
+                found.addAll(l);
+                if (!found.isEmpty()) note = "Точно не нашёл. Похоже на:";
+            }
+        }
+        boolean world = false;
+        if (found.isEmpty() && havePos && !local && worldVariants != null) {
+            // last resort, never for a chosen start or city: anywhere (the glasses ask "далеко?")
+            for (String v : worldVariants) {
+                List<Place> r = nominatim(v, lat, lon, 0, true);
+                if (r != null) netOk = true;
+                if (r != null && !r.isEmpty()) {
+                    found.addAll(r);
+                    world = true;
+                    break;
+                }
+            }
+        }
+        worldVariants = null;
         if (found.isEmpty() && !netOk) {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
         }
         dedupe(found);
-        if (havePos && note == null) {
+        // a note keeps the order (sources first, best first); so do a named city and a
+        // world-wide search (Nominatim's own order is better there than distance)
+        if (havePos && note == null && city == null && !world) {
             Collections.sort(found, new Comparator<Place>() {
                 @Override
                 public int compare(Place x, Place y) {
@@ -125,6 +235,8 @@ final class PlaceFinder {
         }
     }
 
+    private static List<String> worldVariants;
+
     /** Set by microdistrict() when the exact house is missing, shown on the glasses. */
     private static String note;
 
@@ -141,15 +253,23 @@ final class PlaceFinder {
                 "addr:neighbourhood", "addr:district"}) {
             q.append("nwr[\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num).append("\"]")
                     .append(around).append(';');
+            // some Aktau houses carry the number in addr:unit only (12 мкр 74, 74/1)
+            q.append("nwr[\"addr:unit\"][!\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num)
+                    .append("\"]").append(around).append(';');
         }
         q.append("nwr[\"place\"~\"neighbourhood|suburb|quarter|locality|city_block\"][\"name\"~\"").append(num)
                 .append("\"]").append(around).append(';');
         q.append("way[\"landuse\"=\"residential\"][\"name\"~\"").append(num).append("\"]").append(around).append(';');
-        q.append(");out center tags 300;");
+        q.append(");out center tags ").append(DISTRICT_LIMIT).append(';');
         String json = MapFetcher.quickQuery(q.toString());
         if (json == null) return null;
         JSONArray els = new JSONObject(json).getJSONArray("elements");
+        if (els.length() >= DISTRICT_LIMIT) {
+            Log.i(TAG, "district " + d + ": Overpass limit " + DISTRICT_LIMIT + " reached, some houses may be missing");
+        }
         List<Place> exact = new ArrayList<Place>();
+        List<Place> siblings = new ArrayList<Place>(); // 74/1 for 74 and the other way round
+        String hKey = houseKey(h);
         List<Place> houses = new ArrayList<Place>();
         List<Integer> houseNums = new ArrayList<Integer>();
         Place district = null;
@@ -174,6 +294,7 @@ final class PlaceFinder {
             p.lon = plon;
             p.dist = (int) Math.round(Geo.distance(lat, lon, plat, plon));
             String house = tags.optString("addr:housenumber", "");
+            if (house.length() == 0) house = tags.optString("addr:unit", "");
             if (house.length() == 0) {
                 if (district == null || p.dist < district.dist) {
                     p.name = tags.optString("name", d + " микрорайон") + " (центр)";
@@ -184,18 +305,33 @@ final class PlaceFinder {
             }
             String where = tags.optString("addr:street", tags.optString("addr:place",
                     tags.optString("addr:suburb", tags.optString("addr:quarter", d + " мкр"))));
-            p.name = where + ", " + house;
+            String own = tags.optString("name", "");
+            p.name = own.length() > 0 ? own : where + ", " + house;
             p.city = tags.optString("addr:city", "");
-            if (house.equalsIgnoreCase(h) || (hn >= 0 && leadingInt(house) == hn && house.matches("\\d+"))) {
+            String key = houseKey(house);
+            if (key.equals(hKey)) {
                 exact.add(p);
+            } else if (hn >= 0 && leadingInt(house) == hn) {
+                siblings.add(p);
             } else if (leadingInt(house) >= 0) {
                 houses.add(p);
                 houseNums.add(leadingInt(house));
             }
         }
-        Log.i(TAG, "district " + d + ": exact " + exact.size() + ", houses " + houses.size()
-                + ", centre " + (district != null));
-        if (!exact.isEmpty()) return exact;
+        Log.i(TAG, "district " + d + ": " + els.length() + " objects, exact " + exact.size() + ", same number "
+                + siblings.size() + ", houses " + houses.size() + ", centre " + (district != null));
+        if (!exact.isEmpty()) {
+            // the exact house first, then e.g. 74/1 as a near one
+            for (int k = 0; k < siblings.size() && exact.size() < MAX; k++) exact.add(siblings.get(k));
+            note = exact.size() > 1 ? "Нашёл. Рядом тот же номер:" : null;
+            return exact;
+        }
+        if (!siblings.isEmpty()) {
+            note = "Дома " + h + " нет на карте. Тот же номер:";
+            List<Place> out = new ArrayList<Place>(siblings);
+            if (district != null) out.add(district);
+            return out;
+        }
         List<Place> out = new ArrayList<Place>();
         if (hn >= 0 && !houses.isEmpty()) {
             // the two numerically closest houses: "дома 10 нет, есть 9 и 11"
@@ -211,6 +347,15 @@ final class PlaceFinder {
         if (district != null) out.add(district);
         if (!out.isEmpty()) note = "Дома " + h + " нет на карте. Рядом:";
         return out;
+    }
+
+    static final int DISTRICT_LIMIT = 1000;
+
+    /** House number for comparing: lower case, no spaces, "74 к 1" / "74-1" → "74/1". */
+    static String houseKey(String s) {
+        String k = s.toLowerCase(Locale.ROOT).replace(" ", "");
+        k = k.replaceAll("(корпус|корп|к|-|\\\\)", "/");
+        return k;
     }
 
     private static int leadingInt(String s) {
@@ -273,6 +418,18 @@ final class PlaceFinder {
             List<Place> out = new ArrayList<Place>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
+                if (airportQuery(query) && !"aeroway".equals(o.optString("category", o.optString("class", "")))) {
+                    Log.i(TAG, "nominatim «" + query + "»: not an airport «" + o.optString("name") + "» dropped");
+                    continue;
+                }
+                if (hotelQuery(query) && !"tourism".equals(o.optString("category", o.optString("class", "")))) {
+                    Log.i(TAG, "nominatim «" + query + "»: not a hotel «" + o.optString("name") + "» dropped");
+                    continue;
+                }
+                if (bareLocality(o, query)) {
+                    Log.i(TAG, "nominatim «" + query + "»: locality «" + o.optString("name") + "» dropped");
+                    continue;
+                }
                 Place p = new Place();
                 p.lat = o.getDouble("lat");
                 p.lon = o.getDouble("lon");
@@ -283,9 +440,14 @@ final class PlaceFinder {
                 if (a != null && a.has("house_number")) {
                     String road = a.optString("road", a.optString("suburb", a.optString("quarter",
                             a.optString("neighbourhood", ""))));
-                    p.name = (road.length() > 0 ? road + ", " : "") + a.optString("house_number");
+                    String addr = (road.length() > 0 ? road + ", " : "") + a.optString("house_number");
+                    // a named place (hotel, shop) keeps its name; an unnamed one shows its type;
+                    // the address comes after
+                    String kind = kindName(o.optString("type", ""));
+                    p.name = nm.length() > 0 ? nm + " · " + addr : kind != null ? kind + " · " + addr : addr;
                 } else {
-                    p.name = nm.length() > 0 ? nm : parts[0];
+                    String kind = kindName(o.optString("type", ""));
+                    p.name = nm.length() > 0 ? nm : kind != null ? kind + " · " + parts[0] : parts[0];
                 }
                 if (a != null) {
                     p.city = a.optString("city", a.optString("town", a.optString("village",
@@ -300,5 +462,260 @@ final class PlaceFinder {
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    /**
+     * A city, town, district or admin area the query did not name: Nominatim returns one when
+     * nothing else matched (the centre of Aktau for an unknown hotel). Not a hit.
+     */
+    private static boolean bareLocality(JSONObject o, String query) {
+        String cat = o.optString("category", o.optString("class", ""));
+        String type = o.optString("type", "");
+        String at = o.optString("addresstype", "");
+        boolean area = "boundary".equals(cat)
+                || ("place".equals(cat) && type.matches("city|town|village|hamlet|suburb|quarter|neighbourhood|county|state|region|country|municipality|borough|isolated_dwelling|locality"))
+                || at.matches("city|town|village|suburb|county|state|country|municipality|borough");
+        if (!area) return false;
+        String name = o.optString("name", "").toLowerCase(Locale.ROOT);
+        if (name.length() == 0) return true;
+        String q = query.toLowerCase(Locale.ROOT);
+        String stem = name.length() > 4 ? name.substring(0, 4) : name;
+        return !q.contains(stem); // asked for by name ("12 микрорайон") is fine
+    }
+
+    /** Russian word for common OSM place types (Nominatim "type"), or null. */
+    static String kindName(String t) {
+        String[][] k = {{"police", "полиция"}, {"fire_station", "пожарная часть"}, {"hospital", "больница"},
+                {"clinic", "поликлиника"}, {"pharmacy", "аптека"}, {"cafe", "кафе"}, {"restaurant", "ресторан"},
+                {"fast_food", "фастфуд"}, {"hotel", "гостиница"}, {"fuel", "АЗС"}, {"bank", "банк"},
+                {"atm", "банкомат"}, {"school", "школа"}, {"kindergarten", "детский сад"},
+                {"supermarket", "супермаркет"}, {"mall", "торговый центр"}, {"marketplace", "рынок"},
+                {"post_office", "почта"}, {"bus_station", "автовокзал"}, {"station", "вокзал"},
+                {"place_of_worship", "храм"}, {"mosque", "мечеть"}, {"parking", "парковка"},
+                {"townhall", "администрация"}, {"university", "университет"}, {"dentist", "стоматология"}};
+        for (String[] e : k) if (e[0].equals(t)) return e[1];
+        return null;
+    }
+
+    // ---- loose search: when nothing matched exactly ---------------------------------------
+
+    /**
+     * Named places within 30 km whose name shares word starts with the query, in Latin or
+     * Cyrillic ("Holiday in syside" → «Holiday Inn Seaside»). Scored by how many query words
+     * match a name word loosely; at least half. Shown with a note so he confirms. Blocking.
+     */
+    static List<Place> loose(String query, double lat, double lon) {
+        List<String> words = new ArrayList<String>();
+        for (String w : query.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() >= 3 && !CITY_WORDS.contains(w)) words.add(w);
+        }
+        if (words.isEmpty()) return null;
+        Set<String> stems = new LinkedHashSet<String>();
+        for (String w : words) {
+            for (String v : new String[] {w, translit(w)}) {
+                stems.add(stem(v));
+                // one letter misheard or extra ("ирбис" → ibis): every one-letter-less start
+                if (v.length() >= 4 && v.length() <= 8) {
+                    for (int k = 0; k < Math.min(4, v.length()); k++) {
+                        stems.add(stem(v.substring(0, k) + v.substring(k + 1)));
+                    }
+                }
+            }
+        }
+        StringBuilder alt = new StringBuilder();
+        for (String st : stems) {
+            if (st.length() < 3) continue;
+            if (alt.length() > 0) alt.append('|');
+            alt.append(st); // letters and digits only
+        }
+        String filter = hotelQuery(query) ? "[\"tourism\"~\"hotel|hostel|guest_house|motel|apartment\"]" : "";
+        String q = String.format(java.util.Locale.US, "[out:json][timeout:20];nwr%s[\"name\"~\"(%s)\",i](around:30000,%.5f,%.5f);out center 300;",
+                filter, alt, lat, lon);
+        String json = MapFetcher.quickQuery(q);
+        if (json == null) return null;
+        List<Place> out = new ArrayList<Place>();
+        try {
+            org.json.JSONArray els = new org.json.JSONObject(json).getJSONArray("elements");
+            for (int i = 0; i < els.length(); i++) {
+                org.json.JSONObject e = els.getJSONObject(i);
+                org.json.JSONObject tags = e.optJSONObject("tags");
+                if (tags == null) continue;
+                String name = tags.optString("name", "");
+                double score = score(words, name + " " + tags.optString("name:en", "") + " " + tags.optString("name:ru", ""));
+                if (score < 0.5) continue;
+                Place p = new Place();
+                p.name = name;
+                p.lat = e.has("lat") ? e.optDouble("lat") : e.optJSONObject("center") != null ? e.optJSONObject("center").optDouble("lat") : Double.NaN;
+                p.lon = e.has("lon") ? e.optDouble("lon") : e.optJSONObject("center") != null ? e.optJSONObject("center").optDouble("lon") : Double.NaN;
+                if (Double.isNaN(p.lat)) continue;
+                p.city = tags.optString("addr:city", "");
+                p.dist = (int) Math.round(Geo.distance(lat, lon, p.lat, p.lon));
+                p.score = score;
+                out.add(p);
+            }
+        } catch (Exception ex) {
+            return null;
+        }
+        Collections.sort(out, new Comparator<Place>() {
+            @Override
+            public int compare(Place x, Place y) {
+                if (x.score != y.score) return x.score > y.score ? -1 : 1;
+                return x.dist - y.dist;
+            }
+        });
+        Log.i(TAG, "loose «" + query + "»: " + out.size() + " candidates");
+        return out;
+    }
+
+    private static final Set<String> CITY_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "актау", "aktau", "баку", "baku", "город", "в", "на", "отель", "гостиница", "hotel"));
+
+    private static String stem(String w) {
+        return w.length() > 4 ? w.substring(0, 4) : w;
+    }
+
+    /** Share of query words matching some name word: same 4-letter start, or ≤ 1/3 edits. */
+    static double score(List<String> words, String name) {
+        String[] nw = name.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+");
+        int hit = 0;
+        for (String w : words) {
+            boolean ok = false;
+            for (String cand : new String[] {w, translit(w)}) {
+                for (String n : nw) {
+                    if (n.length() < 2) continue;
+                    if ((cand.length() >= 4 && n.startsWith(cand.substring(0, 4)))
+                            || edits(cand, n) <= Math.max(1, Math.max(cand.length(), n.length()) / 3)) {
+                        ok = true;
+                    }
+                }
+            }
+            if (ok) hit++;
+        }
+        return words.isEmpty() ? 0 : hit / (double) words.size();
+    }
+
+    static int edits(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int c = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + c);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return prev[b.length()];
+    }
+
+    /** Cyrillic → Latin or Latin → Cyrillic, letter by letter (rough, for matching only). */
+    static String translit(String w) {
+        String[] cyr = {"щ", "ш", "ч", "ж", "ю", "я", "х", "ц", "а", "б", "в", "г", "д", "е", "ё", "з", "и", "й", "к",
+                "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "ы", "э", "ъ", "ь"};
+        String[] lat = {"sch", "sh", "ch", "zh", "yu", "ya", "kh", "ts", "a", "b", "v", "g", "d", "e", "e", "z", "i", "y", "k",
+                "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "y", "e", "", ""};
+        boolean cyrillic = w.matches(".*[а-яё].*");
+        String r = w;
+        if (cyrillic) {
+            for (int i = 0; i < cyr.length; i++) r = r.replace(cyr[i], lat[i]);
+        } else {
+            String[] l2 = {"sch", "sh", "ch", "zh", "yu", "ya", "kh", "ts", "x", "w", "q", "c", "a", "b", "v", "g", "d", "e",
+                    "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s", "t", "u", "f", "h", "j"};
+            String[] c2 = {"щ", "ш", "ч", "ж", "ю", "я", "х", "ц", "кс", "в", "к", "к", "а", "б", "в", "г", "д", "е",
+                    "з", "и", "й", "к", "л", "м", "н", "о", "п", "р", "с", "т", "у", "ф", "х", "дж"};
+            for (int i = 0; i < l2.length; i++) r = r.replace(l2[i], c2[i]);
+        }
+        return r;
+    }
+
+    // ---- other sources for houses OSM lacks ---------------------------------------------
+
+    /** Centre of a city or town by name (Nominatim, settlements only); null if unknown. */
+    static double[] cityCentre(String city) {
+        HttpURLConnection c = null;
+        try {
+            String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&featureType=settlement"
+                    + "&accept-language=ru&q=" + URLEncoder.encode(city, "UTF-8");
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "RokidNavBridge/0.5");
+            if (c.getResponseCode() != 200) return null;
+            org.json.JSONArray a = new org.json.JSONArray(MapFetcher.readAll(c.getInputStream()));
+            if (a.length() == 0) return null;
+            org.json.JSONObject o = a.getJSONObject(0);
+            Log.i(TAG, "city «" + city + "»: " + o.optString("display_name"));
+            String nm = o.optString("name", "").toLowerCase(Locale.ROOT);
+            String st = city.toLowerCase(Locale.ROOT);
+            st = st.length() > 4 ? st.substring(0, 4) : st;
+            if (!nm.startsWith(st) && !translit(nm).startsWith(translit(st))) return null; // not that city
+            return new double[] {Double.parseDouble(o.getString("lat")), Double.parseDouble(o.getString("lon"))};
+        } catch (Exception e) {
+            Log.i(TAG, "city «" + city + "»: " + e.getClass().getSimpleName());
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** Set by the bridge: the phone geocoder needs a context. */
+    static volatile android.content.Context context;
+
+    /** House-level results from the phone geocoder, labelled with their source. */
+    static List<Place> external(String query, String norm, double lat, double lon) {
+        String city = cityAt(lat, lon);
+        String[] md = AddressWords.microdistrict(norm);
+        String q = md != null ? md[0] + "-й микрорайон, " + md[1] : query;
+        if (city != null && city.length() > 0 && !q.toLowerCase(java.util.Locale.ROOT).contains(city.toLowerCase(java.util.Locale.ROOT))) {
+            q = city + ", " + q;
+        }
+        String house = md != null ? md[1] : null;
+        List<Place> out = new ArrayList<Place>();
+        Place g = phoneGeocoder(q, house, lat, lon);
+        if (g != null) out.add(g);
+        return out;
+    }
+
+    /** Android Geocoder (Google's data on his phone): only a result with the house number. */
+    private static Place phoneGeocoder(String q, String house, double lat, double lon) {
+        android.content.Context c = context;
+        if (c == null || !android.location.Geocoder.isPresent()) return null;
+        try {
+            android.location.Geocoder geo = new android.location.Geocoder(c, new java.util.Locale("ru"));
+            @SuppressWarnings("deprecation")
+            List<android.location.Address> r = geo.getFromLocationName(q, 5, lat - 0.5, lon - 0.5, lat + 0.5, lon + 0.5);
+            Log.i(TAG, "phone geocoder «" + q + "»: " + (r == null ? "null" : r.size()));
+            if (r == null) return null;
+            for (android.location.Address a : r) {
+                String num = a.getSubThoroughfare() != null ? a.getSubThoroughfare() : a.getFeatureName();
+                Log.i(TAG, "  google: " + a.getAddressLine(0) + " / house " + num);
+                if (house != null && (num == null || !num.trim().equalsIgnoreCase(house))) continue;
+                if (house == null && num == null) continue;
+                if (house == null && a.getSubThoroughfare() == null && a.getThoroughfare() == null
+                        && a.getPremises() == null) {
+                    continue; // only a locality ("Актау" for an unknown hotel): not a hit
+                }
+                if (num != null && (num.equalsIgnoreCase(String.valueOf(a.getLocality()))
+                        || num.equalsIgnoreCase(String.valueOf(a.getSubLocality()))
+                        || num.equalsIgnoreCase(String.valueOf(a.getAdminArea()))
+                        || num.equalsIgnoreCase(String.valueOf(a.getSubAdminArea())))) {
+                    continue;
+                }
+                Place p = new Place();
+                p.lat = a.getLatitude();
+                p.lon = a.getLongitude();
+                String line = a.getAddressLine(0);
+                p.name = (line != null ? line.split(",\\s*(Актау|Aktau|Мангист|Казахстан)")[0] : q);
+                p.city = "Google";
+                p.dist = (int) Math.round(Geo.distance(lat, lon, p.lat, p.lon));
+                return p;
+            }
+        } catch (Exception e) {
+            Log.i(TAG, "phone geocoder: " + e);
+        }
+        return null;
     }
 }

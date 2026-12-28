@@ -84,4 +84,130 @@ public final class AddressWords {
         }
         return null;
     }
+
+    private static final String FROM = "(?:от|из|изо|с|со)";
+    private static final Pattern FROM_TO = Pattern.compile(
+            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:до|к|ко)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern FROM_TO_LOOSE = Pattern.compile(
+            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:в|во|на)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern TO_FROM = Pattern.compile(
+            "^(.*?)(?:^|\\s)(?:до|к|ко)\\s+(.+?)\\s+" + FROM + "\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern CITY_TAIL = Pattern.compile("^(.+?)\\s+(?:в городе|город|г\\.?)\\s+(\\S+)$");
+
+    /**
+     * A from-to phrase: {from, to, city}. "баку из аэропорта до гостиницы ирбис" →
+     * {"аэропорт", "гостиница ирбис", "баку"}; city is "" when none was said. Words before the
+     * phrase name the city for both points. Null if the phrase has no start.
+     */
+    public static String[] fromTo(String query) {
+        if (query == null) return null;
+        String q = query.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е')
+                .replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
+        q = q.replaceFirst("^(?:маршрут|построй маршрут|проложи маршрут|поехали|пешком|на машине|на велосипеде)\\s+", "");
+        String from = null, to = null, city = "";
+        Matcher m = FROM_TO.matcher(q);
+        if (m.find()) {
+            city = m.group(1);
+            from = m.group(2);
+            to = m.group(3);
+        } else if ((m = TO_FROM.matcher(q)).find()) {
+            city = m.group(1);
+            to = m.group(2);
+            from = m.group(3);
+        } else if ((m = FROM_TO_LOOSE.matcher(q)).find()) {
+            city = m.group(1);
+            from = m.group(2);
+            to = m.group(3);
+        } else {
+            return null;
+        }
+        city = city.replaceFirst("^(?:в городе|город|в)\\s+", "").trim();
+        Matcher t = CITY_TAIL.matcher(to);
+        if (city.length() == 0 && t.find()) {
+            to = t.group(1);
+            city = t.group(2);
+        }
+        return new String[] {nominative(from.trim()), nominative(to.trim()), city};
+    }
+
+    private static final String[][] CASES = {
+            {"аэропорта", "аэропорт"}, {"вокзала", "вокзал"}, {"гостиницы", "гостиница"}, {"отеля", "отель"},
+            {"площади", "площадь"}, {"улицы", "улица"}, {"проспекта", "проспект"}, {"парка", "парк"},
+            {"рынка", "рынок"}, {"базара", "базар"}, {"станции", "станция"}, {"центра", "центр"},
+            {"торгового", "торговый"}, {"микрорайона", "микрорайон"}, {"дома", "дом"}, {"кафе", "кафе"},
+            {"ресторана", "ресторан"}, {"музея", "музей"}, {"театра", "театр"}, {"больницы", "больница"},
+            {"аптеки", "аптека"}, {"магазина", "магазин"}, {"порта", "порт"}, {"пляжа", "пляж"},
+            {"набережной", "набережная"}, {"бульвара", "бульвар"}, {"старого", "старый"}, {"города", "город"},
+            {"башни", "башня"}, {"мечети", "мечеть"}, {"метро", "метро"}, {"моря", "море"}, {"school", "school"}};
+
+    /** Puts the usual place words of a "от X до Y" phrase back into the nominative case. */
+    public static String nominative(String s) {
+        String[] w = s.split(" ");
+        StringBuilder b = new StringBuilder();
+        for (String x : w) {
+            String y = x;
+            for (String[] c : CASES) {
+                if (x.equals(c[0])) {
+                    y = c[1];
+                    break;
+                }
+            }
+            if (b.length() > 0) b.append(' ');
+            b.append(y);
+        }
+        return b.toString();
+    }
+
+    /**
+     * Likely nominative forms of a name said in the genitive ("девичьей башни" → "девичья башня",
+     * "приморского бульвара" → "приморский бульвар", "площади фонтанов" → "площадь фонтанов").
+     * Only the first two words change (the rest is usually a name in its own case). The input
+     * itself comes first; at most 4 forms.
+     */
+    public static java.util.List<String> nominativeForms(String s) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(s);
+        String[] w = s.split(" ");
+        if (w.length == 0) return out;
+        java.util.List<String> a = wordForms(w[0]);
+        java.util.List<String> b = w.length > 1 ? wordForms(w[1]) : java.util.Collections.singletonList("");
+        StringBuilder rest = new StringBuilder();
+        for (int i = 2; i < w.length; i++) rest.append(' ').append(w[i]);
+        for (String x : a) {
+            for (String y : b) {
+                String f = (x + (y.length() > 0 ? " " + y : "") + rest).trim();
+                if (!out.contains(f) && out.size() < 4) out.add(f);
+            }
+        }
+        return out;
+    }
+
+    private static java.util.List<String> wordForms(String w) {
+        java.util.List<String> f = new java.util.ArrayList<String>();
+        String n = nominative(w);
+        if (!n.equals(w)) {
+            f.add(n);
+            return f;
+        }
+        int l = w.length();
+        if (l >= 5 && w.matches(".*[а-я]")) {
+            if (w.endsWith("ьей")) f.add(w.substring(0, l - 3) + "ья");          // девичьей → девичья
+            else if (w.endsWith("ей")) f.add(w.substring(0, l - 2) + "яя");      // синей → синяя
+            else if (w.endsWith("ой")) f.add(w.substring(0, l - 2) + "ая");      // приморской → приморская
+            else if (w.endsWith("ого")) f.add(w.substring(0, l - 3) + (w.matches(".*[кгхжшчщ]ого") ? "ий" : "ый"));
+            else if (w.endsWith("его")) f.add(w.substring(0, l - 3) + "ий");
+            else if (w.endsWith("ии")) f.add(w.substring(0, l - 1) + "я");       // станции → станция
+            else if (w.endsWith("ни") || w.endsWith("ли") || w.endsWith("ри")) {
+                f.add(w.substring(0, l - 1) + "я");                              // башни → башня
+                f.add(w.substring(0, l - 1) + "ь");                              // площади-like
+            } else if (w.endsWith("ди") || w.endsWith("ти") || w.endsWith("си")) {
+                f.add(w.substring(0, l - 1) + "ь");                              // площади → площадь
+            } else if (w.endsWith("ы")) f.add(w.substring(0, l - 1) + "а");      // улицы → улица
+            else if (w.endsWith("ки") || w.endsWith("ги") || w.endsWith("хи")) f.add(w.substring(0, l - 1) + "а");
+            else if (w.endsWith("ея")) f.add(w.substring(0, l - 1) + "й");       // музея → музей
+            else if (w.endsWith("а") && !w.endsWith("ая")) f.add(w.substring(0, l - 1)); // бульвара → бульвар
+        }
+        if (f.isEmpty()) f.add(w);
+        return f;
+    }
 }

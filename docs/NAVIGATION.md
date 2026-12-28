@@ -4,8 +4,8 @@ Two apps work together:
 
 | Module | App | ID | Runs on |
 |---|---|---|---|
-| `navglasses` | «Навигация» 0.6 | `kz.rokid.nav` | Rokid RV101 glasses |
-| `navphone` | «Мост навигации» 0.5.8 | `kz.rokid.navbridge` | Android phone |
+| `navglasses` | «Навигация» 0.6.8 | `kz.rokid.nav` | Rokid RV101 glasses |
+| `navphone` | «Мост навигации» 0.5.16 | `kz.rokid.navbridge` | Android phone |
 | `navshared` | protocol, maneuver texts, formatting | (source set of both) | — |
 
 The glasses have no GPS and no magnetometer, so routing and position come from the phone.
@@ -81,14 +81,23 @@ OsmAnd (phone) --AIDL--> Nav bridge (phone, foreground service) <--Bluetooth RFC
   - the GPS course while moving ≥ 3 km/h with a steady head, when two fixes in a row agree
     within 30°; this wins for at least a minute;
   - otherwise the phone compass (rotation vector, key `az` in `nav`), sent only while the
-    phone screen is on. It gives the first alignment only (refreshed after 5 min or by menu
+    phone screen is on. It gives the first alignment only (again only by menu
     «Выровнять по телефону»): pulling it continuously dragged the map to the phone direction.
-  Temple gestures freeze the heading for 1 s and keep a nudge of up to 15° out of it.
+  Temple gestures freeze the heading for 1 s.
 - **Head pitch** (`PitchCamera`, 0.6): with «Наклон 3D: по голове» looking up flattens the 3D
   camera (farther ahead), looking down steepens it. Neutral follows the head over ~30 s, 4°
   dead zone; tilt 20–80° around 45°. No effect in the top view.
-  The offset is dropped after 10 min (gyro drift). Without one: last GPS course, then north up
+  The offset is kept until GPS course or the menu changes it. Without one: last GPS course, then north up
   with the hint «север вверху: пройдитесь или возьмите телефон».
+- **Shared route** (0.6.4). For a route started from the glasses the bridge hands its OSRM
+  line to OsmAnd as a GPX track (`navigateGpx`), so phone and glasses follow one path; off the
+  line for 30 s → a new line for both. Offline, OsmAnd routes itself (below). Menu switch
+  «Маршрут голосом: общий с OsmAnd / строит OsmAnd».
+- **Route line.** OsmAnd's API exposes no route geometry. The bridge fetches an OSRM line with
+  OsmAnd's profile (alternatives, the one closest to OsmAnd's distance left) and marks it as
+  agreeing only while its remaining length is within ±15 % (≥ ±150 m) of OsmAnd's. Since 0.6.4 OsmAnd's next turn must also be the line's first
+  turn (side and distance). A line that disagrees is not drawn; the destination flag always is. «Весь маршрут» (menu, and 7 s
+  after a new destination) shows the whole route north up with start and destination.
 - **Menu.** «‹ К карте» first (Back also closes the menu); «Закрыть навигацию» last, needs a
   second OK, and never stops the route in OsmAnd. Map region and route line are kept for the
   process, so returning to the app shows them at once.
@@ -134,6 +143,20 @@ tap. A route never starts without a place shown on the glasses and chosen by voi
   `getAppInfo` for the new destination (up to ~24 s) and answers `gr`. OsmAnd's API accepts
   only car, bicycle and pedestrian, so «транспорт» opens Google Maps transit on the phone.
 - **Logs.** Both apps log the voice path under the tag `NavVoice`.
+
+### Houses missing in OSM (bridge 0.5.17)
+OSM lacks many Aktau house numbers. If the exact house is not found there, the bridge asks
+the Android Geocoder on the phone (Google data, no key). Its house comes first, labelled
+«Google» with its distance; the user confirms it as usual. The 2GIS API (0.5.17–0.5.18) was
+removed in 0.5.19: it needs a registered key, which the user does not want.
+
+### Trip from another start (bridge 0.5.23)
+«от X до Y» in the voice route: X = start (searched near the phone), Y searched around X. The
+bridge sets OsmAnd's position to X (AIDL setLocation, FCT+89, `SetLocationParams` = Parcelable
+`location` (ALocation bundle) + `timeToNotUseOtherGPS`), the route and the shared line are built
+from X, then the position runs along the line (~3× real speed) for OsmAnd and the glasses. Ends
+on a new plain route, transit, or the phone button. OsmAnd's own simulation is followed when its
+position is > 2 km from the GPS. OsmAnd's route start cannot be read via AIDL.
 
 ## Auto-start
 

@@ -129,6 +129,11 @@ public final class Guidance {
         osmand = state;
     }
 
+    /** The route ended on purpose (e.g. handed to another app): stop showing turns at once. */
+    public void clear() {
+        lastDirectionAt = -1;
+    }
+
     public boolean isActive(long now) {
         return lastDirectionAt >= 0 && now - lastDirectionAt < ACTIVE_TIMEOUT_MS;
     }
@@ -177,7 +182,7 @@ public final class Guidance {
         return m;
     }
 
-    static String clock(int minutes) {
+    public static String clock(int minutes) {
         int m = ((minutes % 1440) + 1440) % 1440;
         return String.format(Locale.US, "%02d:%02d", m / 60, m % 60);
     }

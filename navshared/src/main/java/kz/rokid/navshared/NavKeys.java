@@ -52,6 +52,21 @@ public final class NavKeys {
     public static final String MAP_ID = "id";
     /** Phone compass heading, degrees, sent only while the phone screen is on (in the hand). */
     public static final String PHONE_AZIMUTH = "az";
+    /** Route message: the line agrees with OsmAnd's own route (1) or not (0). */
+    public static final String AGREE = "ag";
+    /** Route message: OsmAnd's destination, E6. */
+    public static final String DEST_LAT = "dla";
+    /** Start of a route from another place («Откуда»): in find (search around it) and go. */
+    public static final String FROM_LAT = "fla";
+    public static final String FROM_LON = "flo";
+    public static final String FROM_NAME = "fnm";
+    public static final String DEST_LON = "dlo";
+    /** Go: 1 = one shared route (the bridge's line is handed to OsmAnd as a GPX track). */
+    public static final String SHARED = "gx";
+    /** Request number of a go, echoed in its go result. */
+    public static final String REQUEST = "rq";
+    /** Destination name, when OsmAnd's destination is the place chosen on the glasses. */
+    public static final String DEST_NAME = "dn";
     /** Phone battery, percent. */
     public static final String PHONE_BATTERY = "pb";
     /** Active OsmAnd profile key (pedestrian, car, bicycle, …), from its settings; absent if unknown. */
@@ -88,6 +103,18 @@ public final class NavKeys {
 
     public static final String PROFILE_WALK = "pedestrian";
     public static final String PROFILE_CAR = "car";
+    public static final String PROFILE_BIKE = "bicycle";
+    /** Mode message: 1 = the user changed the mode now (rebuild a running route). */
+    public static final String CHANGED = "ch";
+
+    /** OSRM line profile for an OsmAnd profile key: "car", "bike" or "foot" (null = unknown). */
+    public static String lineProfile(String key) {
+        if (key == null) return null;
+        if (key.startsWith("bicycle") || key.startsWith("mtb") || key.startsWith("e_bike")) return "bike";
+        if (isDriveProfile(key)) return "car";
+        if (key.startsWith("pedestrian") || key.startsWith("hiking") || key.startsWith("walk")) return "foot";
+        return null;
+    }
     public static final String PROFILE_TRANSIT = "transit";
 
     /** True if an OsmAnd profile key is a vehicle one (drive layout). */

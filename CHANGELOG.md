@@ -1,5 +1,250 @@
 # Changelog
 
+## Nav bridge 0.5.28 (2026-12-28)
+- Trip from another start: every shared line (first, queued after a profile change, renewed)
+  now starts at the virtual position; the 2079 km line of the Baku run started at the phone's
+  GPS in Aktau instead of GYD.
+
+## Navigation 0.6.11 + Nav bridge 0.5.27 (2026-12-28)
+Fixes from the failed Baku run (car, 11:38 local):
+- Old destination mix-up: a profile change queued a shared renewal with the previous (Aktau)
+  destination; it ran after the new route, built a 2079 km line, failed and wiped the good route.
+  Now every new route bumps a generation number, clears the old shared destination and drops
+  queued renewals for older routes; a failed renewal keeps a good line for the same destination;
+  a line longer than 4× the straight distance (min 5 km) is rejected.
+- Turn comparison: OsmAnd's next turn more than 1 km away (365.7 km, its route from Aktau) was
+  "nothing to compare" = match. Now the line must not turn before ~700 m then. Test added.
+- Trip from another start: OsmAnd refuses setLocation unless the bridge has OsmAnd's «Система»
+  permission group (off by default). The result is now checked: if refused, OsmAnd is not asked
+  for a route at all; the glasses get a preview on their own (our line, the run along it) and
+  none of OsmAnd's turns, distances or voice, with the message how to enable it. A failed start
+  ends trip mode at once.
+- «OsmAnd не начал маршрут» says «разблокируйте телефон» only when the phone is locked.
+- Glasses: the voice dialog wraps every title, place name and message (nothing is cut); a long
+  message pages with a temple swipe; a long result stays until a tap. Toasts wrap too.
+- Glasses: a place can be chosen by a word of its name («международный») when it fits one only.
+
+## Navigation 0.6.10 + Nav bridge 0.5.26 (2026-12-28)
+- One phrase «(город) из X до Y» said in «Откуда?» now confirms the start X like the separate
+  step (choices, «Моё местоположение»), then searches Y around it without asking «Куда?».
+- With a named city the first Nominatim box is ±0.30° (GYD lies outside ±0.15° of central Baku);
+  for airport words only aeroway objects count (no motorway «Aeroport yolu», no fuel station).
+
+## Navigation 0.6.9 + Nav bridge 0.5.25 (2026-12-28)
+- Voice route has a separate «Откуда?» step first (Dmitry's request). «Моё местоположение» is
+  preselected: a tap, «отсюда», or ~5 s of silence takes the current position at once; spoken
+  words are searched and shown for confirmation (with «Моё местоположение» as a choice). Speech
+  that was heard but not understood is asked again, never silently taken as "here". Then
+  «Куда?» searches around the chosen start; the trip runs from there as in 0.5.23. The one-phrase
+  «из X до Y» still works.
+- Search fixes from replays on the real services:
+  - a city word in the query («аэропорт баку») moves the search to that city, asks
+    "<place> <city>" first and keeps Nominatim's order (GYD, not an airfield nearer the centre);
+  - around a chosen start or city the world-wide span is never used (it found Russian hotels
+    «Ирбис»); loose search runs instead (finds Ibis for «ирбис»); world-wide is the last resort
+    for plain searches only, after loose;
+  - hotel words are synonyms (отель/гостиница) and only tourism objects count for them, in
+    Nominatim and in the loose search (no park «İbis Otel», no street «Ибиша Маммадова»);
+  - names in the genitive also get nominative forms with the adjective changed
+    (девичьей башни → девичья башня, приморского бульвара → приморский бульвар);
+  - Nominatim results that are only a city/district the query did not name are dropped (the
+    centre of Aktau for an unknown place); the phone geocoder rejects locality-only results and
+    runs only for queries with a house number.
+
+## Nav bridge 0.5.24 (2026-12-28)
+- From-to phrases as spoken: «баку из аэропорта до гостиницы ибис» found nothing in 0.5.23 (the
+  parser wanted «от» at the very start). Now: «от/из/с X до/к Y», «до Y от X», «из X в/на Y»;
+  words before the phrase (or «в городе N» at the end) name the city, which centres both
+  searches (Nominatim, settlements only); common place words go back to the nominative
+  (аэропорта → аэропорт, гостиницы → гостиница). Test with Dmitry's phrase.
+- Loose name search also tries every one-letter-less start of a word, so a misheard «ирбис»
+  finds «ibis» (several are listed to choose from).
+- Errors say which point is missing: «Не нашёл, откуда: …» or «Откуда нашёл: … Не нашёл, куда: …».
+
+## Nav bridge 0.5.23 (2026-12-28)
+- Trip from another start ("look a route through from home"): say «от <место> до <место>» in the
+  voice route. The start is the first hit near the phone; the destination is searched around the
+  start (distances on the glasses are from the start, note «От: …»). After the destination is
+  confirmed, the bridge gives OsmAnd the start as its position (AIDL setLocation, FCT+89, OsmAnd
+  ignores its GPS for 20 s per update) and the glasses get the same position, so the route, the
+  shared line and the map are built there. 12 s later the position runs along the line at about
+  three times real speed (foot 4 m/s, bike 10, car 25 m/s), feeding OsmAnd and the glasses each
+  second. The real GPS is ignored meanwhile. A new route without «от», public transport, or the
+  phone button «Закончить прогон» ends it; OsmAnd takes its GPS back within 20 s.
+- When OsmAnd's own position is more than 2 km from the phone GPS (OsmAnd's simulation), the
+  bridge follows OsmAnd's position instead of the GPS.
+- OsmAnd's route start point cannot be read through its API (getAppInfo has no start).
+
+## Nav bridge 0.5.22 (2026-12-27)
+- Microdistrict search also finds buildings whose number is only in `addr:unit` (no
+  `addr:housenumber`), e.g. Aktau 12 мкр 74 and 74/1. After an exact match, houses with the same
+  number (74/1 for 74 and the other way round) are offered as near ones; if only those exist they
+  come before the closest numbers. House numbers compare without spaces, «к»/«-» = «/».
+- Overpass limit 300 → 1000 objects per district, logged when reached.
+- Start diagnostics: the boot/update/Bluetooth receiver logs each start request and refusal; the
+  service logs its foreground type and stops cleanly (with a log line) if Android refuses even
+  the location type.
+
+## Nav bridge 0.5.21 (2026-12-27)
+- OffRouteRule: the base distance is now the smallest distance to the line since it was made,
+  so after reaching the line, leaving it by 40 m is enough (was base at fetch + 40 m, e.g. 88 m
+  when the line was made in a yard 48 m from the road). Test: start 48 m off, reach the line,
+  follow it, leave it → renewed 30–50 s after leaving.
+
+## Nav bridge 0.5.20 (2026-12-27)
+- Fix: standing still 42–50 m from the nearest road (home, yard, mall, car park) renewed the
+  shared route every 30 s without end, and OsmAnd spoke each time. A fresh router line starts on
+  that road, so "more than 40 m off the line" was always true. New `OffRouteRule` (navshared):
+  a renewal needs the distance to the line above its distance when the line was made + 40 m,
+  more than 40 m of real movement since then, the condition held for 10 s, and a pause since
+  the last renewal that grows 30 s → 60 s → 120 s → 300 s (back to 30 s after following a line
+  for 2 min). Same rule for re-fetching the line on OsmAnd's own routes. Tests: 30 min standing
+  50 m from the road with GPS noise (no renewal), walking away (one renewal at 30–60 s, then
+  none while standing), walking off every new line (renewals spaced out).
+
+## Nav bridge 0.5.19 (2026-12-27)
+- 2GIS API search and the key field removed (the user will not register for a key). The
+  phone's Android Geocoder (Google data, no key) stays as the fallback for houses OSM lacks.
+
+## Nav bridge 0.5.18 (2026-12-27)
+- 2GIS errors are logged by exception class only: a network exception message can contain the
+  request URL, which carries the user's key.
+- Public transport for a new destination: after Google Maps opens, OsmAnd's navigation is
+  stopped (AIDL stopNavigation, FCT+38), the shared line is dropped at once and the glasses'
+  turns are cleared, so the glasses no longer follow the previous route. Glasses message:
+  «Маршрут в Google Картах на телефоне».
+
+## Nav bridge 0.5.17 (2026-12-27)
+- Place search: when OSM lacks the exact house (or finds nothing), the bridge also asks the
+  phone's Android Geocoder (Google's data, no key) and, if the user typed his own key in the
+  bridge settings, the 2GIS Geocoder API (`catalog.api.2gis.com/3.0/items/geocode`,
+  type=building). Only results with the asked house number are kept; each option shows its
+  source («Google» / «2ГИС») and distance and still needs confirming on the glasses. When both
+  sources give the house within 40 m, one option is shown. The route stays the shared OsmAnd one.
+- Bridge screen: optional 2GIS key field, stored only in the phone's preferences.
+
+## Navigation 0.6.8 + Nav bridge 0.5.16 (2026-12-27)
+- Turn matching rejected the right line: ~20 m off the line, OsmAnd's first turn (left at 57 m)
+  was always taken for the leg onto the line and its second (167 m) compared with the line's
+  first turn (61 m); 2 m of GPS noise decided. Now the line's first turn may match OsmAnd's
+  first or (when it could be the leg) its second turn. Unit tests from the night's device logs,
+  right and wrong lines, with ±6 m position noise; the wrong line from the start (OsmAnd left
+  at 124–127 m, line right at ~228 m) is still rejected.
+- A shared route no longer ends on a turn mismatch (OsmAnd was given our track; it ended a
+  right route at 00:25:15). It ends on a destination change/loss, or when, on the line,
+  OsmAnd's distance left differs from ours by > 25 % (≥ 200 m) for 60 s. The end is logged
+  with its inputs, and our track is removed from OsmAnd then (the red line stayed).
+- Overview «цель» kept inside the screen.
+
+## Navigation 0.6.7 + Nav bridge 0.5.15 (2026-12-27)
+- Mode change with a route running: choosing a fixed mode in the glasses menu now sends the
+  mode with `ch=1`; the bridge (debounced 2.5 s, one at a time) calls `navigate()` to the same
+  destination with the new OsmAnd profile and, for a shared route, hands over a new line with
+  that profile 4 s later. Before, the glasses showed «НА МАШИНЕ» over a walking route: the
+  mode message dropped the line and the renewal used the old profile. A profile switched in
+  OsmAnd with a shared route running also renews the line with that profile. Logged.
+- Bicycle: voice («на велосипеде», «на велике»), menu (как в OsmAnd → пешком → на велосипеде →
+  на машине), OsmAnd profile `bicycle`, line from OSRM `routed-bike`. Other OsmAnd profiles:
+  AIDL `navigate()` accepts only car, bicycle and pedestrian; a motorcycle, truck etc. profile
+  active in OsmAnd gets the car line, public transport stays with Google Maps.
+- Tiles along the line and overview roads run on their own thread: a voice search waited 48 s
+  behind them.
+- Arrival time follows the corrected time left.
+- Places: an unnamed POI shows its type («полиция · улица, дом»), a named one «name · address».
+  When nothing matches, a loose search (Overpass, names within 30 km sharing word starts or
+  ≤ 1/3 edits, Latin ⇄ Cyrillic) offers candidates under «Точно не нашёл. Похоже на:».
+- Overview: «цель» on a black patch, on the side away from the arriving line.
+
+## Navigation 0.6.6 + Nav bridge 0.5.14 (2026-12-27)
+- A shared route would have ended after ~50 s: OsmAnd adds its own leg from the yard to the
+  start of the track, with a turn our line does not have (OsmAnd right at 57 m, line's first
+  turn at 238 m), so the turn check failed. Turn matching (`RouteShape.turnMatches`) now skips
+  OsmAnd's next turn while the user is off the line and that turn comes before or at the line,
+  and compares OsmAnd's turn after it (`after_nextturn_*`) instead. The shared route checks
+  turns only once the user is on the line (< 25 m). The same rule picks the alternative and
+  checks OsmAnd's own routes; the log shows both OsmAnd turns and the distance to the line.
+- Time left: an implausible OsmAnd time on any route (speed > 3.5 m/s on foot, 45 m/s by car)
+  is replaced by distance / typical speed (1.3 / 11 m/s).
+- The destination name is saved and survives a bridge restart.
+- Menu: items start at the same x with a separate «›» marker, 40 px apart when there are more
+  than 10, hints stay on screen; «Путь: общий с OsmAnd / строит OsmAnd».
+
+## Navigation 0.6.5 + Nav bridge 0.5.13 (2026-12-27)
+- Second shared route (new destination while one runs) lost its line 3 s after the hand-over:
+  OsmAnd reports the end of the track (> 20 m from the place) as destination, and the
+  "destination changed" branch cleared the line before the shared check. The shared route is
+  now handled first: destination moves under 300 m are ours, a short gap (15 s) or the
+  hand-over (45 s) is waited out, a missing line is renewed for both. It ends when OsmAnd has
+  no or another destination after that, or (30 s) no longer turns where our line turns.
+  State survives a bridge restart. All of it logged (NavRoute).
+- Alternative handed to OsmAnd: the bridge waits (≤ 12 s) for OsmAnd's own route from
+  `navigate()` and takes the OSRM alternative matching its first turn and length (his
+  preferred way between the houses); without it the shortest.
+- Time left on a shared route from OSRM's average speed (OsmAnd counted only the leg to the
+  start of the track: «2,2 км · 1 мин»).
+- Old track files are removed: `removeGpx` needs relativePath `import/<name>.gpx` (the bare
+  folder failed with EISDIR); failures are retried later, the two files left by 0.5.12 too.
+- Map along the whole route: 1 km tiles within 300 m of the line are downloaded (≤ 40, once
+  per destination, logged), and the overview gets the main roads of the route's box.
+- Layout: battery as glasses/phone icons with % at the very top, mode on the left; second
+  line «→ place · до цели N · time»; turn arrow, distance and texts about half the size; the
+  map starts at y 196 instead of 300/330. Drive speed sits at the right of the turn distance.
+- «линия пути недоступна» on a black band; overview «цель» label away from the line.
+
+## Navigation 0.6.4 + Nav bridge 0.5.12 (2026-12-27)
+- One shared route for routes started from the glasses (menu «Маршрут голосом: общий с
+  OsmAnd», default on): after `navigate()` sets OsmAnd's profile and destination, the bridge
+  fetches the OSRM line and hands it to OsmAnd with `navigateGpx` (AIDL FCT+32, track
+  followed as is, no snapping). OsmAnd guides along exactly the line the glasses draw.
+  Leaving it for 30 s (> 40 m) fetches a new line from here and hands it to both. Old track
+  files (tracks/import/rokid_route_*.gpx) are removed with `removeGpx` (FCT+33). Without
+  network or if OSRM fails, OsmAnd keeps its own route from `navigate()`.
+- Routes OsmAnd computed itself (started on the phone, or offline): length alone accepted a
+  wrong line on device (2092 vs 2149 m, opposite first turns round the same block). The line
+  is now drawn only when, besides the length, OsmAnd's next left/right turn within 1 km is the
+  line's first turn (same side, distance ±30 %, at least ±40 m). The alternative is chosen by
+  that turn first, then by length; every alternative's length and first turn are logged.
+  Off-route refetches only for a line that matches.
+- Overview: the «цель» label sits on the side away from the line.
+
+## Navigation 0.6.3 + Nav bridge 0.5.11 (2026-12-27)
+- The route line on the glasses could differ from OsmAnd's route (it led to a big crossing
+  while OsmAnd went between the houses). OsmAnd's API has no route geometry, so the line is
+  OSRM's: now with OsmAnd's own profile (pedestrian → foot, car profiles → car; before, the
+  glasses mode decided), with up to 3 alternatives, taking the one whose length is closest to
+  OsmAnd's distance left. The line is shown only while its remaining length agrees with
+  OsmAnd's (±15 %, at least ±150 m); otherwise the map says «линия пути недоступна: идите по
+  стрелкам» and shows only the destination flag. A disagreeing line is refetched after 60 s.
+- Destination flag on the map; the route message carries OsmAnd's destination (`dla`/`dlo`)
+  and the agreement flag (`ag`).
+- Whole-route overview: north-up top view fitted to me and the destination, with the route
+  line when it agrees (else a dashed straight hint), distance left. Shown for 7 s when a route
+  to a new destination arrives, and from the menu «Весь маршрут» (10 s); a swipe or tap
+  closes it.
+
+## Navigation 0.6.2 + Nav bridge 0.5.10 (2026-12-27; 0.6.1 + 0.5.9 were the first cut)
+- Changing the destination by voice while a route runs: the glasses said «Маршрут построен»
+  and showed «Телефон не ответил» for the same attempt. The glasses gave up after 30 s while
+  the phone may wait up to ~26 s for OsmAnd (plus the place lookup), and a timer of an earlier
+  attempt could fail a later one. Now 45 s, per attempt, and a late success replaces the
+  timeout text. Go and go result carry a request number (`rq`), so an answer to an earlier
+  request is never taken for the current one.
+- The bridge drops the old route line as soon as OsmAnd's destination changes (it stayed
+  while the new line was fetched, or for 60 s after a failed fetch).
+- Guidance shows «→ place» (key `dn`) when OsmAnd's destination is the place chosen on the
+  glasses; distance left stays in the header.
+- Battery line «очки N% · тел N%» drawn brighter: it was too faint to see on the HUD.
+- NavRoute log: go results, destination changes. NavVoice logs go timeouts, late and ignored
+  results.
+- No timed compass refresh any more (after 5 min it turned the map by 77° at once with the
+  head still), and the head alignment no longer expires after 10 min; only the GPS course or
+  menu «Выровнять по телефону» change it.
+- Place names: a named place with a house number (hotel, shop) shows its OSM name, e.g.
+  «Holiday Inn - Seaside», not «Самал микрорайон, 28/1».
+- Battery and destination line larger (21 px).
+- Temple gestures still hold the heading for 1 s but no longer absorb the yaw change of that
+  second: on the device it always went the same way and added up. NavHead logs camera tilt.
+
 ## Navigation 0.6 (2026-12-27, bridge stays 0.5.8)
 - Map turned by itself while zooming with the temple: the phone compass pulled the heading
   20 % towards the phone direction on every update whenever the head was still. The compass

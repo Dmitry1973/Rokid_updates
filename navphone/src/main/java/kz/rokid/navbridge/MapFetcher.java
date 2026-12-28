@@ -281,6 +281,33 @@ final class MapFetcher {
         return null;
     }
 
+    /**
+     * Main roads in a box, for the whole-route overview on the glasses: one Overpass request,
+     * points in meters around (lat0, lon0), simplified to ~15 m. Null on failure. Blocking.
+     */
+    static List<MapFeature> mainRoads(double latMin, double lonMin, double latMax, double lonMax,
+                                      double lat0, double lon0) {
+        String bbox = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f", latMin, lonMin, latMax, lonMax);
+        String json = quickQuery("[out:json][timeout:25];way[\"highway\"~\"^(motorway|trunk|primary|secondary"
+                + "|tertiary|unclassified|residential)(_link)?$\"](" + bbox + ");out geom;");
+        if (json == null) return null;
+        try {
+            List<MapFeature> out = new ArrayList<MapFeature>();
+            for (RawWay w : parse(json)) {
+                double[] xy = new double[w.latLon.length];
+                for (int i = 0; i + 1 < xy.length; i += 2) {
+                    xy[i] = Geo.east(lat0, lon0, w.latLon[i + 1]);
+                    xy[i + 1] = Geo.north(lat0, w.latLon[i]);
+                }
+                out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, 15)));
+                if (out.size() > 1500) break;
+            }
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** One quick Overpass request (address search); null on failure. Blocking. */
     static String quickQuery(String q) {
         for (String server : SERVERS) {

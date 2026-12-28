@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import java.util.HashSet;
 import java.util.Set;
 
+import kz.rokid.navshared.Fmt;
 import kz.rokid.navshared.Geo;
 import kz.rokid.navshared.MapFeature;
 
@@ -142,7 +143,7 @@ final class MapRenderer {
                 drawShape(c, s.f.xy, false, STREET, w, 0);
             }
             MapStore.Route r = store.route;
-            if (r != null) {
+            if (r != null && r.agree && r.xy.length >= 4) {
                 float ox = (float) Geo.east(region.lat0, region.lon0, r.lon0);
                 float oy = (float) Geo.north(region.lat0, r.lat0);
                 int[] xy = new int[r.xy.length];
@@ -152,12 +153,27 @@ final class MapRenderer {
                 }
                 drawShape(c, xy, false, GREEN, view == VIEW_TOP ? 7 : 5, 0);
             }
+            if (r != null && !Double.isNaN(r.destLat)) {
+                float[] d = screen((float) Geo.east(region.lat0, region.lon0, r.destLon),
+                        (float) Geo.north(region.lat0, r.destLat), 0);
+                if (d != null) drawFlag(c, d[0], d[1]);
+            }
             labelled.clear();
             if (streetNames) streetLabels(c, region, range);
             if (houseNumbers) houseLabels(c, region, drive);
         }
         drawMe(c);
         drawNorth(c, course, headingSource);
+        MapStore.Route rr = store.route;
+        if (rr != null && !rr.agree && headingSource != kz.rokid.navshared.HeadingFusion.SRC_NONE) {
+            text.setTextSize(18);
+            String msg = "линия пути недоступна: идите по стрелкам";
+            Paint bg = new Paint();
+            bg.setColor(Color.BLACK);
+            c.drawRect(8, top + 2, 16 + text.measureText(msg) + 8, top + 28, bg);
+            text.setColor(GREEN);
+            c.drawText(msg, 16, top + 21, text);
+        }
         if (showScale) drawScale(c, view, zoom, drive);
         c.restore();
     }
@@ -438,5 +454,123 @@ final class MapRenderer {
         p.setColor(GREEN);
         p.setStyle(Paint.Style.FILL);
         c.drawPath(path, p);
+    }
+
+    private void drawFlag(Canvas c, float x, float y) {
+        line.setColor(GREEN);
+        line.setStrokeWidth(3);
+        c.drawLine(x, y, x, y - 26, line);
+        path.reset();
+        path.moveTo(x, y - 26);
+        path.lineTo(x + 18, y - 20);
+        path.lineTo(x, y - 14);
+        path.close();
+        c.drawPath(path, fill());
+    }
+
+    /**
+     * Whole route, north up, fitted to the screen: start (me) and destination marked, OsmAnd's
+     * route line when the bridge says it matches, else a straight dashed hint to the target.
+     */
+    void drawOverview(Canvas c, MapStore store, double lat, double lon, float top, int leftDist) {
+        MapStore.Route r = store.route;
+        if (r == null || Double.isNaN(r.destLat)) return;
+        double minX = 0, maxX = 0, minY = 0, maxY = 0;
+        double dx = Geo.east(lat, lon, r.destLon);
+        double dy = Geo.north(lat, r.destLat);
+        minX = Math.min(minX, dx); maxX = Math.max(maxX, dx);
+        minY = Math.min(minY, dy); maxY = Math.max(maxY, dy);
+        double ox = Geo.east(lat, lon, r.lon0);
+        double oy = Geo.north(lat, r.lat0);
+        boolean line = r.agree && r.xy.length >= 4;
+        if (line) {
+            for (int i = 0; i + 1 < r.xy.length; i += 2) {
+                double x = r.xy[i] + ox;
+                double y = r.xy[i + 1] + oy;
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+            }
+        }
+        float boxTop = top + 40;
+        float boxH = 640 - boxTop - 30;
+        double w = Math.max(50, maxX - minX);
+        double h = Math.max(50, maxY - minY);
+        final double sc = Math.min(430 / w, boxH / h);
+        final double cxw = (minX + maxX) / 2;
+        final double cyw = (minY + maxY) / 2;
+        final float midY = boxTop + boxH / 2;
+        c.save();
+        c.clipRect(0, top, 480, 640);
+        for (int layer = 0; layer < 2; layer++) {
+        MapStore.Region region = layer == 0 ? store.overview : store.region;
+        if (region != null) {
+            double rx0 = Geo.east(lat, lon, region.lon0);
+            double ry0 = Geo.north(lat, region.lat0);
+            this.line.setColor(BUILDING);
+            this.line.setStrokeWidth(1.5f);
+            for (MapStore.Shape s : region.shapes) {
+                if (s.f.kind == MapFeature.BUILDING) continue;
+                int[] xy = s.f.xy;
+                for (int i = 0; i + 3 < xy.length; i += 2) {
+                    c.drawLine((float) (240 + (xy[i] + rx0 - cxw) * sc), (float) (midY - (xy[i + 1] + ry0 - cyw) * sc),
+                            (float) (240 + (xy[i + 2] + rx0 - cxw) * sc), (float) (midY - (xy[i + 3] + ry0 - cyw) * sc),
+                            this.line);
+                }
+            }
+        }
+        }
+        float mx = (float) (240 + (0 - cxw) * sc);
+        float my = (float) (midY + cyw * sc);
+        float fx = (float) (240 + (dx - cxw) * sc);
+        float fy = (float) (midY - (dy - cyw) * sc);
+        this.line.setColor(GREEN);
+        this.line.setStrokeWidth(6);
+        if (line) {
+            for (int i = 0; i + 3 < r.xy.length; i += 2) {
+                c.drawLine((float) (240 + (r.xy[i] + ox - cxw) * sc), (float) (midY - (r.xy[i + 1] + oy - cyw) * sc),
+                        (float) (240 + (r.xy[i + 2] + ox - cxw) * sc), (float) (midY - (r.xy[i + 3] + oy - cyw) * sc),
+                        this.line);
+            }
+        } else {
+            this.line.setStrokeWidth(2);
+            int n = 14;
+            for (int i = 0; i < n; i += 2) {
+                c.drawLine(mx + (fx - mx) * i / n, my + (fy - my) * i / n,
+                        mx + (fx - mx) * (i + 1) / n, my + (fy - my) * (i + 1) / n, this.line);
+            }
+        }
+        c.drawCircle(mx, my, 9, fill());
+        drawFlag(c, fx, fy);
+        text.setColor(GREEN);
+        text.setTextSize(19);
+        c.drawText("я", mx + 12, my + 22, text);
+        // label on a black patch above the flag, on the side away from where the line arrives
+        float lw = text.measureText("цель");
+        float ax = fx, ay = fy;
+        if (line && r.xy.length >= 4) {
+            int k = r.xy.length - 4; // second-to-last point: where the line comes from
+            ax = (float) (240 + (r.xy[k] + ox - cxw) * sc);
+            ay = (float) (midY - (r.xy[k + 1] + oy - cyw) * sc);
+        } else {
+            ax = mx;
+            ay = my;
+        }
+        float lx = ax > fx ? fx - lw - 10 : fx + 22;
+        float ly = ay < fy ? fy + 28 : fy - 32;
+        lx = Math.max(6, Math.min(474 - lw, lx)); // never cut at the screen edges
+        ly = Math.max(top + 64, Math.min(632, ly));
+        Paint bg = new Paint();
+        bg.setColor(Color.BLACK);
+        c.drawRect(lx - 4, ly - 19, lx + lw + 4, ly + 5, bg);
+        c.drawText("цель", lx, ly, text);
+        text.setColor(LABEL);
+        text.setTextSize(20);
+        String head = "весь маршрут" + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + " · север вверху";
+        c.drawText(head, 16, top + 26, text);
+        if (!line) {
+            text.setTextSize(17);
+            c.drawText("пунктир: прямо на цель, путь ведёт OsmAnd", 16, 628, text);
+        }
+        c.restore();
     }
 }

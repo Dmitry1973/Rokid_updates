@@ -16,6 +16,8 @@ public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        android.util.Log.i("NavBridge", "start request: " + (intent == null ? null : intent.getAction())
+                + (BridgeService.running ? " (already running)" : ""));
         if (intent == null || BridgeService.running) return;
         if (!context.getSharedPreferences(BridgeService.PREFS, Context.MODE_PRIVATE)
                 .getBoolean(BridgeService.PREF_AUTOSTART, true)) {
@@ -40,8 +42,10 @@ public class BootReceiver extends BroadcastReceiver {
         }
         try {
             context.startForegroundService(new Intent(context, BridgeService.class));
+            android.util.Log.i("NavBridge", "bridge service started by " + a);
         } catch (RuntimeException e) {
             // ForegroundServiceStartNotAllowedException (API 31+): background start refused
+            android.util.Log.w("NavBridge", "bridge start refused after " + a + ": " + e);
         }
     }
 }
