@@ -221,6 +221,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         areaStore = AreaStore.get(this);
         mapFetcher = new MapFetcher(this, areaStore);
+        BakuMap.installAsync(this);
         routeFetcher = new RouteFetcher();
         mapThread = new HandlerThread("map");
         mapThread.start();

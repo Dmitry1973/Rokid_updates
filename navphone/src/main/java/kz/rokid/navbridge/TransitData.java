@@ -61,7 +61,7 @@ final class TransitData {
                         if (n >= 0) {
                             out.append(part).append("обновлено, ").append(n).append(" линий. ");
                         } else {
-                            boolean have = new File(dir(a), "transit_" + keys[i] + ".txt.gz").exists() || installBundled(a, keys[i]);
+                            boolean have = isBundled(keys[i]) || okMark(a, keys[i]).exists();
                             out.append(part).append("не скачалось (").append(MapFetcher.lastError.length() > 0
                                     ? MapFetcher.lastError : "нет ответа").append(")").append(have ? ", прежние данные остались. " : ". ");
                         }
@@ -75,43 +75,46 @@ final class TransitData {
         }, "transit-baku").start();
     }
 
-    /** Copies the shipped Baku lines into place if that cell has no file yet. */
-    private static synchronized boolean installBundled(Context c, String k) {
-        if (!BUNDLED_KEY.equals(k) && !BUNDLED_EAST.equals(k)) return false;
-        File f = new File(dir(c), "transit_" + k + ".txt.gz");
-        if (f.exists()) return true;
+    static boolean isBundled(String k) {
+        return BUNDLED_KEY.equals(k) || BUNDLED_EAST.equals(k);
+    }
+
+    private static List<TransitRoute> bundled;
+
+    /** The lines shipped in the APK (both Baku cells), read once. Never null. */
+    private static synchronized List<TransitRoute> readBundled(Context c) {
+        if (bundled != null) return bundled;
         try {
             java.io.InputStream in = c.getResources().openRawResource(R.raw.transit_baku);
-            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
-            byte[] b = new byte[16384];
-            int r;
-            while ((r = in.read(b)) > 0) all.write(b, 0, r);
-            in.close();
-            byte[] data = all.toByteArray();
-            File tmp = new File(dir(c), "transit_" + k + ".tmp");
-            // aapt unpacks a .gz raw resource into plain text: store it gzipped again
-            boolean gz = data.length > 2 && (data[0] & 0xff) == 0x1f && (data[1] & 0xff) == 0x8b;
-            java.io.OutputStream os = gz ? new FileOutputStream(tmp) : new GZIPOutputStream(new FileOutputStream(tmp));
-            os.write(data);
-            os.close();
-            new File(dir(c), "transit_" + k + ".bundled").createNewFile();
-            boolean ok = tmp.renameTo(f);
-            Log.i(TAG, "bundled Baku lines installed: " + ok);
-            return ok;
+            byte[] head = new byte[2];
+            java.io.BufferedInputStream bin = new java.io.BufferedInputStream(in);
+            bin.mark(4);
+            int n = bin.read(head);
+            bin.reset();
+            // aapt may store a .gz raw resource unpacked
+            boolean gz = n == 2 && (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b;
+            java.io.InputStream src = gz ? new GZIPInputStream(bin) : bin;
+            bundled = TransitOsm.read(src);
+            src.close();
         } catch (Exception e) {
-            Log.i(TAG, "bundled Baku lines: " + e);
-            return false;
+            Log.i(TAG, "bundled lines: " + e);
+            bundled = new ArrayList<TransitRoute>();
         }
+        Log.i(TAG, "bundled lines: " + bundled.size());
+        return bundled;
+    }
+
+    /** Marks a cell file written by a complete download of 0.6.5 or later (older files are ignored). */
+    private static File okMark(Context c, String k) {
+        return new File(dir(c), "transit_" + k + ".ok");
     }
 
     /** "данные OSM от …" for the screen. */
     static String dataInfo(Context c) {
-        File f = new File(dir(c), "transit_" + BUNDLED_KEY + ".txt.gz");
-        if (!f.exists()) return "Линии Баку встроены (данные OSM от " + BUNDLED_DATE + "). © участники OpenStreetMap, ODbL";
-        boolean bundled = new File(dir(c), "transit_" + BUNDLED_KEY + ".bundled").exists();
-        String date = bundled ? BUNDLED_DATE
-                : new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new java.util.Date(f.lastModified()));
-        return "Линии Баку: данные OSM от " + date + (bundled ? " (встроены)" : "") + ". © участники OpenStreetMap, ODbL";
+        File ok = okMark(c, BUNDLED_KEY);
+        String upd = ok.exists() ? ", обновлены " + new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US)
+                .format(new java.util.Date(ok.lastModified())) : "";
+        return "Линии Баку встроены (данные OSM от " + BUNDLED_DATE + upd + "). © участники OpenStreetMap, ODbL";
     }
 
     static File dir(Context c) {
@@ -131,7 +134,7 @@ final class TransitData {
         File[] fs = dir(c).listFiles();
         if (fs != null) for (File f : fs) f.delete();
         cache.clear();
-        status = "данные транспорта удалены";
+        status = "скачанные обновления удалены, встроенные линии Баку остались";
     }
 
     private static final Map<String, List<TransitRoute>> cache = new HashMap<String, List<TransitRoute>>();
@@ -172,26 +175,55 @@ final class TransitData {
         List<TransitRoute> r = cache.get(k);
         if (r != null) return r;
         File f = new File(dir(c), "transit_" + k + ".txt.gz");
+        boolean have = f.exists() && okMark(c, k).exists();
+        if (f.exists() && !have && f.delete()) Log.i(TAG, "old cell file " + k + " dropped (before 0.6.5, maybe partial)");
+        if (isBundled(k)) {
+            // the shipped lines are the base; a complete newer download adds lines or replaces them by id
+            List<TransitRoute> base = readBundled(c);
+            if (!have) {
+                cache.put(k, base);
+                status = "линии транспорта (встроены): " + base.size();
+                return base;
+            }
+            List<TransitRoute> got = readFile(f);
+            if (got == null) return base;
+            java.util.LinkedHashMap<Long, TransitRoute> m = new java.util.LinkedHashMap<Long, TransitRoute>();
+            List<TransitRoute> noId = new ArrayList<TransitRoute>();
+            for (TransitRoute t : base) if (t.id != 0) m.put(t.id, t); else noId.add(t);
+            for (TransitRoute t : got) if (t.id != 0) m.put(t.id, t); else noId.add(t);
+            r = new ArrayList<TransitRoute>(m.values());
+            r.addAll(noId);
+            cache.put(k, r);
+            status = "линии транспорта: " + r.size() + " (встроенные + обновление)";
+            return r;
+        }
         Long fa = failedAt.get(k);
-        if (!f.exists() && !installBundled(c, k) && fa != null && System.currentTimeMillis() - fa < 10 * 60000) {
+        if (!have && fa != null && System.currentTimeMillis() - fa < 10 * 60000) {
             return null; // failed a moment ago: don't make every trip wait for the servers again
         }
-        if (!f.exists() && !installBundled(c, k) && fetch(c, k) < 0) {
+        if (!have && fetch(c, k) < 0) {
             failedAt.put(k, System.currentTimeMillis());
             String e = MapFetcher.lastError;
             status = "Линии не скачались" + partInfo + ": " + (e.length() > 0 ? e : "нет ответа") + ". Повторите позже, лучше по Wi-Fi";
             return null;
         }
-        try {
-            GZIPInputStream in = new GZIPInputStream(new FileInputStream(f));
-            r = TransitOsm.read(in);
-            in.close();
+        r = readFile(f);
+        if (r != null) {
             cache.put(k, r);
             status = "линии транспорта: " + r.size() + ", " + (f.length() / 1024) + " КБ";
-            Log.i(TAG, "cell " + k + ": " + r.size() + " lines, " + f.length() + " B");
+        }
+        return r;
+    }
+
+    private static List<TransitRoute> readFile(File f) {
+        try {
+            GZIPInputStream in = new GZIPInputStream(new FileInputStream(f));
+            List<TransitRoute> r = TransitOsm.read(in);
+            in.close();
+            Log.i(TAG, f.getName() + ": " + r.size() + " lines, " + f.length() + " B");
             return r;
         } catch (Exception e) {
-            Log.i(TAG, "cell " + k + ": " + e);
+            Log.i(TAG, f.getName() + ": " + e);
             return null;
         }
     }
@@ -222,7 +254,8 @@ final class TransitData {
             os.close();
             File f = new File(dir(c), "transit_" + k + ".txt.gz");
             if (!tmp.renameTo(f)) return -1;
-            new File(dir(c), "transit_" + k + ".bundled").delete();
+            okMark(c, k).delete();
+            okMark(c, k).createNewFile();
             cache.remove(k);
             Log.i(TAG, "overpass cell " + k + ": " + json.length() + " B in " + (System.currentTimeMillis() - t0)
                     + " ms, " + parsed.size() + " lines");

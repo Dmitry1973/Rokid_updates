@@ -116,12 +116,12 @@ public class MainActivity extends Activity {
         });
         root.addView(transitGet);
         Button delTransit = delTransitButton = new Button(this);
-        delTransit.setText("Удалить данные транспорта");
+        delTransit.setText("Удалить скачанные обновления линий");
         delTransit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 new AlertDialog.Builder(MainActivity.this)
-                        .setMessage("Удалить скачанные линии автобусов и метро? Они скачаются снова при следующем выборе «Транспорт».")
+                        .setMessage("Удалить скачанные обновления линий? Встроенные линии Баку останутся.")
                         .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int w) {
@@ -226,7 +226,7 @@ public class MainActivity extends Activity {
         transitGet.setText(TransitData.busy ? "Обновляю линии Баку…" : "Обновить линии Баку из OSM (~10 МБ трафика, лучше по Wi-Fi)");
         delTransitButton.setVisibility(b > 0 && !TransitData.busy ? View.VISIBLE : View.GONE);
         transitInfo.setText("Транспорт (линии OSM, только на телефоне): "
-                + (b == 0 ? "нет данных" : b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0))
+                + (b == 0 ? "скачанных обновлений нет" : "скачано " + (b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0)))
                 + "\n" + TransitData.dataInfo(this)
                 + (st.length() > 0 ? "\n" + st : ""));
     }
@@ -343,8 +343,9 @@ public class MainActivity extends Activity {
     }
 
     private void renderAreas() {
+        BakuMap.installAsync(this);
         areaGo.setText(AreaDownloader.busy ? "Остановить загрузку" : "Скачать район");
-        String st = AreaDownloader.status;
+        String st = BakuMap.status.length() > 0 ? BakuMap.status : AreaDownloader.status;
         areaStatus.setText(st == null || st.length() == 0
                 ? "Скачивайте дома по Wi-Fi: 5 км ≈ 100 км², это десятки МБ и 10–30 минут." : st);
         AreaStore store = AreaStore.get(this);
@@ -375,12 +376,14 @@ public class MainActivity extends Activity {
             TextView t = new TextView(this);
             t.setTextSize(15);
             String date = new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).format(new java.util.Date(a.created));
-            t.setText(a.name + " — радиус " + a.radiusKm + " км, " + have + " из " + a.tiles.size() + " км², "
-                    + String.format(Locale.US, "%.1f", bytes / 1048576.0) + " МБ, " + date
-                    + (a.complete ? "" : " (не докачан)"));
+            boolean builtin = BakuMap.AREA_ID.equals(a.id);
+            t.setText(a.name + (builtin ? "" : " — радиус " + a.radiusKm + " км") + ", " + have + " из " + a.tiles.size() + " км², "
+                    + String.format(Locale.US, "%.1f", bytes / 1048576.0) + " МБ, "
+                    + (builtin ? BakuMap.CREDIT : date)
+                    + (a.complete ? "" : builtin ? " (распаковывается)" : " (не докачан)"));
             row.addView(t);
             LinearLayout buttons = new LinearLayout(this);
-            if (!a.complete || have < a.tiles.size()) {
+            if (!builtin && (!a.complete || have < a.tiles.size())) {
                 Button more = new Button(this);
                 more.setText("Докачать");
                 more.setOnClickListener(new View.OnClickListener() {

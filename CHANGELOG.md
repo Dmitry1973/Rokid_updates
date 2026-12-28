@@ -1,5 +1,17 @@
 # Changelog
 
+## Nav bridge 0.6.6 (2026-12-28)
+
+- Offline map of all Baku ships inside the bridge (res/raw/baku_map, 4.1 MB): the twelve raions
+  of the city (incl. Qaradağ, Pirallahı, the airport) from the Geofabrik Azerbaijan extract of
+  2026-12-27, © OpenStreetMap contributors, ODbL; 4,819 tiles of 1 km (2,711 with ways; empty
+  sea/desert tiles far from any way are left out). Built offline with the bridge's own parse and
+  tile writer. On first start it is unpacked in the background and listed as the saved area
+  «Баку (весь город)» with size, data date and credit; it can be deleted and then stays deleted.
+- Transit: the shipped lines are always the base. A cell file from before 0.6.5 (possibly
+  partial) is dropped; a complete download from 0.6.5 on adds or replaces lines by relation id.
+- Rollback pair stays 0.6.11 / 0.5.28 as versionCode 53 / 54.
+
 ## Navigation 0.7.6 + Nav bridge 0.6.5 (2026-12-28)
 
 - The trip run is gone: no virtual position, no OsmAnd setLocation, no «Закончить прогон».
