@@ -366,6 +366,15 @@ final class NavView extends View {
 
     private long previewOpenedAt;
 
+    /** A press closed the preview: straight back to his own map, no leftover overview of it. */
+    void endPreview() {
+        previewOn = false;
+        overviewSeenAt = store.newDestAt; // the preview's line must not trigger the 7 s overview
+        overviewUntil = 0;
+        store.route = null; // the phone clears it too; don't wait for that
+        store.overview = null;
+    }
+
     /** Wheel or swipe in the preview: the next/previous stage; returns the map request for it. */
     NavMessage stepPreview(int dir, long now) {
         int n = previewStages.size();

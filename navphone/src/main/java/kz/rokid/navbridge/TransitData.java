@@ -275,6 +275,11 @@ final class TransitData {
 
     /** Lines of the cells holding both points (downloads missing cells; blocking). Null if offline. */
     static List<TransitRoute> around(Context c, double sLat, double sLon, double dLat, double dLon) {
+        if (!isBundled(key(sLat, sLon)) && !isBundled(key(dLat, dLon))) {
+            // any other city: only the lines that stop near the start or the destination (Istanbul's
+            // whole 0.5° cell was 226 lines, 13.5 MB), cached on the phone for offline use
+            return nearPoints(c, sLat, sLon, dLat, dLon);
+        }
         List<TransitRoute> all = new ArrayList<TransitRoute>();
         java.util.LinkedHashSet<String> keys = new java.util.LinkedHashSet<String>();
         keys.add(key(sLat, sLon));
@@ -373,6 +378,57 @@ final class TransitData {
      * Downloads one cell; the file is replaced only after a complete, parsed answer.
      * Returns the number of lines, or -1 (old file untouched).
      */
+    /** Walk radius around each end for the lines of a trip outside the shipped data. */
+    static final int NEAR_M = 800;
+
+    static String nearQuery(double sLat, double sLon, double dLat, double dLon) {
+        String a = String.format(Locale.US, "(around:%d,%.5f,%.5f)", NEAR_M, sLat, sLon);
+        String b = String.format(Locale.US, "(around:%d,%.5f,%.5f)", NEAR_M, dLat, dLon);
+        String rt = "[type=route][route~\"^(bus|trolleybus|tram|subway|light_rail|minibus|share_taxi|train)$\"]";
+        return "[out:json][timeout:90];"
+                + "(node" + a + "[public_transport];way" + a + "[public_transport=platform];"
+                + "node" + b + "[public_transport];way" + b + "[public_transport=platform];)->.p;"
+                + "(rel(bn.p)" + rt + ";rel(bw.p)" + rt + ";)->.r;"
+                + ".r out body;"
+                + "node(r.r);out body qt;"
+                + "(way(r.r:\"platform\");way(r.r:\"platform_entry_only\");way(r.r:\"platform_exit_only\"););out center tags qt;";
+    }
+
+    private static List<TransitRoute> nearPoints(Context c, double sLat, double sLon, double dLat, double dLon) {
+        String k = String.format(Locale.US, "p%.3f_%.3f_%.3f_%.3f", sLat, sLon, dLat, dLon);
+        List<TransitRoute> r = cache.get(k);
+        if (r != null) return r;
+        File f = new File(dir(c), "transit_" + k + ".txt.gz");
+        if (f.exists()) {
+            r = readFile(f);
+            if (r != null) {
+                cache.put(k, r);
+                return r;
+            }
+        }
+        long t0 = System.currentTimeMillis();
+        status = "скачиваю линии у начала и конца…";
+        try {
+            String json = MapFetcher.query(nearQuery(sLat, sLon, dLat, dLon), 100000);
+            if (json == null) {
+                status = "Линии не скачались: " + MapFetcher.lastError;
+                return null;
+            }
+            List<TransitRoute> parsed = TransitOsm.parse(json);
+            GZIPOutputStream os = new GZIPOutputStream(new FileOutputStream(f));
+            TransitOsm.write(parsed, os);
+            os.close();
+            Log.i(TAG, "lines near both ends: " + parsed.size() + ", " + json.length() / 1024 + " KB in "
+                    + (System.currentTimeMillis() - t0) + " ms");
+            cache.put(k, parsed);
+            status = "линии транспорта: " + parsed.size();
+            return parsed;
+        } catch (Exception e) {
+            Log.i(TAG, "lines near both ends: " + e);
+            return null;
+        }
+    }
+
     private static synchronized int fetch(Context c, String k) {
         String[] ll = k.split("_");
         double s = Double.parseDouble(ll[0]), w = Double.parseDouble(ll[1]);

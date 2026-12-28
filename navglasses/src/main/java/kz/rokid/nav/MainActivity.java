@@ -460,7 +460,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     /** A tap closes the preview; the map returns to the real position and route. */
     private void closePreview() {
-        view.previewOn = false;
+        view.endPreview();
         link.send(new NavMessage(NavMessage.TYPE_END_PREVIEW));
         view.invalidate();
     }

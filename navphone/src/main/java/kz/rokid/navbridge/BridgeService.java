@@ -725,6 +725,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         final double sLat = tsLat, sLon = tsLon, dLat = tdLat, dLon = tdLon;
         final String dName = tdName;
+        final int tgen = routeGen;
         mapHandler.post(new Runnable() {
             @Override
             public void run() {
@@ -735,7 +736,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 dashedParts = dashed;
                 if (preview) {
                     // far start: the trip as a still picture, nothing is guided
-                    showPreview(req, line, sLat, sLon, dLat, dLon, transitPreviewText(o),
+                    showPreview(tgen, req, line, sLat, sLon, dLat, dLon, transitPreviewText(o),
                             kz.rokid.navshared.PreviewStages.forTransit(o, sLat, sLon, tsName.length() > 0 ? tsName : "начало", dLat, dLon, dName),
                             "Просмотр: вы далеко от начала");
                     return;
@@ -948,7 +949,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 String text = "От «" + sName + "» до «" + dName + "»: " + Fmt.distance((int) Math.round(len))
                         + ", ~" + Fmt.duration((int) Math.round(len / sp));
                 java.util.List<kz.rokid.navshared.PreviewStages.Stage> st = lineStages(mapFetcher, r, routeFetcher.lastSteps, sName, dName, "car".equals(rp));
-                showPreview(req, r, sLat, sLon, dLat, dLon, text, st, noFix ? "Просмотр: нет GPS" : "Просмотр: вы далеко от начала");
+                showPreview(gen, req, r, sLat, sLon, dLat, dLon, text, st, noFix ? "Просмотр: нет GPS" : "Просмотр: вы далеко от начала");
             }
         });
     }
@@ -975,9 +976,14 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     /** Sends a preview line and its text; map thread. */
-    private void showPreview(String req, double[] line, double sLat, double sLon, double dLat, double dLon, String text,
+    private void showPreview(int reqGen, String req, double[] line, double sLat, double sLon, double dLat, double dLon, String text,
                              java.util.List<kz.rokid.navshared.PreviewStages.Stage> stages, String why) {
-        final int gen0 = routeGen;
+        if (reqGen != routeGen) {
+            // replaced, reset or closed while it was being prepared: a closed preview never returns
+            android.util.Log.i("NavRoute", "preview «" + text + "» dropped: a newer request or reset came first");
+            return;
+        }
+        final int pg = pjobs.open();
         previewActive = true;
         hasRoute = true;
         previewAtLat = sLat;
@@ -1002,25 +1008,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         hidePreviewTrack();
         if (!SHARE_REQUEST.equals(req)) showPreviewTrack(line, "Линия моста (не OsmAnd)");
         // every stage's map ahead, in order: stepping on never waits for the phone
-        previewCells.clear();
         previewStageList = stages;
         // the first stages may download (anywhere); the rest go now only if their map is on the
         // phone, else one stage ahead of where he looks (Overpass is not hammered for 24 cells)
         for (int i = 0; i < stages.size(); i++) {
-            if (!previewActive || gen0 != routeGen) break;
-            sendPreviewCell(stages.get(i).lat, stages.get(i).lon, false, i < 3);
+            if (!pjobs.current(pg)) break;
+            serveWanted(pg); // the stage he looks at now goes first
+            sendPreviewCell(pg, stages.get(i).lat, stages.get(i).lon, false, i < 3);
         }
         android.util.Log.i("NavRoute", "preview shown: " + text);
     }
 
     /** The glasses closed the preview: back to the real route (if OsmAnd has one). */
     private void endPreview() {
-        if (!previewActive) return;
+        if (!previewActive && !pjobs.isOpen()) return;
+        routeGen++; // a preview still being prepared must not come back
+        pjobs.close(); // queued cell work of it stops before it starts
         mapHandler.post(new Runnable() {
             @Override
             public void run() {
                 previewActive = false;
-                previewCells.clear();
                 previewAtLat = Double.NaN;
                 sentCell = null; // back to the map around him
                 route = null;
@@ -1092,6 +1099,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
      */
     private void resetRoute(String why, boolean tell) {
         routeGen++;
+        pjobs.close();
         resetAt = System.currentTimeMillis();
         if (!Double.isNaN(destLat)) {
             resetDestLat = destLat;
@@ -1122,7 +1130,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 sharedAt = 0;
                 dropShared("reset");
                 previewActive = false;
-                previewCells.clear();
                 previewAtLat = Double.NaN;
                 route = null;
                 routeDestLat = Double.NaN;
@@ -1364,25 +1371,23 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             if (!ov) {
                 previewAtLat = pLat;
                 previewAtLon = pLon;
+                synchronized (pjobs) {
+                    wantLat = pLat; // newest wins: an older wish not yet served is replaced
+                    wantLon = pLon;
+                    wantAgain = again;
+                }
             }
             mapHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    if (!previewActive) return;
+                    if (!previewActive || !pjobs.isOpen()) return; // a closed preview stays closed
                     if (ov) {
                         double[] r = route;
                         ovLat = Double.NaN;
                         ovFailAt = 0;
                         if (r != null) sendOverviewRoads(r, routeDestLat, routeDestLon);
                     } else {
-                        sendPreviewCell(pLat, pLon, again);
-                        java.util.List<kz.rokid.navshared.PreviewStages.Stage> sl = previewStageList;
-                        for (int i = 0; i + 1 < sl.size(); i++) {
-                            if (Geo.distance(sl.get(i).lat, sl.get(i).lon, pLat, pLon) < 5) {
-                                sendPreviewCell(sl.get(i + 1).lat, sl.get(i + 1).lon, false); // the next one ahead
-                                break;
-                            }
-                        }
+                        serveWanted(pjobs.gen());
                     }
                 }
             });
@@ -1616,7 +1621,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         String cell = MapFetcher.cellId(lat, lon);
         long now0 = System.currentTimeMillis();
         if (previewMap) {
-            sendPreviewCell(lat, lon, false); // cells of a preview are kept on the glasses by id
+            sendPreviewCell(pjobs.gen(), lat, lon, false, true); // cells of a preview are kept on the glasses by id
         } else if (!cell.equals(sentCell) && (now0 - mapFailAt > 60000 || previewActive && now0 - mapFailAt > 8000)) {
             MapFetcher.Region r = previewActive ? mapFetcher.load(cell, 1000) : mapFetcher.load(cell);
             if (r == null) {
@@ -1845,28 +1850,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
      * the overview on the glasses. Once per destination; map thread.
      */
     private final Object mapSendLock = new Object();
-    /** Cells of the current preview already on the glasses. */
-    private final java.util.Set<String> previewCells = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
-
-    /** The map around a preview point (stage); map thread. */
-    private void sendPreviewCell(double lat, double lon, boolean again) {
-        sendPreviewCell(lat, lon, again, true);
-    }
-
-    private void sendPreviewCell(double lat, double lon, boolean again, boolean download) {
-        String cell = MapFetcher.cellId(lat, lon);
-        if (!again && previewCells.contains(cell)) return;
-        MapFetcher.Region r = mapFetcher.load(cell, 1000, download);
-        if (r == null && !download) return; // not on the phone yet: fetched when he gets there
-        if (r == null) {
-            android.util.Log.i("NavMap", "preview cell " + cell + " failed: " + mapFetcher.status);
-            statusMap = mapFetcher.status;
-            return;
-        }
-        if (glassesConnected && sendMap(mapMessages(r.id, r.lat0, r.lon0, r.features))) previewCells.add(cell);
-        statusMap = mapFetcher.status + ", просмотр: карт на очках " + previewCells.size();
-    }
-
     /** One map transfer at a time (the map and background threads both send maps); logged. */
     private boolean sendMap(java.util.List<NavMessage> ms) {
         synchronized (mapSendLock) {
@@ -1883,6 +1866,89 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     + bytes / 1024 + " KB, " + (System.currentTimeMillis() - t0) + " ms" + (ok ? "" : ", LINK FAILED"));
             return ok;
         }
+    }
+
+    /** The current preview's map work: generation, cells pending or on the glasses. */
+    private final kz.rokid.navshared.PreviewJobs pjobs = new kz.rokid.navshared.PreviewJobs();
+    /** The stage he looks at (newest request wins); NaN if served. */
+    private double wantLat = Double.NaN, wantLon = Double.NaN;
+    private boolean wantAgain;
+
+    /** The stage cell he asked for last, and the one after it; map thread. */
+    private void serveWanted(int pg) {
+        double la, lo;
+        boolean again;
+        synchronized (pjobs) {
+            la = wantLat;
+            lo = wantLon;
+            again = wantAgain;
+            wantLat = Double.NaN;
+        }
+        if (Double.isNaN(la)) return;
+        sendPreviewCell(pg, la, lo, again, true);
+        java.util.List<kz.rokid.navshared.PreviewStages.Stage> sl = previewStageList;
+        for (int i = 0; i + 1 < sl.size(); i++) {
+            if (Geo.distance(sl.get(i).lat, sl.get(i).lon, la, lo) < 5) {
+                sendPreviewCell(pg, sl.get(i + 1).lat, sl.get(i + 1).lon, false, true); // the next one ahead
+                break;
+            }
+        }
+    }
+
+    /** The map around a preview point (stage); map thread. Old previews' work is dropped. */
+    private void sendPreviewCell(int pg, double lat, double lon, boolean again, boolean download) {
+        String cell = MapFetcher.cellId(lat, lon);
+        if (!pjobs.claim(pg, cell, again)) return; // gone, pending or already there: asked once
+        boolean sent = false;
+        try {
+            MapFetcher.Region r = mapFetcher.load(cell, 1000, download);
+            if (r == null) {
+                if (download) android.util.Log.i("NavMap", "preview cell " + cell + " failed: " + mapFetcher.status);
+                statusMap = mapFetcher.status;
+                return;
+            }
+            if (!pjobs.current(pg)) {
+                android.util.Log.i("NavMap", "preview cell " + cell + " not sent: preview replaced or closed");
+                return;
+            }
+            java.util.List<MapFeature> fs = previewSlim(r.features);
+            sent = glassesConnected && sendMap(mapMessages(r.id, r.lat0, r.lon0, fs));
+        } finally {
+            pjobs.done(pg, cell, sent);
+        }
+        statusMap = mapFetcher.status + ", просмотр: карт на очках " + pjobs.sentCount();
+    }
+
+    /**
+     * What a preview stage draws, under ~100 KB (an Istanbul cell was 15 010 features, 1 MB,
+     * 9.6 s over Bluetooth): streets and paths with names within the 1 km, buildings only near
+     * the middle and at most 400, coarser outlines.
+     */
+    static java.util.List<MapFeature> previewSlim(java.util.List<MapFeature> in) {
+        java.util.List<MapFeature> out = new java.util.ArrayList<MapFeature>();
+        int buildings = 0;
+        for (MapFeature f : in) {
+            int[] xy = f.xy;
+            if (xy.length < 4) continue;
+            double cx = 0, cy = 0;
+            for (int i = 0; i + 1 < xy.length; i += 2) {
+                cx += xy[i];
+                cy += xy[i + 1];
+            }
+            cx /= xy.length / 2;
+            cy /= xy.length / 2;
+            double d = Math.sqrt(cx * cx + cy * cy);
+            if (f.kind == MapFeature.BUILDING) {
+                if (d > 300 || buildings >= 400) continue;
+                buildings++;
+            } else if (f.kind != MapFeature.STREET && d > 600) {
+                continue;
+            }
+            double[] dx = new double[xy.length];
+            for (int i = 0; i < xy.length; i++) dx[i] = xy[i];
+            out.add(new MapFeature(f.kind, f.label, f.height, MapFeature.simplify(dx, 3)));
+        }
+        return out;
     }
 
     /** OsmAnd's own route line, shared from OsmAnd while it navigates there; null if none. */
@@ -1930,6 +1996,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             return;
         }
         resetRoute("shared route preview", false);
+        final int sgen = routeGen;
         final String dName = g.destName.length() > 0 ? g.destName : "цель";
         final String text = "Маршрут OsmAnd: " + Fmt.distance((int) Math.round(len))
                 + (g.turns.isEmpty() ? "" : ", поворотов " + g.turns.size());
@@ -1940,7 +2007,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 java.util.List<kz.rokid.navshared.PreviewStages.Stage> st = g.turns.isEmpty()
                         ? lineStages(mapFetcher, ll, null, "начало маршрута", dName, car)
                         : kz.rokid.navshared.PreviewStages.forTurns(ll, g.turns, "начало маршрута", dName, car);
-                showPreview(SHARE_REQUEST, ll, ll[0], ll[1], ll[ll.length - 2], ll[ll.length - 1], text, st, "Маршрут OsmAnd");
+                showPreview(sgen, SHARE_REQUEST, ll, ll[0], ll[1], ll[ll.length - 2], ll[ll.length - 1], text, st, "Маршрут OsmAnd");
             }
         });
     }
@@ -1998,6 +2065,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (!Double.isNaN(ovLat) && Geo.distance(ovLat, ovLon, dLat, dLon) < 50) return;
         long now = System.currentTimeMillis();
         if (now - ovFailAt < 60000) return;
+        final int g0 = routeGen;
         double latMin = 90, latMax = -90, lonMin = 180, lonMax = -180;
         for (int i = 0; i + 1 < r.length; i += 2) {
             latMin = Math.min(latMin, r[i]);
@@ -2013,6 +2081,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         java.util.List<MapFeature> roads = BakuRoads.cut(getApplicationContext(), latMin, lonMin, latMax, lonMax, lat0, lon0);
         if (roads == null) roads = MapFetcher.mainRoads(latMin, lonMin, latMax, lonMax, lat0, lon0);
         android.util.Log.i("NavRoute", "overview roads: " + (roads == null ? "failed" : roads.size()));
+        if (g0 != routeGen) {
+            android.util.Log.i("NavRoute", "overview roads not sent: the route was replaced or reset meanwhile");
+            return;
+        }
         if (roads == null) {
             ovFailAt = now;
             // an empty set: the glasses show the line alone instead of waiting for roads forever

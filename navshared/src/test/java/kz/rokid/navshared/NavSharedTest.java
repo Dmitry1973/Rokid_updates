@@ -808,4 +808,41 @@ public class NavSharedTest {
         assertNull(OsmAndGpx.parse("<gpx></gpx>"));
         assertNotNull(OsmAndGpx.parse(OsmAndGpx.toGpx(g.line, "x")));
     }
+
+    @Test
+    public void previewJobsDropOldWorkAndDuplicates() {
+        PreviewJobs j = new PreviewJobs();
+        int a = j.open(); // Almaty
+        assertTrue(j.claim(a, "12038_15592", false));
+        assertFalse(j.claim(a, "12038_15592", false)); // asked again while pending: once only
+        j.done(a, "12038_15592", true);
+        assertFalse(j.claim(a, "12038_15592", false)); // on the glasses already
+        assertTrue(j.claim(a, "12038_15592", true)); // the glasses lost it
+        j.done(a, "12038_15592", true);
+        assertTrue(j.claim(a, "1_1", false)); // queued work of Almaty…
+        int b = j.open(); // …replaced by Istanbul
+        assertFalse(j.current(a));
+        assertFalse(j.claim(a, "2_2", false));
+        j.done(a, "1_1", true); // a late finish of the old one changes nothing
+        assertEquals(0, j.sentCount());
+        assertTrue(j.claim(b, "11420_6084", false));
+        j.close(); // closed by a press, or «Сбросить маршрут»
+        assertFalse(j.isOpen());
+        assertFalse(j.current(b));
+        assertFalse(j.claim(b, "11420_6085", false)); // a closed preview never comes back
+    }
+
+    @Test
+    public void busyServerIsSkippedForAWhile() {
+        ServerPicker p = new ServerPicker("coffee", "de", "kumi");
+        assertEquals(Arrays.asList("coffee", "de", "kumi"), p.order(0));
+        p.result("coffee", 504, 0);
+        p.result("kumi", 504, 10);
+        assertEquals(Arrays.asList("de", "coffee", "kumi"), p.order(1000)); // straight to the free one
+        p.result("de", 200, 1000);
+        assertEquals("de", p.order(2000).get(0));
+        assertEquals(Arrays.asList("coffee", "de", "kumi"), p.order(ServerPicker.PAUSE_MS + 20)); // rested
+        p.result("de", -1, 0); // no answer
+        assertEquals("coffee", p.order(5).get(0));
+    }
 }

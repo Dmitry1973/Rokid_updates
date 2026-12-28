@@ -53,9 +53,11 @@ final class MapFetcher {
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String[] SERVERS = {
             "https://overpass.private.coffee/api/interpreter", // allows any project
-            "https://overpass.kumi.systems/api/interpreter",
-            "https://overpass-api.de/api/interpreter", // discourages read-only apps: last resort
+            "https://overpass-api.de/api/interpreter", // independent; fair use (well under 10k requests a day)
+            "https://overpass.kumi.systems/api/interpreter", // likely the same backend as private.coffee
     };
+    /** A busy server (504 «too busy» on 12-28 from both coffee and kumi) rests 2 min. */
+    static final kz.rokid.navshared.ServerPicker PICKER = new kz.rokid.navshared.ServerPicker(SERVERS);
 
     /** A region for the glasses: origin and features in local meters around it. */
     static final class Region {
@@ -296,7 +298,7 @@ final class MapFetcher {
         StringBuilder err = new StringBuilder();
         for (int attempt = 0; attempt < 2; attempt++) { // the area download retries whole rounds itself
             err.setLength(0);
-            for (String server : SERVERS) {
+            for (String server : PICKER.order(System.currentTimeMillis())) {
                 HttpURLConnection c = null;
                 try {
                     c = (HttpURLConnection) new URL(server).openConnection();
@@ -310,6 +312,7 @@ final class MapFetcher {
                     os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
                     os.close();
                     int code = c.getResponseCode();
+                    PICKER.result(server, code, System.currentTimeMillis());
                     if (code == 200) {
                         lastError = "";
                         return readAll(c.getInputStream());
@@ -318,8 +321,9 @@ final class MapFetcher {
                     err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": HTTP ").append(code);
                     android.util.Log.i("NavMap", "tiles: " + server + " HTTP " + code + ", attempt " + (attempt + 1));
                     status = "сервер карты ответил " + code;
-                    if (code == 429 || code == 504) sleep(20000); // busy: back off
+                    // busy: that server rests, the next one is asked at once (no sleep here)
                 } catch (IOException e) {
+                    PICKER.result(server, -1, System.currentTimeMillis());
                     android.util.Log.i("NavMap", "tiles: " + server + " " + e + ", attempt " + (attempt + 1));
                     status = "нет интернета для карты";
                     if (err.length() > 0) err.append("; ");
@@ -377,7 +381,7 @@ final class MapFetcher {
 
     static String query(String q, int readTimeoutMs) {
         StringBuilder err = new StringBuilder();
-        for (String server : SERVERS) {
+        for (String server : PICKER.order(System.currentTimeMillis())) {
             String host = server.replaceAll("^https?://([^/]+).*$", "$1");
             long t0 = System.currentTimeMillis();
             HttpURLConnection c = null;
@@ -393,6 +397,7 @@ final class MapFetcher {
                 os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
                 os.close();
                 int code = c.getResponseCode();
+                PICKER.result(server, code, System.currentTimeMillis());
                 if (code == 200) {
                     lastError = "";
                     return readAll(c.getInputStream());
@@ -402,6 +407,7 @@ final class MapFetcher {
                 err.append(err.length() > 0 ? "; " : "").append(e);
             } catch (IOException ex) {
                 // next server
+                PICKER.result(server, -1, System.currentTimeMillis());
                 String e = host + ": " + (ex instanceof java.net.SocketTimeoutException ? "нет ответа"
                         : ex instanceof java.net.UnknownHostException ? "нет интернета" : ex.getClass().getSimpleName())
                         + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";

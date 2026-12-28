@@ -660,8 +660,11 @@ final class MapRenderer {
         c.drawText("цель", lx, ly, text);
         text.setColor(LABEL);
         text.setTextSize(20);
-        String head = "весь маршрут" + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + " · север вверху";
-        c.drawText(head, 16, top + 26, text);
+        if (!startLabel.equals("старт")) { // the preview says it in its own header
+            String head = "весь маршрут" + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + " · север вверху";
+            c.drawRect(10, top + 6, 22 + text.measureText(head), top + 33, bg); // never over the roads
+            c.drawText(head, 16, top + 26, text);
+        }
         if (!line) {
             text.setTextSize(17);
             Paint hb = new Paint();
