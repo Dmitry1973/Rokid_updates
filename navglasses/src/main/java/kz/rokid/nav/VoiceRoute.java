@@ -95,6 +95,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     void start() {
         stopAudio();
         typedProfile = null;
+        typed = false;
         state = ASK_FROM;
         from = null;
         pickingFrom = false;
@@ -126,10 +127,14 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         lastPrompt = "";
         typedProfile = profile != null && profile.length() > 0 ? profile : null;
+        typed = true; // typed: never opens the microphone, choices by swipe/ring and press
         android.util.Log.i("NavVoice", "typed on the phone: «" + text + "»" + (typedProfile != null ? ", " + typedProfile : ""));
         state = kz.rokid.navshared.AddressWords.fromTo(text) != null ? ASK_FROM : ASK_PLACE;
         onHeard(text.trim());
     }
+
+    /** The dialog came from text typed on the phone: no listening until it closes. */
+    private boolean typed;
 
     /** Mode pressed on the phone for a typed route; null = ask. */
     private String typedProfile;
@@ -165,6 +170,7 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     void close() {
         stopAudio();
+        typed = false;
         state = IDLE;
         changed();
     }
@@ -654,6 +660,13 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     private void listenNow() {
+        if (typed) {
+            // typed on the phone: the answer comes by swipe/ring and press, never the mic
+            listening = false;
+            if (state == ASK_PLACE || state == ASK_FROM) status = "выберите листанием и нажатием";
+            changed();
+            return;
+        }
         listening = true;
         // only «Откуда» with "here" selected ends on short silence; other steps keep 6 s
         voice.noSpeechMs = state == ASK_FROM && sel == 0 ? FROM_SILENCE_MS : 6000;
