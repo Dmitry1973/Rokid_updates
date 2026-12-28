@@ -1,5 +1,19 @@
 # Changelog
 
+## Navigation 0.7.14 + Nav bridge 0.6.14 (2026-12-28)
+
+- Map servers that refused (429/503/504, refused, no answer) are not asked at all while they
+  rest; all busy = no request. Messages say «серверы данных заняты, попробуйте через пару
+  минут» instead of «нужен интернет» in that case.
+- A closed or replaced preview stops its tile downloads between requests.
+- Place searches run on their own thread; a newer search or a closed dialog stops the running
+  one and drops its answer.
+- Typed dialogs: the «again» item closes the dialog (new words come from the phone); nothing
+  there opens the microphone.
+- Cyrillic names are also searched in Latin spelling («ибис» → «ibis», «генджлик молл» →
+  «genclik mall»).
+- Rollback pair: vc 85 / 86.
+
 ## Navigation 0.7.13 + Nav bridge 0.6.13 (2026-12-28)
 
 - A dialog started from text typed on the phone never opens the microphone; answers by swipe,

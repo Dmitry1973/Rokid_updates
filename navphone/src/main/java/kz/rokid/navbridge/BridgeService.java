@@ -141,6 +141,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private HandlerThread mapThread;
     /** Downloads along the route: never in the way of searches and route hand-overs. */
     private HandlerThread tileThread;
+    /** Place searches: their own thread, newest wins (a slow one never holds up the next). */
+    private HandlerThread findThread;
+    private Handler findHandler;
     private Handler tileHandler;
     private Handler mapHandler;
     private MapFetcher mapFetcher;
@@ -234,6 +237,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         mapHandler = new Handler(mapThread.getLooper());
         tileThread = new HandlerThread("tiles");
         tileThread.start();
+        findThread = new HandlerThread("find");
+        findThread.start();
+        findHandler = new Handler(findThread.getLooper());
         tileHandler = new Handler(tileThread.getLooper());
         mapHandler.postDelayed(mapTick, 3000);
         handler.postDelayed(tick, SEND_EVERY_MS);
@@ -348,6 +354,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         stopGps();
         if (mapThread != null) mapThread.quit();
         if (tileThread != null) tileThread.quit();
+        if (findThread != null) findThread.quit();
         osmand.stop();
         glasses.stop();
         statusOsmAnd = "—";
@@ -742,7 +749,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 for (int i = 0; i < opts.size(); i++) o.put(NavKeys.optionLabel(i), opts.get(i).label());
                 o.put(NavKeys.COUNT, opts.size());
                 String city = PlaceFinder.cityAt(dLat, dLon);
-                if (net == null) o.put(NavKeys.NOTE, "Нет данных о транспорте (нужен интернет). Можно пешком или на машине");
+                if (net == null) o.put(NavKeys.NOTE, busyText("Нет данных о транспорте") + ". Можно пешком или на машине");
                 else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty()
                         ? "Для " + (city.length() > 0 ? city : "этого места") + " в OSM нет линий транспорта. Можно пешком или на машине"
                         : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
@@ -753,6 +760,20 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 glasses.send(o);
             }
         }, "transit-plan").start();
+    }
+
+    /**
+     * Why data is missing, in words: servers that refused (HTTP 429/503, refused connection)
+     * are busy, not a missing internet connection.
+     */
+    static String busyText(String what) {
+        String e = MapFetcher.lastError;
+        boolean busy = MapFetcher.PICKER.allBusy(System.currentTimeMillis())
+                || e.contains("заняты") || e.contains("HTTP 429") || e.contains("HTTP 503") || e.contains("HTTP 504")
+                || e.contains("ConnectException") || e.contains("нет ответа");
+        boolean offline = e.contains("нет интернета");
+        if (busy && !offline) return what + ": серверы данных заняты, попробуйте через пару минут";
+        return what + " (нужен интернет)";
     }
 
     /** The glasses chose a line (or Google Maps = -1). */
@@ -988,7 +1009,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 double len = routeFetcher.lastLength;
                 android.util.Log.i("NavRoute", "preview line " + rp + ": " + (r == null ? "failed" : Math.round(len) + " m"));
                 if (r == null) {
-                    goResult(req, false, "Нет линии маршрута (нужен интернет). Просмотр не показан");
+                    goResult(req, false, "Нет линии маршрута (нет интернета или сервер маршрутов не ответил). Просмотр не показан");
                     return;
                 }
                 double sp = "car".equals(rp) ? 11 : "bike".equals(rp) ? 4 : 1.3;
@@ -1436,6 +1457,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             asr.onGlassesMessage(m);
         } else if (NavMessage.TYPE_SAY.equals(type)) {
             speech.say(m.get(NavKeys.TEXT), m.get(NavKeys.MAP_ID, ""));
+        } else if (NavMessage.TYPE_FIND.equals(type) && m.get(NavKeys.QUERY, "").length() == 0) {
+            PlaceFinder.GEN.incrementAndGet(); // the dialog closed: its search stops, no answer
+            android.util.Log.i("NavVoice", "search cancelled by the glasses");
         } else if (NavMessage.TYPE_FIND.equals(type)) {
             final String q = m.get(NavKeys.QUERY, "");
             final boolean aroundStart = m.has(NavKeys.FROM_LAT);
@@ -1451,9 +1475,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
             };
             handler.postDelayed(stillSearching, 8000);
-            mapHandler.post(new Runnable() {
+            final int fg = PlaceFinder.GEN.incrementAndGet(); // an older search still running stops
+            findHandler.post(new Runnable() {
                 @Override
                 public void run() {
+                    if (fg != PlaceFinder.GEN.get()) {
+                        android.util.Log.i("NavVoice", "search «" + q + "» dropped: a newer one came");
+                        return;
+                    }
+                    PlaceFinder.running = fg;
                     try {
                         findNow();
                     } finally {
@@ -1461,20 +1491,28 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     }
                 }
 
+                private void send(NavMessage r) {
+                    if (fg != PlaceFinder.GEN.get()) {
+                        android.util.Log.i("NavVoice", "answer for «" + q + "» dropped: a newer search or closed dialog");
+                        return;
+                    }
+                    glasses.send(r);
+                }
+
                 private void findNow() {
                     if (aroundStart) {
                         // «Куда» after «Откуда»: search around the chosen start
                         pendingStartAt = 0;
-                        glasses.send(PlaceFinder.find(q, fLat, fLon, true));
+                        send(PlaceFinder.find(q, fLat, fLon, true));
                         return;
                     }
                     String[] ft = kz.rokid.navshared.AddressWords.fromTo(q);
                     if (ft != null) {
-                        glasses.send(findFromTo(ft, here));
+                        send(findFromTo(ft, here));
                         return;
                     }
                     pendingStartAt = 0; // a plain search: the route starts here
-                    glasses.send(PlaceFinder.find(q, here == null ? 0 : here.getLatitude(),
+                    send(PlaceFinder.find(q, here == null ? 0 : here.getLatitude(),
                             here == null ? 0 : here.getLongitude()));
                 }
             });
@@ -2039,6 +2077,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         String cell = MapFetcher.cellId(lat, lon);
         if (!pjobs.claim(pg, cell, again)) return; // gone, pending or already there: asked once
         boolean sent = false;
+        final int fpg = pg;
+        MapFetcher.ABORT.set(new MapFetcher.Abort() {
+            @Override
+            public boolean stop() {
+                return !pjobs.current(fpg); // closed or replaced: no further requests for it
+            }
+        });
         try {
             MapFetcher.Region r = mapFetcher.load(cell, 1000, download);
             if (r == null) {
@@ -2055,6 +2100,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             ms.get(0).put(NavKeys.PREVIEW, true); // kept apart on the glasses: his own cell stays
             sent = glassesConnected && sendMap(ms);
         } finally {
+            MapFetcher.ABORT.remove();
             pjobs.done(pg, cell, sent);
         }
         statusMap = mapFetcher.status + ", просмотр: карт на очках " + pjobs.sentCount();

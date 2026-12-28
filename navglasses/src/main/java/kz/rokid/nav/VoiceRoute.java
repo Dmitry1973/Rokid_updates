@@ -64,6 +64,8 @@ final class VoiceRoute implements VoiceInput.Listener {
     private long shownAt;
     private static final long STRAY_MS = 1200;
     private static final String AGAIN = "Сказать заново";
+    /** In a typed dialog the «again» item closes it: new words are typed on the phone. */
+    private static final String TYPED_AGAIN = "Закрыть: ввести заново на телефоне";
     private static final String OSMAND_ITEM = "Пусть OsmAnd найдёт сам (без проверки)";
     private int misses;
     private String query;
@@ -170,6 +172,7 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     void close() {
         stopAudio();
+        if (state == SEARCH) link.send(new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, "")); // stop its search
         typed = false;
         state = IDLE;
         changed();
@@ -213,13 +216,15 @@ final class VoiceRoute implements VoiceInput.Listener {
                 }
                 break;
             case ASK_PLACE:
-                if (!listening) start(); // retry after an error
+                if (typed) close();
+                else if (!listening) start(); // retry after an error
                 break;
             case PICK:
                 stopAudio();
                 if (sel < items.size() && HERE.equals(items.get(sel))) fromHere("picked");
-                else if (sel < items.size() && AGAIN.equals(items.get(sel))) {
-                    if (pickingFrom) start();
+                else if (sel < items.size() && (AGAIN.equals(items.get(sel)) || TYPED_AGAIN.equals(items.get(sel)))) {
+                    if (typed) close(); // typed: new words come from the phone, never the mic
+                    else if (pickingFrom) start();
                     else askTo();
                 }
                 else if (sel < items.size() && OSMAND_ITEM.equals(items.get(sel))) choosePlace(places.size());
@@ -236,6 +241,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             case CONFIRM_FAR:
                 stopAudio();
                 if (sel == 0) confirmedPlace();
+                else if (typed) close();
                 else start();
                 break;
             case RESULT:
@@ -319,7 +325,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         if (pickingFrom) {
             items.add(HERE);
-            if (places.isEmpty()) items.add(AGAIN);
+            if (places.isEmpty()) items.add(typed ? TYPED_AGAIN : AGAIN);
         }
         sel = 0;
         shownAt = System.currentTimeMillis();
@@ -330,18 +336,18 @@ final class VoiceRoute implements VoiceInput.Listener {
             status = err != null ? err : "скажите иначе или выберите";
             sel = items.size() - 1;
             changed();
-            speaker.say("Не нашёл, откуда. Скажите иначе.", null);
+            speaker.say(typed ? "Не нашёл, откуда." : "Не нашёл, откуда. Скажите иначе.", null);
             return;
         }
         if (places.isEmpty()) {
             // nothing to confirm: never preselect a route; OsmAnd's blind search only when offline
             title = "Не нашёл: " + query;
             if (err != null) items.add(OSMAND_ITEM);
-            items.add(AGAIN);
+            items.add(typed ? TYPED_AGAIN : AGAIN);
             sel = items.size() - 1;
             status = err != null ? err : "скажите адрес иначе";
             changed();
-            speaker.say("Не нашёл. Скажите иначе.", null);
+            speaker.say(typed ? "Не нашёл." : "Не нашёл. Скажите иначе.", null);
             return;
         }
         if (pickingFrom) {
@@ -542,7 +548,7 @@ final class VoiceRoute implements VoiceInput.Listener {
                 title = "Далеко: " + Fmt.distance(d);
                 items.clear();
                 items.add("Да, " + p[0] + (p[1].length() > 0 ? ", " + p[1] : ""));
-                items.add("Нет, сказать заново");
+                items.add(typed ? "Нет, закрыть" : "Нет, сказать заново");
                 sel = 1; // the safe choice is preselected
                 askAndListen((p[1].length() > 0 ? p[1] + ", " : "") + Fmt.distance(d) + ". Точно туда?");
                 return;

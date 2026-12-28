@@ -833,6 +833,24 @@ public class NavSharedTest {
     }
 
     @Test
+    public void cyrillicNamesGetLatinSpellings() {
+        assertEquals(java.util.Arrays.asList("ibis"), AddressWords.latinForms("ибис"));
+        assertTrue(AddressWords.latinForms("генджлик молл").contains("genclik mall"));
+        assertTrue(AddressWords.latinForms("генджлик молл").contains("genjlik mall"));
+        assertTrue(AddressWords.latinForms("holiday inn").isEmpty());
+    }
+
+    @Test
+    public void busyServersAreNotAskedAtAll() {
+        ServerPicker p = new ServerPicker("a", "b");
+        p.result("a", 429, 0);
+        assertEquals(java.util.Arrays.asList("b"), p.available(1000));
+        p.result("b", -1, 0);
+        assertTrue(p.allBusy(1000));
+        assertFalse(p.allBusy(ServerPicker.PAUSE_MS + 1));
+    }
+
+    @Test
     public void osmAndPlanFromElsewhereIsNotFollowed() {
         // phone in Almaty, OsmAnd's plan in Baku: 22,344 m left, ~2,200 km straight → a plan
         assertFalse(OsmAndPlanRule.startsHere(43.2510, 76.9600, 40.3827, 49.8749, 22344));

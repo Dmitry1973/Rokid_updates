@@ -38,6 +38,21 @@ public final class ServerPicker {
         return ok;
     }
 
+    /** Servers not resting, best first; empty = all busy, ask none (no hammering). */
+    public synchronized List<String> available(long now) {
+        List<String> ok = new ArrayList<String>();
+        for (String s : servers) {
+            Long u = restUntil.get(s);
+            if (u == null || u <= now) ok.add(s);
+        }
+        return ok;
+    }
+
+    /** True if every server is resting after a refusal: the user is told «сервер занят». */
+    public synchronized boolean allBusy(long now) {
+        return available(now).isEmpty();
+    }
+
     /** HTTP code of an answer (-1: no answer). */
     public synchronized void result(String server, int code, long now) {
         if (code == 200) restUntil.remove(server);
