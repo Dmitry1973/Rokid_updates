@@ -59,12 +59,14 @@ video had no preview, only a timer.
 Work goes into `main` through pull requests. See CHANGELOG.md.
 
 ### Publishing a version
-There are three releases, one per app, with fixed tags `camera`, `horizon`, `navigation`. For a new
-version keep the tag and the **file names**, so links people already have keep working:
+The published APKs are in `downloads/`. For a new version keep the **file names**, so links people
+already have keep working:
 1. Set `versionCode` / `versionName` in the module's `build.gradle` to the numbers of the APK.
-2. In the release, replace the APK with the new one under the same name (`ZoomCamera.apk`,
-   `Horizon.apk`, `Navigation-GLASSES.apk` + `Navigation-PHONE.apk`, always both).
-3. Update the title (version), the notes and the SHA-256, and move the tag to the source commit.
+2. Replace the APK in `downloads/` (Navigation: always both files).
+3. Update the version in the main README, the app's README and `CHANGELOG.md`.
+
+Every APK stays in the git history (Navigation is about 5 MB per version), so publish only versions
+meant for other people, not every test build.
 
 ### Input facts (input tests 1.1 / 1.3)
 | Source (InputDevice) | Signals |

@@ -4,7 +4,7 @@ Photo and video with smooth digital zoom for the Rokid Glasses RV101. Extended f
 [Rokid ZOOM IN CAMERA](https://github.com/ksuzukigh/rokid-zoom-in-camera); it installs **next to**
 the original app.
 
-**[Download ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/camera/ZoomCamera.apk)** · [version and changes](https://github.com/Dmitry1973/Rokid_updates/releases/tag/camera) · [all apps](../README.md)
+**[Download ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk)** · version 2.10.2 · [changes](../CHANGELOG.md) · [all apps](../README.md)
 
 <img src="../docs/images/camera.png" width="240" alt="Frame-only view">
 

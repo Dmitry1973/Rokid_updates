@@ -1,14 +1,15 @@
 # Navigation («Навигация» + «Мост навигации»)
 
 Shows OsmAnd's navigation from the phone on the Rokid Glasses RV101: next turn, distance, arrival
-time and a map in 3D or from above. **Test version**, it changes often.
+time and a map in 3D or from above. **Test version**: it changes
+often, and the checks of 0.7.12 on the devices are not finished.
 
 | Install on | File | App name |
 |---|---|---|
-| glasses | **[Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/navigation/Navigation-GLASSES.apk)** | «Навигация» |
-| Android phone | **[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/navigation/Navigation-PHONE.apk)** | «Мост навигации» |
+| glasses | **[Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)** | «Навигация» 0.7.12 |
+| Android phone | **[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk)** | «Мост навигации» 0.6.12 |
 
-Always update both together. [Version and changes](https://github.com/Dmitry1973/Rokid_updates/releases/tag/navigation) · [all apps](../README.md)
+Always update both together. [Changes](../CHANGELOG.md) · [all apps](../README.md)
 
 <img src="../docs/images/navigation-3d.png" width="240" alt="3D map"> <img src="../docs/images/navigation-top.png" width="240" alt="Map from above">
 

@@ -5,11 +5,12 @@ glasses is in Russian; code and docs are in English.
 
 | App | What it does | Installs on | Download |
 |---|---|---|---|
-| 📷 [**Camera**](#-camera) | photo and video with smooth zoom, controlled by the ring | glasses | [ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/camera/ZoomCamera.apk) |
-| ✈️ [**Horizon**](#%EF%B8%8F-horizon) | artificial horizon from the glasses' own sensors | glasses | [Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/horizon/Horizon.apk) |
-| 🧭 [**Navigation**](#-navigation) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/navigation/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/navigation/Navigation-PHONE.apk) |
+| 📷 [**Camera**](#-camera) | photo and video with smooth zoom, controlled by the ring | glasses | [ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk) |
+| ✈️ [**Horizon**](#%EF%B8%8F-horizon) | artificial horizon from the glasses' own sensors | glasses | [Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk) |
+| 🧭 [**Navigation**](#-navigation) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
 
 The download links never change: they always give the newest published version.
+Now published: Camera 2.10.2, Horizon 1.5, Navigation 0.7.12 (phone app 0.6.12).
 
 ## 📷 Camera
 
@@ -19,7 +20,7 @@ The download links never change: they always give the newest published version.
 around what goes into the file, so nothing blocks the view. Photo shapes from 16:9 to 1:1, a
 choice of video shapes, resolution and frame rate.
 
-**[Download page](https://github.com/Dmitry1973/Rokid_updates/releases/tag/camera)** · [How to use it](app/README.md)
+**[Download and guide](app/README.md)**
 
 <br clear="right">
 
@@ -30,7 +31,7 @@ choice of video shapes, resolution and frame rate.
 «Горизонт»: pitch, roll, slip ball, turn rate and G load, drawn like a glass-cockpit attitude
 indicator. Works on its own, without the phone. A demo, **not for flying by**.
 
-**[Download page](https://github.com/Dmitry1973/Rokid_updates/releases/tag/horizon)** · [How to use it](horizon/README.md)
+**[Download and guide](horizon/README.md)**
 
 <br clear="right">
 
@@ -44,7 +45,7 @@ one on the glasses and one on the phone, plus [OsmAnd](https://osmand.net/).
 
 This is a **test version**: it changes often.
 
-**[Download page](https://github.com/Dmitry1973/Rokid_updates/releases/tag/navigation)** · [How to set it up](navglasses/README.md)
+**[Download and guide](navglasses/README.md)**
 
 <br clear="right">
 
@@ -63,6 +64,7 @@ installing from this source when asked.
 | `app` | Camera |
 | `horizon` | Horizon |
 | `navglasses`, `navphone`, `navshared` | Navigation: glasses app, phone app, code used by both |
+| `downloads` | the published APKs |
 | `inputtest` | small test app that shows what the temple, button and ring send |
 | `docs` | [navigation internals](docs/NAVIGATION.md), [firmware and input notes](docs/HANDOFF.md) |
 | `tools` | scripts for the Baku map data, APK checks and rendering tests |

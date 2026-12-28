@@ -3,7 +3,7 @@
 An artificial horizon on the Rokid Glasses RV101, from the glasses' own motion sensors. No phone
 needed. It is a demo: **do not use it to fly**.
 
-**[Download Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/releases/download/horizon/Horizon.apk)** · [version and changes](https://github.com/Dmitry1973/Rokid_updates/releases/tag/horizon) · [all apps](../README.md)
+**[Download Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk)** · version 1.5 · [changes](../CHANGELOG.md) · [all apps](../README.md)
 
 <img src="../docs/images/horizon.png" width="240" alt="Horizon screen">
 
