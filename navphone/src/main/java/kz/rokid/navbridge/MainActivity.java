@@ -46,6 +46,7 @@ public class MainActivity extends Activity {
     private Button areaGo;
     private TextView areaStatus;
     private TextView transitInfo;
+    private Button transitGet, delTransitButton;
     private LinearLayout areaList;
     private final Button[] radiusButtons = new Button[4];
     private static final int[] RADII = {2, 5, 10, 15};
@@ -113,7 +114,17 @@ public class MainActivity extends Activity {
         // public transport lines (OSM) live on the phone only; show their size, allow deleting
         transitInfo = label("");
         root.addView(transitInfo);
-        Button delTransit = new Button(this);
+        transitGet = new Button(this);
+        transitGet.setText("Скачать линии Баку (автобусы, метро; ~10 МБ трафика)");
+        transitGet.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TransitData.downloadBaku(MainActivity.this);
+                renderTransit();
+            }
+        });
+        root.addView(transitGet);
+        Button delTransit = delTransitButton = new Button(this);
         delTransit.setText("Удалить данные транспорта");
         delTransit.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -220,6 +231,9 @@ public class MainActivity extends Activity {
         if (transitInfo == null) return;
         long b = TransitData.bytes(this);
         String st = TransitData.status;
+        transitGet.setEnabled(!TransitData.busy);
+        transitGet.setText(TransitData.busy ? "Скачиваю линии Баку…" : "Скачать линии Баку (автобусы, метро; ~10 МБ трафика)");
+        delTransitButton.setVisibility(b > 0 && !TransitData.busy ? View.VISIBLE : View.GONE);
         transitInfo.setText("Транспорт (линии OSM, только на телефоне): "
                 + (b == 0 ? "нет данных" : b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0))
                 + (st.length() > 0 ? "\n" + st : ""));

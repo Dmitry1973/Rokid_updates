@@ -509,7 +509,10 @@ final class MapRenderer {
         }
         float boxTop = top + 40;
         float wb = kz.rokid.navshared.MapLayout.bottom(viewBottom);
-        float boxH = wb - boxTop - 30;
+        boolean line0 = r.agree && r.xy.length >= 4;
+        float hintY = wb - 8; // the dashed-line hint sits at the window's lower edge
+        float boxBottom = line0 ? wb - 30 : hintY - 48; // room for the labels below the route
+        float boxH = boxBottom - boxTop;
         double w = Math.max(50, maxX - minX);
         double h = Math.max(50, maxY - minY);
         final double sc = Math.min(430 / w, boxH / h);
@@ -560,7 +563,7 @@ final class MapRenderer {
         drawFlag(c, fx, fy);
         text.setColor(GREEN);
         text.setTextSize(19);
-        c.drawText("я", mx + 12, my + 22, text);
+        c.drawText("я", mx + 12, Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
         // label on a black patch above the flag, on the side away from where the line arrives
         float lw = text.measureText("цель");
         float ax = fx, ay = fy;
@@ -575,7 +578,7 @@ final class MapRenderer {
         float lx = ax > fx ? fx - lw - 10 : fx + 22;
         float ly = ay < fy ? fy + 28 : fy - 32;
         lx = Math.max(6, Math.min(474 - lw, lx)); // never cut at the screen edges
-        ly = Math.max(top + 64, Math.min(632, ly));
+        ly = Math.max(top + 64, Math.min((line ? wb : hintY - 22) - 8, ly)); // never over the hint line
         Paint bg = new Paint();
         bg.setColor(Color.BLACK);
         c.drawRect(lx - 4, ly - 19, lx + lw + 4, ly + 5, bg);
@@ -586,7 +589,11 @@ final class MapRenderer {
         c.drawText(head, 16, top + 26, text);
         if (!line) {
             text.setTextSize(17);
-            c.drawText("пунктир: прямо на цель, путь ведёт OsmAnd", 16, 628, text);
+            Paint hb = new Paint();
+            hb.setColor(Color.BLACK);
+            c.drawRect(0, hintY - 18, 480, wb, hb);
+            text.setColor(LABEL);
+            c.drawText("пунктир: прямо на цель, путь ведёт OsmAnd", 16, hintY, text);
         }
         c.restore();
     }

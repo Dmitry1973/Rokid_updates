@@ -28,6 +28,30 @@ final class TransitData {
     /** Areas are 0.5° cells (about 55 × 42 km at Baku): one file each. */
     private static final double CELL = 0.5;
     static volatile String status = "";
+    static volatile boolean busy;
+    private static volatile String partInfo = "";
+
+    /** Central Baku and the airport (GYD lies in the next cell). */
+    static final double[][] BAKU = {{40.4093, 49.8671}, {40.4675, 50.0467}};
+
+    /** Button «Скачать линии Баку»: loads both cells in the background (no voice trip needed). */
+    static void downloadBaku(final Context c) {
+        if (busy) return;
+        busy = true;
+        status = "скачиваю линии Баку…";
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    List<TransitRoute> r = around(c.getApplicationContext(), BAKU[0][0], BAKU[0][1], BAKU[1][0], BAKU[1][1]);
+                    status = r == null ? "Ошибка: линии не скачались. Нет интернета или сервер OSM не ответил за 2,5 мин. Повторите позже, лучше по Wi-Fi."
+                            : "Линии Баку скачаны: " + r.size() + " линий, " + (bytes(c) + 1023) / 1024 + " КБ на телефоне";
+                } finally {
+                    busy = false;
+                }
+            }
+        }, "transit-baku").start();
+    }
 
     private TransitData() {
     }
@@ -65,7 +89,10 @@ final class TransitData {
         keys.add(key(sLat, sLon));
         keys.add(key(dLat, dLon));
         java.util.HashSet<Long> seen = new java.util.HashSet<Long>();
+        int part = 0;
         for (String k : keys) {
+            part++;
+            partInfo = keys.size() > 1 ? " (часть " + part + " из " + keys.size() + ")" : "";
             List<TransitRoute> r = cell(c, k);
             if (r == null) return null;
             for (TransitRoute t : r) if (t.id == 0 || seen.add(t.id)) all.add(t); // a line in both cells once
@@ -84,7 +111,7 @@ final class TransitData {
             if (!f.exists()) {
                 String[] ll = k.split("_");
                 double s = Double.parseDouble(ll[0]), w = Double.parseDouble(ll[1]);
-                status = "скачиваю линии транспорта (~5 МБ)…";
+                status = "скачиваю линии транспорта (~5 МБ)" + partInfo + "…";
                 long t0 = System.currentTimeMillis();
                 String json = MapFetcher.query(TransitOsm.query(s - MARGIN, w - MARGIN, s + CELL + MARGIN, w + CELL + MARGIN), 150000);
                 if (json == null) {

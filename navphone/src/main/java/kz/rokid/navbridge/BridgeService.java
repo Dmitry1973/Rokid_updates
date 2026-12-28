@@ -405,7 +405,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
         if (trip != null) endTrip("route typed on the phone");
-        if (virt) endVirtual("route typed on the phone");
+        if (virt) endVirtual("route typed on the phone", false);
         String pkg = osmand.installedPackage();
         if (pkg == null) {
             statusGuidance = "OsmAnd не установлен";
@@ -486,7 +486,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (fromElsewhere) {
             preview = !beginVirtual(pendingStartLat, pendingStartLon, pendingStartName, profile);
         } else if (virt) {
-            endVirtual("new route from the real position");
+            endVirtual("new route from the real position", false); // the new route replaces it
         }
         pendingStartAt = 0;
         if (preview) {
@@ -517,6 +517,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 if (!ok) {
                     goResult(req, false, "OsmAnd не принял запрос");
                     return;
+                }
+                if (virt && coords) {
+                    virtOsmLat = lat;
+                    virtOsmLon = lon;
                 }
                 checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, 0);
                 if (coords && shared) {
@@ -596,7 +600,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         try {
             startActivity(i);
             if (trip != null) endTrip("Google Maps");
-            if (virt) endVirtual("public transport");
+            if (virt) endVirtual("public transport", false); // endRouteForTransit stops OsmAnd
             endRouteForTransit();
             goResult(req, true, "Маршрут в Google Картах на телефоне");
         } catch (Exception e) {
@@ -808,7 +812,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             @Override
             public void run() {
                 sharedAt = 0; // no hand-over to wait out: we ended it ourselves
-                dropShared("public transport handed to Google Maps");
+                dropShared("our route ended (public transport or end of a run)");
                 route = null;
                 routeDestLat = Double.NaN;
                 routeDestLon = Double.NaN;
@@ -922,8 +926,31 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     void endVirtual(String why) {
+        endVirtual(why, true);
+    }
+
+    /** When the run ended; OsmAnd may keep the run's position up to VIRT_HOLD_MS after it. */
+    private volatile long virtEndedAt;
+    /** Destination of the OsmAnd route the run started (NaN = none): only that one is stopped. */
+    private volatile double virtOsmLat = Double.NaN, virtOsmLon = Double.NaN;
+
+    /**
+     * Ends the run. {@code stopOsm}: also stop the OsmAnd route the run started (else OsmAnd
+     * re-routes from the real position, 12-28: Aktau → Ibis 386 km), remove its track and clear
+     * the glasses; a route he started himself in OsmAnd (another destination) is left alone.
+     */
+    void endVirtual(String why, boolean stopOsm) {
         if (!virt) return;
         virt = false;
+        virtEndedAt = System.currentTimeMillis();
+        double oLat = virtOsmLat, oLon = virtOsmLon;
+        virtOsmLat = Double.NaN;
+        virtOsmLon = Double.NaN;
+        boolean ours = !Double.isNaN(oLat) && !Double.isNaN(destLat) && Geo.distance(oLat, oLon, destLat, destLon) < 300;
+        if (stopOsm && ours) {
+            android.util.Log.i("NavRoute", "run ended: stopping the OsmAnd route it started");
+            endRouteForTransit(); // stops OsmAnd navigation, drops the shared track and the glasses route
+        }
         if (trip != null) {
             trip = null; // a trip from a far start makes no sense from here
             virtNoOsm = true; // so the trip line is cleared below
@@ -939,7 +966,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         android.util.Log.i("NavRoute", "trip from «" + virtName + "» ended: " + why
                 + " (OsmAnd takes the GPS again within " + VIRT_HOLD_MS / 1000 + " s)");
         Location real = lastLocation;
-        if (real != null) setPosition(real.getLatitude(), real.getLongitude(), System.currentTimeMillis(), -1);
+        if (real != null) {
+            setPosition(real.getLatitude(), real.getLongitude(), System.currentTimeMillis(), -1);
+            // give OsmAnd the real position back at once instead of after its 20 s hold
+            if (OsmAndLink.STATE_OK.equals(osmand.state())) osmand.setLocation(real.getLatitude(), real.getLongitude(), 0, -1, 1000);
+        }
+        if (mapHandler != null) {
+            mapHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mapWork(); // the map of the real place now, not on the next 5 s tick
+                }
+            });
+        }
     }
 
     boolean isVirtual() {
@@ -1068,6 +1107,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     double oLon = ((ALatLon) last).getLongitude();
                     Location real = lastLocation;
                     boolean far = real != null && now - real.getTime() < 120000
+                            && now - virtEndedAt > VIRT_HOLD_MS + 5000 // OsmAnd still holds the run's position
                             && Geo.distance(oLat, oLon, real.getLatitude(), real.getLongitude()) > 2000;
                     if (far) {
                         // OsmAnd is somewhere else (its own simulation): follow OsmAnd, not the GPS

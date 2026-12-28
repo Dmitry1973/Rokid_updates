@@ -1,5 +1,17 @@
 # Changelog
 
+## Navigation 0.7.5 + Nav bridge 0.6.4 (2026-12-28)
+- Ending a trip run (phone button, failed start, arrival) also stops the OsmAnd route the run
+  started, removes its track and clears the glasses route; OsmAnd had re-routed from Aktau to
+  Ibis (386 km). A route with another destination (his own in OsmAnd) is left alone; a new route
+  replaces the run's without a stop.
+- After a run OsmAnd gets the real position back at once (setLocation, 1 s hold), its held
+  run position is not followed for 25 s, and the map of the real place is sent right away.
+- Bridge screen: «Скачать линии Баку» (central Baku + airport cells) with progress, size and a
+  clear error; «Удалить данные транспорта» shows only when there is data.
+- Route overview in the 528 px window: labels («я», «цель») never reach the hint line, the hint
+  sits on a black strip at the window edge; checked by renders.
+
 ## Navigation 0.7.4 (2026-12-28, bridge stays 0.6.3)
 - The map window now ends at y 528 (`MapLayout.WINDOW_BOTTOM`, one constant), black below;
   Dmitry does not see the lower strip of the display. Top view, 3D camera and the route

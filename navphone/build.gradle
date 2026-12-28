@@ -10,8 +10,8 @@ android {
         applicationId 'kz.rokid.navbridge'
         minSdk 26
         targetSdk 32
-        versionCode 43
-        versionName '0.6.3'
+        versionCode 47
+        versionName '0.6.4'
     }
 
     sourceSets {
