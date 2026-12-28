@@ -698,7 +698,7 @@ final class NavView extends View {
                 first = false;
             }
         }
-        float top = 90, bottom = 600;
+        float top = 90, bottom = kz.rokid.navshared.MapLayout.WINDOW_BOTTOM - 34; // his view ends at 528
         // how many rows fit from the scroll position
         int start = Math.max(0, Math.min(voice.scroll, rows.size() - 1));
         float y = top;
@@ -723,31 +723,40 @@ final class NavView extends View {
                 : "листать — выбор · нажать — да · назад — отмена";
         if (voiceOverflow > 0 || start > 0) hint = (voiceOverflow > 0 ? "▼ листать — дальше · " : "▲ листать — назад · ")
                 + (voice.items.isEmpty() ? "нажать — закрыть" : "нажать — да");
-        c.drawText(hint, 16, Math.min(y + 14, 630), text);
+        c.drawText(hint, 16, Math.min(y + 14, kz.rokid.navshared.MapLayout.WINDOW_BOTTOM - 6), text);
     }
 
     private void drawMenu(Canvas c) {
+        // everything ends above the map's lower edge (y 528): below it he can't see (12-28)
         text.setTypeface(bold);
         text.setTextSize(22);
         text.setColor(DIM);
         c.drawText("МЕНЮ", 16, 32, text);
-        float y = 72;
-        float step = menuItems.size() > 10 ? 40 : 44;
-        for (int i = 0; i < menuItems.size(); i++) {
+        text.setTypeface(normal);
+        text.setTextSize(17);
+        c.drawText("листать — выбор · нажать — изменить", 104, 32, text);
+        float top = 76;
+        float step = 40;
+        int rows = (int) ((kz.rokid.navshared.MapLayout.WINDOW_BOTTOM - 12 - top) / step) + 1;
+        int n = menuItems.size();
+        int first = Math.max(0, Math.min(menuIndex - rows / 2, n - rows));
+        if (n <= rows) first = 0;
+        float y = top;
+        for (int i = first; i < n && i < first + rows; i++) {
             boolean sel = i == menuIndex;
             text.setTypeface(sel ? bold : normal);
             String item = menuItems.get(i);
-            text.setTextSize(fit("› " + item, 28, 448, sel ? bold : normal));
+            text.setTextSize(fit("› " + item, 28, 420, sel ? bold : normal));
             text.setColor(sel ? GREEN : DIM);
             if (sel) c.drawText("›", 16, y, text);
             c.drawText(item, 40, y, text); // every item starts at the same x
             y += step;
         }
         text.setTypeface(normal);
-        text.setTextSize(19);
+        text.setTextSize(20);
         text.setColor(DIM);
-        c.drawText("листать — выбор, нажать — изменить", 16, Math.min(y + 4, 612), text);
-        c.drawText("вне меню листание — масштаб карты", 16, Math.min(y + 30, 636), text);
+        if (first > 0) c.drawText("▲", 448, top, text);
+        if (first + rows < n) c.drawText("▼", 448, top + (rows - 1) * step, text);
     }
 
     // ---- arrows ---------------------------------------------------------------------------
