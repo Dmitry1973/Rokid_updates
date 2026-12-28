@@ -63,6 +63,8 @@ public final class NavKeys {
     public static final String TRANSIT_2 = "t2";
     /** Index of a transport choice (TYPE_TRANSIT_GO). */
     public static final String INDEX = "ix";
+    /** In "go" with the transit profile: plan own trips; absent = Google Maps (as before 0.7). */
+    public static final String OWN_TRANSIT = "ot";
 
     public static String optionLabel(int i) {
         return "ol" + i;

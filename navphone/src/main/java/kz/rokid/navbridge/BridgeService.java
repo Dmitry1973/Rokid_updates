@@ -448,8 +448,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
         if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
-            if (!coords) openTransit(req, false, lat, lon, query);
-            else transitOptions(req, m, lat, lon, name);
+            // own trips only when the glasses ask for them (menu switch); else Google Maps as before
+            if (coords && m.getBool(NavKeys.OWN_TRANSIT)) transitOptions(req, m, lat, lon, name);
+            else openTransit(req, coords, lat, lon, query);
             return;
         }
         if (trip != null) endTrip("new route");

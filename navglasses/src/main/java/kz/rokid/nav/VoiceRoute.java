@@ -26,6 +26,9 @@ final class VoiceRoute implements VoiceInput.Listener {
 
         /** One shared route for glasses and OsmAnd (menu «Маршрут»). */
         boolean sharedRoute();
+
+        /** Own public transport trips (menu «Транспорт»); false = Google Maps as up to 0.6.11. */
+        boolean ownTransit();
     }
 
     private int goAttempt;
@@ -524,7 +527,8 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         state = START;
         items.clear();
-        final boolean transit = NavKeys.PROFILE_TRANSIT.equals(profile);
+        final boolean transit = NavKeys.PROFILE_TRANSIT.equals(profile) && host.ownTransit() && !places.isEmpty();
+        if (transit) go.put(NavKeys.OWN_TRANSIT, true);
         title = transit ? "Транспорт: ищу линии…" : MODE_ITEMS[i] + ": строю маршрут…";
         status = transit ? "в первый раз скачиваю линии района, до 2 минут" : "";
         changed();

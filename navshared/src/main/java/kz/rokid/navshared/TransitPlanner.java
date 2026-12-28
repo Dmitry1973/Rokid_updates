@@ -114,6 +114,12 @@ public final class TransitPlanner {
      * (or when there is no direct line) is always among them.
      */
     public static List<Option> plan(List<TransitRoute> routes, double sLat, double sLon, double dLat, double dLon, int max) {
+        return plan(routes, sLat, sLon, dLat, dLon, max, System.currentTimeMillis());
+    }
+
+    /** As above at time {@code now}: closed sections (TransitClosures) are never ridden. */
+    public static List<Option> plan(List<TransitRoute> all, double sLat, double sLon, double dLat, double dLon, int max, long now) {
+        List<TransitRoute> routes = TransitClosures.apply(all, now);
         List<Option> o = plan(routes, sLat, sLon, dLat, dLon, max, MAX_WALK_M);
         return o.isEmpty() ? plan(routes, sLat, sLon, dLat, dLon, max, FAR_WALK_M) : o;
     }

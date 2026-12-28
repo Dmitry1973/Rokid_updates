@@ -1,5 +1,15 @@
 # Changelog
 
+## Navigation 0.7.2 + Nav bridge 0.6.2 (2026-12-28)
+- Glasses menu «Транспорт: свои маршруты / Google Карты» (default: own). Off = «Транспорт»
+  opens Google Maps on the phone exactly as in 0.6.11 / 0.5.28 (the go request carries `ot`
+  only when on). Walking, cycling and driving are untouched by transit code.
+- Known closures (`navshared/TransitClosures`, one table, each entry with an end date): Baku
+  metro 28 May ↔ Nizami closed from 2026-08-15 until about 2027-07-15; a metro line across it is
+  cut there, so no trip rides that section. Tested.
+- Rollback builds of 0.6.11 / 0.5.28 (versionCode 40 / 41) exist outside the repository, so the
+  transit pair can be replaced without uninstalling.
+
 ## Navigation 0.7.1 + Nav bridge 0.6.1 (2026-12-28)
 - Public transport: trips with one change (≤ 300 m walk between the lines) after direct ones;
   a change trip much faster than every direct line is always offered. One option per first

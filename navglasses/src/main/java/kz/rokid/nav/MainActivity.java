@@ -36,7 +36,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private static final int ITEM_NUMBERS = 8;
     private static final int ITEM_ALIGN = 9;
     private static final int ITEM_SHARED = 10;
-    private static final int ITEM_EXIT = 11;
+    private static final int ITEM_TRANSIT = 11;
+    private static final int ITEM_EXIT = 12;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -287,6 +288,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
         view.menuItems.add("Выровнять по телефону");
         view.menuItems.add(sharedRoute() ? "Путь: общий с OsmAnd" : "Путь: строит OsmAnd");
+        view.menuItems.add(ownTransit() ? "Транспорт: свои маршруты" : "Транспорт: Google Карты");
         view.menuItems.add("Закрыть навигацию");
         exitArmed = false;
     }
@@ -335,6 +337,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 break;
             case ITEM_SHARED:
                 e.putBoolean("sharedRoute", !sharedRoute());
+                break;
+            case ITEM_TRANSIT:
+                // off = «Транспорт» opens Google Maps on the phone, exactly as up to 0.6.11
+                e.putBoolean("ownTransit", !ownTransit());
                 break;
             case ITEM_OVERVIEW:
                 view.menuOpen = false;
@@ -415,6 +421,11 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     @Override
     public boolean sharedRoute() {
         return prefs.getBoolean("sharedRoute", true);
+    }
+
+    @Override
+    public boolean ownTransit() {
+        return prefs.getBoolean("ownTransit", true);
     }
 
     @Override

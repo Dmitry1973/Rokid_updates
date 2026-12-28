@@ -689,4 +689,34 @@ public class NavSharedTest {
         t.update(dLat, dLon);
         assertEquals(TransitTrip.DONE, t.phase);
     }
+
+    @Test
+    public void bakuMetroNeverRidesThroughThe28MayNizamiClosure() {
+        double lat0 = 40.38, lon0 = 49.85, m = 1 / 111320.0;
+        // a metro line «Sahil – 28 May – Nizami – Elmlər» (stops 1.5 km apart) as OSM might still show it
+        double[] st = new double[8];
+        String[] nm = {"Sahil", "28 May", "Nizami", "Elmlər Akademiyası"};
+        for (int i = 0; i < 4; i++) {
+            st[2 * i] = lat0 + i * 1500 * m;
+            st[2 * i + 1] = lon0;
+        }
+        TransitRoute metro = new TransitRoute("2", "subway", "Elmlər", -1, st, nm);
+        java.util.List<TransitRoute> net = java.util.Collections.singletonList(metro);
+        long during = new java.util.GregorianCalendar(2027, 0, 10).getTimeInMillis();
+        long after = new java.util.GregorianCalendar(2027, 7, 1).getTimeInMillis();
+        // Sahil → Nizami crosses the closed section: nothing; Sahil → 28 May is fine
+        assertTrue(TransitPlanner.plan(net, lat0, lon0, lat0 + 3000 * m, lon0, 3, during).isEmpty());
+        assertFalse(TransitPlanner.plan(net, lat0, lon0, lat0 + 1500 * m, lon0, 3, during).isEmpty());
+        assertFalse(TransitPlanner.plan(net, lat0 + 3000 * m, lon0, lat0 + 4500 * m, lon0, 3, during).isEmpty());
+        // after the closure ends it is ridden again
+        assertFalse(TransitPlanner.plan(net, lat0, lon0, lat0 + 3000 * m, lon0, 3, after).isEmpty());
+        // the cut keeps the open pieces
+        java.util.List<TransitRoute> cut = TransitClosures.apply(net, during);
+        assertEquals(2, cut.size());
+        assertEquals("28 May", cut.get(0).name(cut.get(0).size() - 1));
+        assertEquals("Nizami", cut.get(1).name(0));
+        // buses at a stop named «28 May» are not affected
+        TransitRoute bus = new TransitRoute("5", "bus", "x", -1, st, nm);
+        assertEquals(1, TransitClosures.apply(java.util.Collections.singletonList(bus), during).size());
+    }
 }
