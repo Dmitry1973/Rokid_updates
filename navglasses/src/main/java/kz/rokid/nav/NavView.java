@@ -42,6 +42,8 @@ final class NavView extends View {
     NavMessage last;
     long lastAt;
     boolean menuOpen;
+    /** Until then the open menu is hidden and the map shown (live preview of a setting). */
+    long menuPeekUntil;
     /** Kept for the whole process: coming back to the app shows map and route at once. */
     private static final MapStore SHARED_STORE = new MapStore();
     final MapStore store = SHARED_STORE;
@@ -51,7 +53,7 @@ final class NavView extends View {
     int zoomWalk = MapRenderer.DEFAULT_ZOOM_WALK;
     int zoomDrive = MapRenderer.DEFAULT_ZOOM_DRIVE;
     long zoomChangedAt;
-    private final MapRenderer renderer = new MapRenderer();
+    final MapRenderer renderer = new MapRenderer();
     final List<String> menuItems = new ArrayList<String>();
     int menuIndex;
     VoiceRoute voice;
@@ -100,10 +102,12 @@ final class NavView extends View {
         c.scale(s, s);
         long now = System.currentTimeMillis();
         boolean stale = last == null || now - lastAt > STALE_MS;
+        // the menu steps aside for a moment to show a changed setting on the map (mark height)
+        boolean menu = menuOpen && now >= menuPeekUntil;
 
         String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : bike ? "НА ВЕЛОСИПЕДЕ" : "ПЕШКОМ")
                 + (modeAuto ? " · OsmAnd" : "");
-        if (!menuOpen && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
+        if (!menu && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             int heading = fusion.heading(rotateMode, now);
             if (store.newDestAt > overviewSeenAt) { // new destination: show the whole route first
@@ -114,15 +118,18 @@ final class NavView extends View {
                 renderer.drawOverview(c, store, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                         Geo.fromE6(last.getInt(NavKeys.LON, 0)), MAP_TOP,
                         last.getInt(NavKeys.LEFT_DIST, -1));
-            } else renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
+            } else {
+                renderer.viewBottom = getHeight() / s;
+                renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
                     mode == MODE_DRIVE, MAP_TOP, streetNames, houseNumbers,
                     mode == MODE_DRIVE ? zoomDrive : zoomWalk, now - zoomChangedAt < 3000,
                     tilt >= MapRenderer.TILTS.length ? pitchCam.tilt(MapRenderer.HEAD_BASE_TILT) : MapRenderer.TILTS[tilt],
                     fusion.source());
+            }
         }
-        if ((voice == null || !voice.isOpen()) && !menuOpen) drawBattery(c, now);
-        if (note != null && now - noteAt < 5000 && !menuOpen && (voice == null || !voice.isOpen())) {
+        if ((voice == null || !voice.isOpen()) && !menu) drawBattery(c, now);
+        if (note != null && now - noteAt < 5000 && !menu && (voice == null || !voice.isOpen())) {
             java.util.List<String> nl = breakLines(note, 22, 448, normal);
             float ny = 84;
             text.setColor(GREEN);
@@ -134,7 +141,7 @@ final class NavView extends View {
         }
         if (voice != null && voice.isOpen()) {
             drawVoice(c);
-        } else if (menuOpen) {
+        } else if (menu) {
             drawMenu(c);
         } else if (linked && last == null) {
             header(c, modeName, "");

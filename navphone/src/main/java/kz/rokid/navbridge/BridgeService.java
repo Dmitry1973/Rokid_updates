@@ -902,7 +902,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         mapHandler.post(new Runnable() {
             @Override
             public void run() {
-                double[] r = routeFetcher.fetch(rp, virtLat, virtLon, dLat, dLon, -1, -1, 0, -1, 0);
+                double[] r = withStart(routeFetcher.fetch(rp, virtLat, virtLon, dLat, dLon, -1, -1, 0, -1, 0), virtLat, virtLon);
                 android.util.Log.i("NavRoute", "preview line " + rp + ": " + (r == null ? "failed" : Math.round(routeFetcher.lastLength) + " m"));
                 if (r == null) {
                     endVirtual("preview line failed");
@@ -1719,6 +1719,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     + tSide + " at " + tDist + " m" : "not seen, taking the shortest"));
         }
         double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, want, tDist, tSide, t2Dist, t2Side);
+        if (virt) r = withStart(r, fLat, fLon); // a run starts at the chosen point, not at the road
         android.util.Log.i("NavRoute", "shared route " + rp + (r == null ? " fetch failed: OsmAnd keeps its own"
                 : " " + Math.round(routeFetcher.lastLength) + " m"));
         if (gen != routeGen) {
@@ -1969,6 +1970,22 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         double sum = bestD;
         for (int i = best; i + 3 < r.length; i += 2) sum += Geo.distance(r[i], r[i + 1], r[i + 2], r[i + 3]);
         return sum;
+    }
+
+    /**
+     * OSRM starts its line on the nearest road: from an airport or park point that is far away
+     * (GYD: 816 m). A trip run starts at the chosen point, so a straight piece joins it.
+     */
+    static double[] withStart(double[] r, double lat, double lon) {
+        if (r == null || r.length < 4) return r;
+        double gap = Geo.distance(lat, lon, r[0], r[1]);
+        if (gap < 30 || gap > 3000) return r;
+        double[] out = new double[r.length + 2];
+        out[0] = lat;
+        out[1] = lon;
+        System.arraycopy(r, 0, out, 2, r.length);
+        android.util.Log.i("NavRoute", "line joined to the start point, " + Math.round(gap) + " m");
+        return out;
     }
 
     private boolean sendRoute(double[] r, double dLat, double dLon, boolean agree) {

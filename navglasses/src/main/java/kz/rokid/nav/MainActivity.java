@@ -37,7 +37,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private static final int ITEM_ALIGN = 9;
     private static final int ITEM_SHARED = 10;
     private static final int ITEM_TRANSIT = 11;
-    private static final int ITEM_EXIT = 12;
+    private static final int ITEM_MARK = 12;
+    private static final int ITEM_EXIT = 13;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -104,6 +105,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.streetNames = prefs.getBoolean("streetNames", true);
         view.houseNumbers = prefs.getBoolean("houseNumbers", true);
         view.zoomWalk = prefs.getInt("zoomWalk", MapRenderer.DEFAULT_ZOOM_WALK);
+        view.renderer.markStep = prefs.getInt("markStep", kz.rokid.navshared.MapLayout.DEFAULT_STEP);
         view.zoomDrive = prefs.getInt("zoomDrive", MapRenderer.DEFAULT_ZOOM_DRIVE);
         rebuildMenu();
         setContentView(view);
@@ -289,6 +291,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("Выровнять по телефону");
         view.menuItems.add(sharedRoute() ? "Путь: общий с OsmAnd" : "Путь: строит OsmAnd");
         view.menuItems.add(ownTransit() ? "Транспорт: свои маршруты" : "Транспорт: Google Карты");
+        view.menuItems.add(markLabel());
         view.menuItems.add("Закрыть навигацию");
         exitArmed = false;
     }
@@ -338,6 +341,15 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             case ITEM_SHARED:
                 e.putBoolean("sharedRoute", !sharedRoute());
                 break;
+            case ITEM_MARK: {
+                // each press moves the mark one step lower, after the lowest back to the highest
+                int st = (view.renderer.markStep + 1) % kz.rokid.navshared.MapLayout.STEPS.length;
+                view.renderer.markStep = st;
+                e.putInt("markStep", st);
+                view.menuPeekUntil = System.currentTimeMillis() + 2500; // show it on the map at once
+                view.toast(markLabel());
+                break;
+            }
             case ITEM_TRANSIT:
                 // off = «Транспорт» opens Google Maps on the phone, exactly as up to 0.6.11
                 e.putBoolean("ownTransit", !ownTransit());
@@ -421,6 +433,13 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     @Override
     public boolean sharedRoute() {
         return prefs.getBoolean("sharedRoute", true);
+    }
+
+    private String markLabel() {
+        int st = view.renderer.markStep;
+        String[] names = {"выше всего", "выше", "обычно", "ниже", "ниже всего"};
+        return "Метка «я»: " + names[Math.max(0, Math.min(names.length - 1, st))]
+                + " (" + (st + 1) + "/" + kz.rokid.navshared.MapLayout.STEPS.length + ")";
     }
 
     @Override

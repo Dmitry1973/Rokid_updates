@@ -1,5 +1,21 @@
 # Changelog
 
+## Navigation 0.7.3 + Nav bridge 0.6.3 (2026-12-28)
+- Own-position mark was not visible on the glasses (it sat at 585 px, 55 px above the 640 px
+  edge). It now sits at 70% of the map height (≈ 500 px), at least 110 px above the lower edge,
+  which also follows the view's real height; same row in the top view and in 3D at every tilt,
+  head pitch and zoom. It is 1.6× larger, brighter than the route line, with a black rim.
+  `navshared/MapLayout` holds the rule, with a test; renders checked for top/3D, walk/drive,
+  tilts 20–80°, zooms 0–6 and a 560 px tall view.
+- A black disc cuts a gap in the route line and streets around the mark.
+- Menu «Метка «я»: выше всего … ниже всего (1/5 … 5/5)»: each temple press moves the mark one
+  step lower (55/62/70/77/84% of the map height), the menu steps aside for 2.5 s to show it.
+- Scale bar and zoom dots moved from the lower edge to the top of the map.
+- Trip run: the OSRM line starts on the nearest road (816 m from the GYD point); the run's line
+  is now joined to the chosen start with a straight piece (gap 30 m – 3 km).
+- Place search: hits more than 1000 km away are dropped unless the query names their city
+  («аку международный аэропорт» offered Yakutsk, 7163 km).
+
 ## Navigation 0.7.2 + Nav bridge 0.6.2 (2026-12-28)
 - Glasses menu «Транспорт: свои маршруты / Google Карты» (default: own). Off = «Транспорт»
   opens Google Maps on the phone exactly as in 0.6.11 / 0.5.28 (the go request carries `ot`

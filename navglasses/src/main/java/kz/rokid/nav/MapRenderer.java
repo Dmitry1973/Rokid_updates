@@ -81,6 +81,10 @@ final class MapRenderer {
     private float bottomY;
     private float meX;
     private float meY;
+    /** Lowest visible row of the map in layout pixels (set by the view from its real height). */
+    float viewBottom = 640;
+    /** Menu «Метка»: height step of the own-position mark (MapLayout.STEPS). */
+    int markStep = kz.rokid.navshared.MapLayout.DEFAULT_STEP;
 
     MapRenderer() {
         line.setStyle(Paint.Style.STROKE);
@@ -101,7 +105,7 @@ final class MapRenderer {
         MapStore.Region region = store.region;
         this.view = view;
         this.top = top;
-        this.bottomY = 640;
+        this.bottomY = kz.rokid.navshared.MapLayout.bottom(viewBottom);
         double h = Math.toRadians(course < 0 ? 0 : course);
         cos = Math.cos(h);
         sin = Math.sin(h);
@@ -111,13 +115,13 @@ final class MapRenderer {
         sinT = Math.sin(t);
         cosT = Math.cos(t);
         camR = FOCAL / (scale * 0.9);
-        cy = top + (640 - top) * 0.40f;
-        meRow = 640 - 55;
+        cy = kz.rokid.navshared.MapLayout.lookRow(top, bottomY);
+        meRow = kz.rokid.navshared.MapLayout.meRow(top, bottomY, markStep); // well above the lower edge (was 585)
         double k = (meRow - cy) / FOCAL;
         camA = k * camR / (sinT + k * cosT);
 
         c.save();
-        c.clipRect(0, top, 480, 640);
+        c.clipRect(0, top, 480, bottomY);
         line.setColor(Color.rgb(15, 60, 22));
         line.setStrokeWidth(1);
         c.drawLine(16, top, 464, top, line);
@@ -206,7 +210,7 @@ final class MapRenderer {
     }
 
     private float topY(float ry) {
-        return bottomY - 50 - ry * scale;
+        return meRow - ry * scale;
     }
 
     /** Depth of a view-frame point in front of the 3D camera, meters. */
@@ -377,16 +381,18 @@ final class MapRenderer {
         float[] steps = drive ? ZOOM_DRIVE : ZOOM_WALK;
         text.setColor(GREEN);
         text.setTextSize(18);
+        // near the top of the map: the strip at the lower edge may be out of sight
+        float y0 = top + 84; // under the north mark
         if (view == VIEW_TOP) {
             int m = scaleBarMeters(scale);
             float len = m * scale;
             line.setColor(GREEN);
             line.setStrokeWidth(3);
-            c.drawLine(464 - len, 626, 464, 626, line);
-            c.drawLine(464 - len, 618, 464 - len, 630, line);
-            c.drawLine(464, 618, 464, 630, line);
+            c.drawLine(464 - len, y0 + 16, 464, y0 + 16, line);
+            c.drawLine(464 - len, y0 + 8, 464 - len, y0 + 20, line);
+            c.drawLine(464, y0 + 8, 464, y0 + 20, line);
             String t = m + " м";
-            c.drawText(t, 464 - text.measureText(t), 610, text);
+            c.drawText(t, 464 - text.measureText(t), y0, text);
         }
         // zoom position as dots: filled up to the current step
         float x = 16;
@@ -394,7 +400,7 @@ final class MapRenderer {
             line.setStrokeWidth(2);
             line.setColor(GREEN);
             Paint p = i <= zoom ? fill() : line;
-            c.drawCircle(x + 6, 622, 5, p);
+            c.drawCircle(x + 6, y0 + 12, 5, p);
             x += 18;
         }
     }
@@ -440,19 +446,31 @@ final class MapRenderer {
         }
     }
 
+    /** Own position: a large bright arrow with a black rim, so it stands out over roads and the line. */
     private void drawMe(Canvas c) {
         float x = CX;
-        float y = view == VIEW_TOP ? topY(0) : meRow;
-        float sq = view == VIEW_TOP ? 1f : (float) (0.55 + 0.45 * sinT); // lies on the ground
+        float y = meRow;
+        float sq = view == VIEW_TOP ? 1f : (float) (0.7 + 0.3 * sinT); // lies on the ground, but stays big
+        float k = 1.6f;
+        // a black disc first: a gap in the route line and streets around the mark
+        Paint hole = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hole.setStyle(Paint.Style.FILL);
+        hole.setColor(Color.BLACK);
+        c.drawCircle(x, y, 30, hole);
         path.reset();
-        path.moveTo(x, y - 16 * sq);
-        path.lineTo(x - 11, y + 11 * sq);
-        path.lineTo(x, y + 4 * sq);
-        path.lineTo(x + 11, y + 11 * sq);
+        path.moveTo(x, y - 16 * k * sq);
+        path.lineTo(x - 12 * k, y + 11 * k * sq);
+        path.lineTo(x, y + 4 * k * sq);
+        path.lineTo(x + 12 * k, y + 11 * k * sq);
         path.close();
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(GREEN);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(7);
+        p.setColor(Color.BLACK);
+        c.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
+        p.setColor(Color.rgb(140, 255, 140)); // brighter than the route line
         c.drawPath(path, p);
     }
 

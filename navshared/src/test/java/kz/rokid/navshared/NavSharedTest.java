@@ -719,4 +719,29 @@ public class NavSharedTest {
         TransitRoute bus = new TransitRoute("5", "bus", "x", -1, st, nm);
         assertEquals(1, TransitClosures.apply(java.util.Collections.singletonList(bus), during).size());
     }
+
+    @Test
+    public void positionMarkStaysWellInsideTheVisibleMap() {
+        float top = 196; // map top under the guidance lines
+        for (float h = 520; h <= 700; h += 20) {
+            float bottom = MapLayout.bottom(h);
+            float me = MapLayout.meRow(top, bottom);
+            assertTrue("h " + h, me + MapLayout.MARK_HALF <= bottom - 80); // clearly above the lower edge
+            assertTrue("h " + h, me - MapLayout.MARK_HALF > top);
+            assertTrue("h " + h, me - top >= (bottom - top) * 0.5f); // most of the map is road ahead
+            assertTrue(MapLayout.lookRow(top, bottom) < me);
+        }
+        // menu steps: highest first, each lower than the one before, all on screen
+        float prev = 0;
+        for (int st = 0; st < MapLayout.STEPS.length; st++) {
+            float me = MapLayout.meRow(top, 640, st);
+            assertTrue(me > prev);
+            assertTrue(me + MapLayout.MARK_HALF <= 640 - 28);
+            prev = me;
+        }
+        assertEquals(MapLayout.meRow(top, 640), MapLayout.meRow(top, 640, MapLayout.DEFAULT_STEP), 0);
+        assertEquals(MapLayout.meRow(top, 640, 0), MapLayout.meRow(top, 640, -3), 0);
+        assertEquals(640, MapLayout.bottom(0), 0); // height unknown yet
+        assertTrue(MapLayout.meRow(top, 640) < 585 - 60); // well above the old 585 px
+    }
 }

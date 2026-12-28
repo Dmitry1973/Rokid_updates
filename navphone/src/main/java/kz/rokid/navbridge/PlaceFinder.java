@@ -192,6 +192,7 @@ final class PlaceFinder {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
         }
         dedupe(found);
+        if (havePos && city == null) dropVeryFar(found, query);
         // a note keeps the order (sources first, best first); so do a named city and a
         // world-wide search (Nominatim's own order is better there than distance)
         if (havePos && note == null && city == null && !world) {
@@ -223,6 +224,26 @@ final class PlaceFinder {
                     .put(NavKeys.placeDist(i), p.dist);
         }
         return m;
+    }
+
+    /** Farther than this only if the query names the place's city (12-28: «аку…» offered Yakutsk, 7163 km). */
+    static final int VERY_FAR_M = 1000000;
+
+    private static void dropVeryFar(List<Place> list, String query) {
+        String q = query.toLowerCase(Locale.ROOT).replace('ё', 'е');
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Place p = list.get(i);
+            if (p.dist < VERY_FAR_M) continue;
+            String c = p.city == null ? "" : p.city.toLowerCase(Locale.ROOT).replace('ё', 'е');
+            boolean named = false;
+            for (String w : q.split("[^\\p{L}\\p{N}]+")) {
+                if (w.length() >= 4 && c.length() >= 4 && (c.contains(w) || w.startsWith(c.substring(0, Math.min(c.length(), 5))))) named = true;
+            }
+            if (!named) {
+                Log.i(TAG, "dropped, " + p.dist / 1000 + " km away and its city not named: " + p.name + " / " + p.city);
+                list.remove(i);
+            }
+        }
     }
 
     private static void dedupe(List<Place> list) {
