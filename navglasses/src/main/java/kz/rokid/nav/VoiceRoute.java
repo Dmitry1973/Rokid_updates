@@ -333,7 +333,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         android.util.Log.i("NavVoice", "places for «" + query + "»: " + places.size() + (err != null ? ", " + err : ""));
         if (places.isEmpty() && pickingFrom) {
             title = "Не нашёл, откуда: " + query;
-            status = err != null ? err : "скажите иначе или выберите";
+            status = err != null ? err : typed ? "введите иначе на телефоне или выберите" : "скажите иначе или выберите";
             sel = items.size() - 1;
             changed();
             speaker.say(typed ? "Не нашёл, откуда." : "Не нашёл, откуда. Скажите иначе.", null);
@@ -345,7 +345,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             if (err != null) items.add(OSMAND_ITEM);
             items.add(typed ? TYPED_AGAIN : AGAIN);
             sel = items.size() - 1;
-            status = err != null ? err : "скажите адрес иначе";
+            status = err != null ? err : typed ? "введите адрес иначе на телефоне" : "скажите адрес иначе";
             changed();
             speaker.say(typed ? "Не нашёл." : "Не нашёл. Скажите иначе.", null);
             return;

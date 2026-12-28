@@ -459,6 +459,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
      */
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
+        if (!glassesConnected && System.currentTimeMillis() - startedAt < 60000) {
+            // the bridge has just started (from the screen): the glasses connect in a few seconds
+            pendingTyped = query.trim();
+            pendingTypedProfile = profile;
+            pendingTypedAt = System.currentTimeMillis();
+            statusGuidance = "жду очки, потом ищу: «" + query.trim() + "»";
+            android.util.Log.i("NavRoute", "typed «" + query.trim() + "» kept until the glasses connect");
+            return;
+        }
         if (glassesConnected) {
             NavMessage t = new NavMessage(NavMessage.TYPE_TYPED).put(NavKeys.QUERY, query.trim());
             if (profile != null) t.put(NavKeys.PROFILE, profile);
@@ -512,6 +521,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final boolean shared = m.getBool(NavKeys.SHARED);
         final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
         pressMode(profile);
+        if (m.has(NavKeys.LAT)) { // bound to this route's own place: another route in OsmAnd drops it
+            pressedDestLat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
+            pressedDestLon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
+        }
         final boolean coords = m.has(NavKeys.LAT);
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
@@ -759,7 +772,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 for (int i = 0; i < opts.size(); i++) o.put(NavKeys.optionLabel(i), opts.get(i).label());
                 o.put(NavKeys.COUNT, opts.size());
                 String city = PlaceFinder.cityAt(dLat, dLon);
-                if (net == null) o.put(NavKeys.NOTE, busyText("Нет данных о транспорте") + ". Можно пешком или на машине");
+                int walkMin = TransitData.lastWalkMin;
+                if (tt != null && opts.isEmpty()) {
+                    // Transitous answered: there is no fitting trip (that is the fact, not a busy server)
+                    o.put(NavKeys.NOTE, "Транспортом с одной пересадкой не нашёл."
+                            + (walkMin > 0 ? " Пешком ~" + Fmt.duration(walkMin * 60) : " Можно пешком или на машине"));
+                } else if (net == null) o.put(NavKeys.NOTE, busyText("Нет данных о транспорте") + ". Можно пешком или на машине");
                 else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty()
                         ? "Для " + (city.length() > 0 ? city : "этого места") + " в OSM нет линий транспорта. Можно пешком или на машине"
                         : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
@@ -1149,6 +1167,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         endPreview();
         hidePreviewTrack();
+        pressedLine = null; // the mode of a closed preview says nothing about the next route
         guidance.clear();
         sendNow();
         android.util.Log.i("NavRoute", "preview closed by him: its route stays away");
@@ -1197,6 +1216,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
     private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
     private boolean osmPlanLogged;
+    private final long startedAt = System.currentTimeMillis();
+    private String pendingTyped, pendingTypedProfile;
+    private long pendingTypedAt;
     private boolean resetLogged;
     private volatile long resetAt, resetStopAt;
 
@@ -1630,6 +1652,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 glassesConnected = connected;
                 statusGlasses = detail;
+                if (connected && pendingTyped != null) {
+                    final String pt = pendingTyped, pp = pendingTypedProfile;
+                    boolean fresh = System.currentTimeMillis() - pendingTypedAt < 120000;
+                    pendingTyped = null;
+                    if (fresh) {
+                        handler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                go(pt, pp);
+                            }
+                        }, 1500); // let the glasses settle on the new link first
+                    }
+                }
                 if (connected) {
                     startCompass(true);
                     startGps();
@@ -2254,6 +2289,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (!previewTrackShown) return;
         previewTrackShown = false;
         boolean ok = osmand.removeGpx(PREVIEW_TRACK, PREVIEW_TRACK);
+        if (!ok) ok = osmand.removeGpx(PREVIEW_TRACK); // the other path form OsmAnd versions use
         android.util.Log.i("NavRoute", "preview track removed from OsmAnd: " + ok);
     }
 

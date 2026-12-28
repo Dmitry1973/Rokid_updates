@@ -72,6 +72,24 @@ public final class Transitous {
         return out;
     }
 
+    /** Minutes of the plain walk MOTIS offers next to the trips ("direct"), -1 if none. */
+    public static int walkMinutes(String json) {
+        try {
+            JSONArray d = new JSONObject(json).optJSONArray("direct");
+            if (d == null) return -1;
+            for (int i = 0; i < d.length(); i++) {
+                JSONObject it = d.getJSONObject(i);
+                JSONArray legs = it.optJSONArray("legs");
+                if (legs != null && legs.length() == 1 && isWalk(legs.getJSONObject(0).optString("mode", ""))) {
+                    return (int) Math.round(it.optInt("duration", 0) / 60.0);
+                }
+            }
+        } catch (org.json.JSONException e) {
+            return -1;
+        }
+        return -1;
+    }
+
     static boolean isWalk(String mode) {
         return "WALK".equals(mode);
     }
@@ -116,8 +134,12 @@ public final class Transitous {
             stops[2 * j + 1] = pts.get(j)[1];
         }
         String ref = leg.optString("routeShortName", "");
+        if (ref.isEmpty() || ref.length() > 12) {
+            String t = leg.optString("tripShortName", "");
+            if (!t.isEmpty() && t.length() <= 12) ref = t;
+        }
         if (ref.isEmpty()) ref = leg.optString("displayName", "");
-        if (ref.isEmpty()) ref = leg.optString("tripShortName", "");
+        if (ref.length() > 14) ref = ref.substring(0, 13) + "…"; // a train's long name hid its time
         TransitRoute r = new TransitRoute(ref, kind(mode, leg.optInt("routeType", -1)), leg.optString("headsign", ""), -1,
                 stops, names.toArray(new String[0]));
         JSONObject g = leg.optJSONObject("legGeometry");

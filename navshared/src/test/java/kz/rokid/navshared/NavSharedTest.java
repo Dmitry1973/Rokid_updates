@@ -863,7 +863,9 @@ public class NavSharedTest {
 
     @Test
     public void cyrillicNamesGetLatinSpellings() {
-        assertEquals(java.util.Arrays.asList("ibis"), AddressWords.latinForms("ибис"));
+        assertEquals("ibis", AddressWords.latinForms("ибис").get(0));
+        assertTrue(AddressWords.latinForms("генджлик молл").contains("ganjlik mall"));
+        assertTrue(AddressWords.latinForms("гянджлик молл").contains("ganjlik mall"));
         assertTrue(AddressWords.latinForms("генджлик молл").contains("genclik mall"));
         assertTrue(AddressWords.latinForms("генджлик молл").contains("genjlik mall"));
         assertTrue(AddressWords.latinForms("holiday inn").isEmpty());

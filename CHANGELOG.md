@@ -1,5 +1,21 @@
 # Changelog
 
+## Navigation 0.7.15 + Nav bridge 0.6.16 (2026-12-28)
+
+- Search: when both ends of a query look like a town («ibis baku»), the bigger one wins (city or
+  town over a village); a search around a chosen start uses a wider first box; Latin spellings
+  survive the variant limit and are tried in the wide pass; «е»/«я» → «a» form («генджлик молл»
+  → «ganjlik mall»).
+- A house in a microdistrict: only places of that microdistrict are offered; no look-alikes; a
+  busy server says so instead of offering other districts.
+- A pressed mode is bound to its own route's place; closing a preview drops it.
+- A route typed while the bridge is still connecting to the glasses is kept and sent once they
+  connect. After an update the bridge start is retried once after 4 s if refused.
+- Transitous with no fitting trip says so and gives its walking time (not «servers busy»).
+- Timetable options show the departure first; long line names are cut.
+- Typed dialogs hint «введите … на телефоне». Preview track removal tries the other path form.
+- Rollback pair: vc 91 / 92.
+
 ## Nav bridge 0.6.15 (2026-12-28; glasses stay 0.7.14)
 
 - Public transport by timetable from [Transitous](https://transitous.org) (MOTIS `/api/v5/plan`)

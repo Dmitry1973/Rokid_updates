@@ -82,14 +82,24 @@ final class PlaceFinder {
             }
         }
         if (w.length >= 2 && !local && !(lat == 0 && lon == 0)) {
+            // both ends can look like a city («ibis baku»: a village Ibis exists): the bigger
+            // one wins (city/town over village, then Nominatim's importance)
+            int bestK = -1;
+            double[] best = null;
             for (int k : new int[] {w.length - 1, 0}) {
                 if (!cityCandidate(w[k])) continue;
                 double[] cc = cityCentre(w[k]);
                 if (cc == null) continue;
+                if (best == null || cc[3] > best[3] || cc[3] == best[3] && cc[2] > best[2]) {
+                    best = cc;
+                    bestK = k;
+                }
+            }
+            if (best != null) {
                 StringBuilder rest = new StringBuilder();
-                for (int i = 0; i < w.length; i++) if (i != k) rest.append(rest.length() > 0 ? " " : "").append(w[i]);
-                Log.i(TAG, "«" + q + "»: city " + w[k] + ", searching «" + rest + "» there");
-                return findAt(rest.toString(), cc[0], cc[1], true, w[k]);
+                for (int i = 0; i < w.length; i++) if (i != bestK) rest.append(rest.length() > 0 ? " " : "").append(w[i]);
+                Log.i(TAG, "«" + q + "»: city " + w[bestK] + ", searching «" + rest + "» there");
+                return findAt(rest.toString(), best[0], best[1], true, w[bestK]);
             }
         }
         return findAt(query, lat, lon, local, null);
@@ -121,6 +131,7 @@ final class PlaceFinder {
         note = null;
         List<Place> found = new ArrayList<Place>();
         boolean netOk = false;
+        boolean mdFailed = false; // the microdistrict's houses could not be read (busy server)
         try {
             String[] md = AddressWords.microdistrict(norm);
             if (md != null && havePos) {
@@ -128,6 +139,8 @@ final class PlaceFinder {
                 if (a != null) {
                     netOk = true;
                     found.addAll(a);
+                } else {
+                    mdFailed = true;
                 }
             }
             Set<String> variants = new LinkedHashSet<String>();
@@ -178,16 +191,19 @@ final class PlaceFinder {
                 List<String> keep = new ArrayList<String>(variants);
                 variants.clear();
                 variants.addAll(keep.subList(0, 6));
+                for (String v : keep) if (v.matches("[a-z0-9 '&-]+") && variants.size() < 9) variants.add(v); // Latin forms stay
             }
             // a named city: its airport, port or station can lie 20+ km from the centre
-            double[] spans = !havePos ? new double[] {0} : city != null ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
+            // around a chosen start (an airport) the place can be 20+ km away: a wider first box
+            double[] spans = !havePos ? new double[] {0} : city != null || local ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
             for (int si = 0; si < spans.length; si++) {
                 double span = spans[si];
                 if (!found.isEmpty()) break;
                 int tried = 0;
                 for (String v : variants) {
                     if (cancelled()) break;
-                    if (si > 0 && ++tried > 3) break; // the wider box only for the best three
+                    // the wider box only for the best three, and the Latin spellings
+                    if (si > 0 && ++tried > 3 && !v.matches("[a-z0-9 '&-]+")) continue;
                     List<Place> r = nominatim(v, lat, lon, span, havePos);
                     if (r != null) netOk = true;
                     if (r != null) found.addAll(r);
@@ -223,7 +239,17 @@ final class PlaceFinder {
                 String all = (p.name == null ? "" : p.name) + " " + (p.district == null ? "" : p.district);
                 if (all.matches(hq) && all.matches(dq)) house = true;
             }
-            if (!house) note = "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте. Есть:";
+            if (!house) {
+                // only places of that microdistrict; «31Б», «18 мкр» for «11 мкр 47» are no help
+                List<Place> same = new ArrayList<Place>();
+                for (Place p : found) {
+                    String all = (p.name == null ? "" : p.name) + " " + (p.district == null ? "" : p.district);
+                    if (all.matches(dq)) same.add(p);
+                }
+                found.clear();
+                found.addAll(same);
+                note = "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте. Есть:";
+            }
         }
         // «анвар 14 микрорайон»: a name inside a district; if the district has none, the
         // nearest by name in the city, with its district and distance
@@ -253,7 +279,7 @@ final class PlaceFinder {
                 }
             }
         }
-        if (found.isEmpty() && havePos) {
+        if (found.isEmpty() && havePos && mdq == null) { // a house in a microdistrict: no look-alikes
             List<Place> l = loose(query, lat, lon);
             if (l != null) {
                 netOk = true;
@@ -262,7 +288,7 @@ final class PlaceFinder {
             }
         }
         boolean world = false;
-        if (found.isEmpty() && havePos && !local && worldVariants != null) {
+        if (found.isEmpty() && havePos && !local && worldVariants != null && mdq == null) {
             // last resort, never for a chosen start or city: anywhere (the glasses ask "далеко?")
             for (String v : worldVariants) {
                 List<Place> r = nominatim(v, lat, lon, 0, true);
@@ -275,6 +301,9 @@ final class PlaceFinder {
             }
         }
         worldVariants = null;
+        if (found.isEmpty() && mdFailed && mdq != null) {
+            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "Дома " + mdq[0] + " мкр не прочитались: сервер карты занят, попробуйте через минуту");
+        }
         if (found.isEmpty() && netOk && mdq != null) {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте");
         }
@@ -810,7 +839,9 @@ final class PlaceFinder {
             if (!nm.startsWith(st) && !translit(nm).startsWith(translit(st))) return null; // not that city
             String type = o.optString("type", "") + "/" + o.optString("addresstype", "");
             if (bigOnly && !type.matches(".*\\b(city|town)\\b.*")) return null;
-            return new double[] {Double.parseDouble(o.getString("lat")), Double.parseDouble(o.getString("lon"))};
+            // {lat, lon, importance, 1 = city or town}
+            return new double[] {Double.parseDouble(o.getString("lat")), Double.parseDouble(o.getString("lon")),
+                    o.optDouble("importance", 0), type.matches(".*\\b(city|town)\\b.*") ? 1 : 0};
         } catch (Exception e) {
             Log.i(TAG, "city «" + city + "»: " + e.getClass().getSimpleName());
             return null;

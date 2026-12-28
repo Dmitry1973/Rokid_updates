@@ -73,6 +73,11 @@ public final class TransitPlanner {
         /** One short line for the choice list. */
         public String label() {
             String time = depart != null ? "отпр. " + depart + " · " + minutes + "\u00a0мин" : "~" + minutes + "\u00a0мин";
+            if (depart != null) {
+                // timetable: the time first, so a long line name can't push it out of sight
+                return time + " · " + route.title() + (route2 != null ? " → " + route2.title() : "")
+                        + " · пешком " + Fmt.distance(walk1 + walkX + walk2);
+            }
             if (route2 != null) {
                 return route.title() + " → " + route2.title() + " · пересадка «" + route.name(to) + "» · " + time;
             }
