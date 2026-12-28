@@ -80,6 +80,29 @@ final class TransitData {
         return isBundled(key(lat, lon));
     }
 
+    /**
+     * An airport place (its point often lies on the airfield): the nearest shipped stop within
+     * 3 km named like a terminal, or null. Cars are routed to it too (the terminal road).
+     */
+    static double[] terminalStop(Context c, double lat, double lon) {
+        if (!covered(lat, lon)) return null;
+        List<TransitRoute> b = readBundled(c);
+        double best = 3000;
+        double[] out = null;
+        for (TransitRoute t : b) {
+            for (int i = 0; i < t.size(); i++) {
+                String n = t.names[i] == null ? "" : t.names[i].toLowerCase(Locale.ROOT);
+                if (!n.matches(".*(terminal|терминал|аэропорт|airport|hava liman|aeroport).*")) continue;
+                double d = kz.rokid.navshared.Geo.distance(lat, lon, t.lat(i), t.lon(i));
+                if (d < best) {
+                    best = d;
+                    out = new double[] {t.lat(i), t.lon(i)};
+                }
+            }
+        }
+        return out;
+    }
+
     static boolean isBundled(String k) {
         return BUNDLED_KEY.equals(k) || BUNDLED_EAST.equals(k);
     }
@@ -100,14 +123,57 @@ final class TransitData {
             // aapt may store a .gz raw resource unpacked
             boolean gz = n == 2 && (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b;
             java.io.InputStream src = gz ? new GZIPInputStream(bin) : bin;
-            bundled = TransitOsm.read(src);
+            List<TransitRoute> b = TransitOsm.read(src);
             src.close();
+            attachShapes(c, b);
+            bundled = b;
         } catch (Exception e) {
             Log.i(TAG, "bundled lines: " + e);
             bundled = new ArrayList<TransitRoute>();
         }
         Log.i(TAG, "bundled lines: " + bundled.size());
         return bundled;
+    }
+
+    private static volatile Map<Long, double[]> shapes;
+
+    /** Street geometry of the shipped lines (OSM way members), by relation id. */
+    private static synchronized Map<Long, double[]> shapes(Context c) {
+        if (shapes != null) return shapes;
+        Map<Long, double[]> m = new HashMap<Long, double[]>();
+        try {
+            java.io.BufferedInputStream bin = new java.io.BufferedInputStream(c.getResources().openRawResource(R.raw.transit_shapes), 65536);
+            bin.mark(4);
+            int b0 = bin.read(), b1 = bin.read();
+            bin.reset();
+            java.io.InputStream in = b0 == 0x1f && b1 == 0x8b ? new GZIPInputStream(bin, 65536) : bin;
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, "UTF-8"));
+            String line;
+            while ((line = r.readLine()) != null) {
+                int tab = line.indexOf('\t');
+                if (tab < 0) continue;
+                String[] pts = line.substring(tab + 1).split(";");
+                double[] ll = new double[pts.length * 2];
+                for (int i = 0; i < pts.length; i++) {
+                    int k = pts[i].indexOf(',');
+                    ll[2 * i] = Double.parseDouble(pts[i].substring(0, k));
+                    ll[2 * i + 1] = Double.parseDouble(pts[i].substring(k + 1));
+                }
+                m.put(Long.parseLong(line.substring(0, tab)), ll);
+            }
+            r.close();
+        } catch (Exception e) {
+            Log.i(TAG, "shapes: " + e);
+        }
+        Log.i(TAG, "line shapes: " + m.size());
+        shapes = m;
+        return m;
+    }
+
+    /** Lines follow their streets where the shipped shapes know them. */
+    private static void attachShapes(Context c, List<TransitRoute> rs) {
+        Map<Long, double[]> m = shapes(c);
+        for (TransitRoute t : rs) if (t.shape == null && t.id != 0) t.shape = m.get(t.id);
     }
 
     /** Marks a cell file written by a complete download of 0.6.5 or later (older files are ignored). */
@@ -215,6 +281,7 @@ final class TransitData {
             }
             List<TransitRoute> got = readFile(f);
             if (got == null) return base;
+            attachShapes(c, got);
             java.util.LinkedHashMap<Long, TransitRoute> m = new java.util.LinkedHashMap<Long, TransitRoute>();
             List<TransitRoute> noId = new ArrayList<TransitRoute>();
             for (TransitRoute t : base) if (t.id != 0) m.put(t.id, t); else noId.add(t);

@@ -330,12 +330,45 @@ final class NavView extends View {
         MapStore.Region r = store.region;
         // the phone sends the map of the 400 m cell around the stage; an older cell is not it
         if (r == null || Geo.distance(r.lat0, r.lon0, st.lat, st.lon) > 450) return false;
+        // stops of this trip as dots with names; zoom out until the stage, a named street and a
+        // stop close by (the change pair) are all in view: a stage is never an empty screen
+        int ns = 0;
+        for (kz.rokid.navshared.PreviewStages.Stage x : previewStages) if (x.stop.length() > 0) ns++;
+        double[] pts = new double[2 * ns];
+        String[] names = new String[ns];
+        int q = 0;
+        double ex = Geo.east(r.lat0, r.lon0, st.lon), ny = Geo.north(r.lat0, st.lat);
+        double need = 80;
+        for (kz.rokid.navshared.PreviewStages.Stage x : previewStages) {
+            if (x.stop.length() == 0) continue;
+            pts[2 * q] = x.lat;
+            pts[2 * q + 1] = x.lon;
+            names[q++] = x.stop;
+            double d = Geo.distance(st.lat, st.lon, x.lat, x.lon);
+            if (d > 1 && d < 700) need = Math.max(need, d);
+        }
+        renderer.stopPts = pts;
+        renderer.stopNames = names;
+        double street = 1e9;
+        for (MapStore.Shape sh : r.shapes) {
+            if (sh.f.kind != kz.rokid.navshared.MapFeature.STREET || sh.f.label == null) continue;
+            int[] xy = sh.f.xy;
+            for (int i = 0; i + 3 < xy.length; i += 2) {
+                street = Math.min(street, Geo.pointSegment(ex, ny, xy[i], xy[i + 1], xy[i + 2], xy[i + 3]));
+            }
+        }
+        if (street < 900) need = Math.max(need, street + 40);
+        float base = MapRenderer.zoomScale(mode == MODE_DRIVE, mode == MODE_DRIVE ? zoomDrive : zoomWalk);
+        renderer.scaleOverride = (float) Math.max(0.25, Math.min(base, 170 / need));
         int view = mapView == MapRenderer.VIEW_OFF ? MapRenderer.VIEW_TOP : mapView;
         double tiltDeg = tilt >= MapRenderer.TILTS.length ? MapRenderer.TILTS[1] : MapRenderer.TILTS[tilt];
         renderer.startLabel = "здесь";
         renderer.draw(c, store, view, st.lat, st.lon, st.heading, mode == MODE_DRIVE, MAP_TOP, true, houseNumbers,
                 mode == MODE_DRIVE ? zoomDrive : zoomWalk, false, tiltDeg, kz.rokid.navshared.HeadingFusion.SRC_COURSE);
         renderer.startLabel = "я";
+        renderer.scaleOverride = 0;
+        renderer.stopPts = new double[0];
+        renderer.stopNames = new String[0];
         return true;
     }
 

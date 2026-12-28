@@ -70,6 +70,8 @@ final class MapStore {
         final boolean agree;
         final double destLat;
         final double destLon;
+        /** Parts drawn dashed (metro, a walk not along streets), same origin; may be empty. */
+        int[][] dashed = new int[0][];
 
         Route(double lat0, double lon0, int[] xy, boolean agree, double destLat, double destLon) {
             this.lat0 = lat0;
@@ -130,8 +132,13 @@ final class MapStore {
                 // an older bridge sends no agreement flag: keep showing its line
                 boolean agree = !m.has(NavKeys.AGREE) || m.getBool(NavKeys.AGREE);
                 Route old = route;
-                route = new Route(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0)), xy,
+                Route nr = new Route(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0)), xy,
                         agree, dLat, dLon);
+                int dn = m.getInt("pdn", 0);
+                int[][] dp = new int[dn][];
+                for (int k = 0; k < dn; k++) dp[k] = MapFeature.decodePoints(m.get("pd" + k, ""));
+                nr.dashed = dp;
+                route = nr;
                 if (hasDest && (old == null || Double.isNaN(old.destLat)
                         || Geo.distance(old.destLat, old.destLon, dLat, dLon) > 20)) {
                     newDestAt = System.currentTimeMillis();

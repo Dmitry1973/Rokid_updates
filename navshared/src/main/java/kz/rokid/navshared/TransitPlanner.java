@@ -280,7 +280,7 @@ public final class TransitPlanner {
      * position (the exit stop counts as one). Uses the closest point on the stop line.
      */
     public static int stopsLeft(TransitRoute r, int from, int to, double lat, double lon) {
-        double[] line = r.line(from, to);
+        double[] line = r.straight(from, to); // vertices = stops
         double along = Polyline.project(line, lat, lon);
         double acc = 0;
         int passed = 0;

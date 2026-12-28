@@ -189,8 +189,13 @@ final class MapFetcher {
 
     /** Region for a 400 m cell from tiles, downloading missing tiles. Null on failure. Blocking. */
     Region load(String cellId) {
+        return load(cellId, RADIUS_M);
+    }
+
+    /** As {@link #load(String)} with another radius (the preview looks wider around a stage). */
+    Region load(String cellId, double radius) {
         double[] c = cellCenter(cellId);
-        List<long[]> tiles = tilesAround(c[0], c[1], RADIUS_M);
+        List<long[]> tiles = tilesAround(c[0], c[1], radius);
         Set<Long> seen = new HashSet<Long>();
         List<MapFeature> out = new ArrayList<MapFeature>();
         for (long[] t : tiles) {
@@ -211,6 +216,35 @@ final class MapFetcher {
         }
         status = "карта: " + out.size() + " объектов";
         return new Region(cellId, c[0], c[1], out);
+    }
+
+    /**
+     * Name of the street passing within {@code maxM} of a point, from tiles already on the phone
+     * (no download); null if none.
+     */
+    String streetName(double lat, double lon, double maxM) {
+        String best = null;
+        double bestD = maxM;
+        for (long[] t : tilesAround(lat, lon, maxM)) {
+            File f = tileFile(tileId(t[0], t[1]));
+            if (!f.exists()) continue;
+            double[] box = tileBox(t[0], t[1]);
+            int ox = (int) Math.round(Geo.east(lat, lon, (box[1] + box[3]) / 2));
+            int oy = (int) Math.round(Geo.north(lat, (box[0] + box[2]) / 2));
+            List<MapFeature> fs = new ArrayList<MapFeature>();
+            readTile(f, new HashSet<Long>(), fs, ox, oy);
+            for (MapFeature mf : fs) {
+                if (mf.kind != MapFeature.STREET || mf.label == null || mf.label.length() == 0) continue;
+                for (int i = 0; i + 3 < mf.xy.length; i += 2) {
+                    double d = Geo.pointSegment(0, 0, mf.xy[i], mf.xy[i + 1], mf.xy[i + 2], mf.xy[i + 3]);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = mf.label;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     // ---- downloads ------------------------------------------------------------------------

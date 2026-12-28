@@ -67,8 +67,9 @@ public final class TransitClosures {
         if (to - from < 1) return;
         String[] nm = new String[to - from + 1];
         System.arraycopy(r.names, from, nm, 0, nm.length);
-        TransitRoute p = new TransitRoute(r.ref, r.mode, r.to, r.intervalMin, r.line(from, to), nm);
+        TransitRoute p = new TransitRoute(r.ref, r.mode, r.to, r.intervalMin, r.straight(from, to), nm);
         p.id = r.id;
+        p.shape = r.shape; // its stops lie on the same streets
         out.add(p);
     }
 }

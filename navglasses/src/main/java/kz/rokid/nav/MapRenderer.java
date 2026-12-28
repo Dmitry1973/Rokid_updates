@@ -85,6 +85,11 @@ final class MapRenderer {
     float viewBottom = 640;
     /** Overview label of the start point: «я», or «старт» in a preview of a far start. */
     String startLabel = "я";
+    /** Preview: px per metre chosen by the view (0 = the zoom setting). */
+    float scaleOverride;
+    /** Preview: stops to mark (lat, lon pairs) and their names. */
+    double[] stopPts = new double[0];
+    String[] stopNames = new String[0];
 
     MapRenderer() {
         line.setStyle(Paint.Style.STROKE);
@@ -109,7 +114,7 @@ final class MapRenderer {
         double h = Math.toRadians(course < 0 ? 0 : course);
         cos = Math.cos(h);
         sin = Math.sin(h);
-        scale = zoomScale(drive, zoom);
+        scale = scaleOverride > 0 ? scaleOverride : zoomScale(drive, zoom);
         // 3D view: about the zoom's px/m near the "me" mark; zooming moves the camera closer
         double t = Math.toRadians(tiltDeg);
         sinT = Math.sin(t);
@@ -156,6 +161,20 @@ final class MapRenderer {
                     xy[i + 1] = Math.round(r.xy[i + 1] + oy);
                 }
                 drawShape(c, xy, false, GREEN, view == VIEW_TOP ? 7 : 5, 0);
+                for (int[] d : r.dashed) {
+                    int[] dxy = new int[d.length];
+                    for (int i = 0; i + 1 < d.length; i += 2) {
+                        dxy[i] = Math.round(d[i] + ox);
+                        dxy[i + 1] = Math.round(d[i + 1] + oy);
+                    }
+                    drawDashed(c, dxy, view == VIEW_TOP ? 7 : 5);
+                }
+            }
+            for (int sk = 0; sk + 1 < stopPts.length; sk += 2) {
+                float[] sp = screen((float) Geo.east(region.lat0, region.lon0, stopPts[sk + 1]),
+                        (float) Geo.north(region.lat0, stopPts[sk]), 0);
+                if (sp == null) continue;
+                drawStop(c, sp[0], sp[1], stopNames[sk / 2]);
             }
             if (r != null && !Double.isNaN(r.destLat)) {
                 float[] d = screen((float) Geo.east(region.lat0, region.lon0, r.destLon),
@@ -232,6 +251,41 @@ final class MapRenderer {
     }
 
     /** Draws a polyline (or closed ring); in forward view a building also gets roof and walls. */
+    /** A dashed route part: black over the solid line, then 14 m green dashes. */
+    private void drawDashed(Canvas c, int[] xy, float width) {
+        drawShape(c, xy, false, Color.BLACK, width + 2, 0);
+        for (int i = 0; i + 3 < xy.length; i += 2) {
+            float x0 = xy[i], y0 = xy[i + 1], x1 = xy[i + 2], y1 = xy[i + 3];
+            float len = (float) Math.hypot(x1 - x0, y1 - y0);
+            int steps = Math.max(1, (int) (len / 14));
+            for (int k = 0; k < steps; k += 2) {
+                float t0 = (float) k / steps, t1 = Math.min(1f, (float) (k + 1) / steps);
+                drawShape(c, new int[] {Math.round(x0 + (x1 - x0) * t0), Math.round(y0 + (y1 - y0) * t0),
+                        Math.round(x0 + (x1 - x0) * t1), Math.round(y0 + (y1 - y0) * t1)}, false, GREEN, width - 2, 0);
+            }
+        }
+    }
+
+    /** A stop: a ring with a dot and its name on a black patch. */
+    private void drawStop(Canvas c, float x, float y, String name) {
+        Paint p = new Paint();
+        p.setColor(Color.BLACK);
+        c.drawCircle(x, y, 12, p);
+        p.setColor(Color.rgb(140, 255, 140));
+        c.drawCircle(x, y, 8, p);
+        p.setColor(Color.BLACK);
+        c.drawCircle(x, y, 4, p);
+        if (name == null || name.length() == 0) return;
+        text.setTextSize(19);
+        float w = text.measureText(name);
+        float lx = Math.max(6, Math.min(474 - w, x + 26)); // clear of the "me" arrow at a stop stage
+        float ly = Math.max(top + 22, y - 14);
+        p.setColor(Color.BLACK);
+        c.drawRect(lx - 3, ly - 18, lx + w + 3, ly + 5, p);
+        text.setColor(Color.rgb(140, 255, 140));
+        c.drawText(name, lx, ly, text);
+    }
+
     private void drawShape(Canvas c, int[] xy, boolean closed, int color, float width, int h) {
         line.setColor(color);
         line.setStrokeWidth(width);
@@ -553,6 +607,21 @@ final class MapRenderer {
                         (float) (240 + (r.xy[i + 2] + ox - cxw) * sc), (float) (midY - (r.xy[i + 3] + oy - cyw) * sc),
                         this.line);
             }
+            for (int[] d : r.dashed) { // metro / straight walks: black gaps in the line
+                Paint gap = new Paint();
+                gap.setColor(Color.BLACK);
+                gap.setStrokeWidth(4);
+                for (int i = 0; i + 3 < d.length; i += 2) {
+                    float x0 = (float) (240 + (d[i] + ox - cxw) * sc), y0 = (float) (midY - (d[i + 1] + oy - cyw) * sc);
+                    float x1 = (float) (240 + (d[i + 2] + ox - cxw) * sc), y1 = (float) (midY - (d[i + 3] + oy - cyw) * sc);
+                    float len = (float) Math.hypot(x1 - x0, y1 - y0);
+                    int steps = Math.max(1, (int) (len / 8));
+                    for (int k = 1; k < steps; k += 2) {
+                        float t0 = (float) k / steps, t1 = Math.min(1f, (float) (k + 1) / steps);
+                        c.drawLine(x0 + (x1 - x0) * t0, y0 + (y1 - y0) * t0, x0 + (x1 - x0) * t1, y0 + (y1 - y0) * t1, gap);
+                    }
+                }
+            }
         } else {
             this.line.setStrokeWidth(2);
             int n = 14;
@@ -565,7 +634,9 @@ final class MapRenderer {
         drawFlag(c, fx, fy);
         text.setColor(GREEN);
         text.setTextSize(19);
-        c.drawText(startLabel, mx + 12, Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
+        float sw = text.measureText(startLabel);
+        float sx = mx + 12 + sw > 474 ? mx - 12 - sw : mx + 12; // never cut at the right edge
+        c.drawText(startLabel, Math.max(6, sx), Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
         // label on a black patch above the flag, on the side away from where the line arrives
         float lw = text.measureText("цель");
         float ax = fx, ay = fy;

@@ -450,10 +450,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final boolean shared = m.getBool(NavKeys.SHARED);
         final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
         final boolean coords = m.has(NavKeys.LAT);
-        final double lat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
-        final double lon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
+        double[] dfix = airportFix(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0)), name);
+        final double lat = dfix[0];
+        final double lon = dfix[1];
         endPreview(); // a new request replaces a preview on the glasses
         final int gen = ++routeGen; // answers for older requests are dropped
         resetDestLat = Double.NaN;
@@ -479,6 +480,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             pendingStartLon = Geo.fromE6(m.getInt(NavKeys.FROM_LON, 0));
             pendingStartName = m.get(NavKeys.FROM_NAME, "");
             named = true;
+        }
+        if (named) {
+            double[] sf = airportFix(pendingStartLat, pendingStartLon, pendingStartName);
+            pendingStartLat = sf[0];
+            pendingStartLon = sf[1];
         }
         pendingStartAt = 0;
         if (named) {
@@ -620,7 +626,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private long tripDoneAt;
 
     /** Finds direct lines (downloading the area's lines once) and offers them on the glasses. */
-    private void transitOptions(final String req, NavMessage m, final double dLat, final double dLon, final String name) {
+    private void transitOptions(final String req, NavMessage m, double dLat0, double dLon0, final String name) {
+        double[] dfix = airportFix(dLat0, dLon0, name);
+        final double dLat = dfix[0];
+        final double dLon = dfix[1];
         Location real = lastLocation;
         double sLat, sLon;
         String sName = "";
@@ -643,6 +652,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             sLon = here.getLongitude();
         }
         pendingStartAt = 0;
+        if (sName.length() > 0) {
+            double[] sf = airportFix(sLat, sLon, sName);
+            sLat = sf[0];
+            sLon = sf[1];
+        }
         // a named start near the real position is "here"; far (or no fix) = a still preview
         int d = kz.rokid.navshared.RunRule.decide(sLat, sLon, real == null ? Double.NaN : real.getLatitude(),
                 real == null ? Double.NaN : real.getLongitude(), real == null ? 0 : real.getTime(), System.currentTimeMillis());
@@ -715,24 +729,22 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             @Override
             public void run() {
                 kz.rokid.navshared.TransitRoute r = o.route;
-                double[] w1 = routeFetcher.fetch("foot", sLat, sLon, r.lat(o.from), r.lon(o.from), -1);
-                if (w1 == null) w1 = new double[] {sLat, sLon, r.lat(o.from), r.lon(o.from)};
+                // walks along streets (OSRM foot); without network a straight walk is dashed,
+                // and so is a metro ride (straight between stations); buses follow their streets
                 List<double[]> parts = new java.util.ArrayList<double[]>();
-                parts.add(w1);
-                parts.add(r.line(o.from, o.to));
+                List<double[]> dashed = new java.util.ArrayList<double[]>();
+                walkPart(parts, dashed, sLat, sLon, r.lat(o.from), r.lon(o.from));
+                ridePart(parts, dashed, r, o.from, o.to);
                 kz.rokid.navshared.TransitRoute last = r;
                 int lastStop = o.to;
                 if (o.change()) {
                     kz.rokid.navshared.TransitRoute r2 = o.route2;
-                    // the change walk is short (≤ 300 m): a straight line is enough
-                    parts.add(new double[] {r.lat(o.to), r.lon(o.to), r2.lat(o.from2), r2.lon(o.from2)});
-                    parts.add(r2.line(o.from2, o.to2));
+                    walkPart(parts, dashed, r.lat(o.to), r.lon(o.to), r2.lat(o.from2), r2.lon(o.from2));
+                    ridePart(parts, dashed, r2, o.from2, o.to2);
                     last = r2;
                     lastStop = o.to2;
                 }
-                double[] w2 = routeFetcher.fetch("foot", last.lat(lastStop), last.lon(lastStop), dLat, dLon, -1);
-                if (w2 == null) w2 = new double[] {last.lat(lastStop), last.lon(lastStop), dLat, dLon};
-                parts.add(w2);
+                walkPart(parts, dashed, last.lat(lastStop), last.lon(lastStop), dLat, dLon);
                 int len = 0;
                 for (double[] p : parts) len += p.length;
                 double[] line = new double[len];
@@ -741,6 +753,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     System.arraycopy(p, 0, line, at, p.length);
                     at += p.length;
                 }
+                dashedLine = line;
+                dashedParts = dashed;
                 if (preview) {
                     // far start: the trip as a still picture, nothing is guided
                     showPreview(req, line, sLat, sLon, dLat, dLon, o.label().split(" · ~")[0]
@@ -767,6 +781,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 sendNow();
             }
         });
+    }
+
+    /** Parts of {@link #dashedLine} drawn dashed on the glasses (metro, straight walks). */
+    private volatile double[] dashedLine;
+    private volatile List<double[]> dashedParts;
+
+    private void walkPart(List<double[]> parts, List<double[]> dashed, double aLat, double aLon, double bLat, double bLon) {
+        if (Geo.distance(aLat, aLon, bLat, bLon) < 15) return;
+        double[] w = routeFetcher.fetch("foot", aLat, aLon, bLat, bLon, -1);
+        if (w == null) {
+            w = new double[] {aLat, aLon, bLat, bLon};
+            dashed.add(w);
+        }
+        parts.add(w);
+    }
+
+    private static void ridePart(List<double[]> parts, List<double[]> dashed, kz.rokid.navshared.TransitRoute r, int from, int to) {
+        double[] l = r.line(from, to);
+        parts.add(l);
+        if (r.metro() || !r.hasShape()) dashed.add(l);
     }
 
     /** Two short lines for the glasses, spoken prompts once; the trip ends a minute after arrival. */
@@ -899,6 +933,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                         + ", ~" + Fmt.duration((int) Math.round(len / sp));
                 java.util.List<kz.rokid.navshared.PreviewStages.Stage> st =
                         kz.rokid.navshared.PreviewStages.forLine(r, sName, dName, "car".equals(rp));
+                // «Направо на <улица>»: the street the line takes, from the tiles on the phone
+                for (kz.rokid.navshared.PreviewStages.Stage x : st) {
+                    if (Double.isNaN(x.probeLat)) continue;
+                    String street = mapFetcher.streetName(x.probeLat, x.probeLon, 25);
+                    if (street == null && !Double.isNaN(x.probe2Lat)) street = mapFetcher.streetName(x.probe2Lat, x.probe2Lon, 25);
+                    if (street != null) x.label = x.label.replaceFirst(" · ", " на " + street + " · ");
+                }
                 showPreview(req, r, sLat, sLon, dLat, dLon, text, st, noFix ? "Просмотр: нет GPS" : "Просмотр: вы далеко от начала");
             }
         });
@@ -950,6 +991,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     private volatile double previewAtLat = Double.NaN, previewAtLon = Double.NaN;
+
+    /** An airport by name: its terminal stop instead of a point on the airfield (12-28, GYD). */
+    private double[] airportFix(double lat, double lon, String name) {
+        if (name == null || !PlaceFinder.airportQuery(name)) return new double[] {lat, lon};
+        double[] t = TransitData.terminalStop(getApplicationContext(), lat, lon);
+        if (t == null) return new double[] {lat, lon};
+        android.util.Log.i("NavRoute", "airport «" + name + "»: terminal stop " + Math.round(Geo.distance(lat, lon, t[0], t[1])) + " m away used");
+        return t;
+    }
     /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
     private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
     private volatile long resetAt, resetStopAt;
@@ -1463,7 +1513,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         String cell = MapFetcher.cellId(lat, lon);
         long now0 = System.currentTimeMillis();
         if (!cell.equals(sentCell) && (now0 - mapFailAt > 60000 || previewActive && now0 - mapFailAt > 8000)) {
-            MapFetcher.Region r = mapFetcher.load(cell);
+            MapFetcher.Region r = previewActive ? mapFetcher.load(cell, 1000) : mapFetcher.load(cell);
             if (r == null) {
                 mapFailAt = now0; // a preview retries after 8 s; the glasses say the map is missing
                 android.util.Log.i("NavMap", "map for " + (previewActive ? "preview" : "position") + " cell " + cell + " failed: " + mapFetcher.status);
@@ -2035,6 +2085,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             }
             m.put(NavKeys.LAT, Geo.e6(lat0)).put(NavKeys.LON, Geo.e6(lon0))
                     .put("p", MapFeature.encodePoints(MapFeature.simplify(xy, 1.0)));
+            List<double[]> dp = r == dashedLine ? dashedParts : null;
+            if (dp != null) {
+                m.put("pdn", dp.size());
+                for (int k = 0; k < dp.size(); k++) {
+                    double[] d = dp.get(k);
+                    double[] dxy = new double[d.length];
+                    for (int i = 0; i + 1 < d.length; i += 2) {
+                        dxy[i] = Geo.east(lat0, lon0, d[i + 1]);
+                        dxy[i + 1] = Geo.north(lat0, d[i]);
+                    }
+                    m.put("pd" + k, MapFeature.encodePoints(MapFeature.simplify(dxy, 1.0)));
+                }
+            }
         }
         return glasses.send(m);
     }

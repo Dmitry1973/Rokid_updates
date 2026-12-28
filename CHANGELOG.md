@@ -1,5 +1,19 @@
 # Changelog
 
+## Navigation 0.7.8 + Nav bridge 0.6.8 (2026-12-28)
+
+- Transit lines follow their streets: the way members of the 397 shipped route relations
+  (res/raw/transit_shapes) from the Geofabrik extract; stops are placed on the shape in order.
+  Metro rides and walks without a street route (no network) are drawn dashed.
+- Airports: a start or destination named as an airport goes to the nearest shipped stop named
+  like a terminal (GYD: «Terminal 1», 589 m from the geocoded point); cars are routed there too.
+- Preview stages: zoomed out until a named street and the paired stop are in view (map radius
+  1 km); stops of the trip as dots with names; turns name the street taken (tiles on the phone,
+  probes 60 m and 350 m after the turn); the finish is seen from before it; a start at the stop
+  itself is one stage. «старт» no longer cut at the screen edge.
+- tools/baku-data: the scripts that make the shipped Baku data from the extract.
+- Rollback pair: 0.6.11 / 0.5.28 as versionCode 61 / 62.
+
 ## Navigation 0.7.7 + Nav bridge 0.6.7 (2026-12-28)
 
 - Preview of a far start is a map, never a bare line: the whole route over main roads (shipped

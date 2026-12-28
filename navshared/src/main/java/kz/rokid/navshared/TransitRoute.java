@@ -51,8 +51,78 @@ public final class TransitRoute {
         return "Автобус " + r;
     }
 
-    /** Stops from..to as a line {lat, lon, …}. */
+    /** The line along its streets / tracks {lat, lon, …} (OSM way members), or null. */
+    public double[] shape;
+    private int[] stopSeg;
+    private double[] stopPt;
+
+    /** True when {@link #line} follows the streets (not straight from stop to stop). */
+    public boolean hasShape() {
+        return shape != null && shape.length >= 4 && placeStops();
+    }
+
+    /**
+     * Stops from..to as a line {lat, lon, …}: along the shape when there is one (each stop is
+     * placed on it in order, so a loop or a street driven twice is cut right), else straight
+     * from stop to stop.
+     */
     public double[] line(int from, int to) {
+        if (!hasShape()) return straight(from, to);
+        int a = stopSeg[from], b = stopSeg[to];
+        if (b < a) return straight(from, to);
+        double[] out = new double[(b - a + 2) * 2];
+        int k = 0;
+        out[k++] = stopPt[2 * from];
+        out[k++] = stopPt[2 * from + 1];
+        for (int i = a + 1; i <= b; i++) {
+            out[k++] = shape[2 * i];
+            out[k++] = shape[2 * i + 1];
+        }
+        out[k++] = stopPt[2 * to];
+        out[k++] = stopPt[2 * to + 1];
+        return out;
+    }
+
+    /** Places every stop on the shape, never going back; false if one is over 150 m away. */
+    private synchronized boolean placeStops() {
+        if (stopSeg != null) return stopSeg.length > 0;
+        int n = size(), segs = shape.length / 2 - 1;
+        int[] seg = new int[n];
+        double[] pt = new double[2 * n];
+        int from = 0;
+        for (int s = 0; s < n; s++) {
+            double la = lat(s), lo = lon(s);
+            int best = -1;
+            double bestD = Double.MAX_VALUE, bt = 0;
+            for (int i = from; i < segs; i++) {
+                double ax = Geo.east(la, lo, shape[2 * i + 1]), ay = Geo.north(la, shape[2 * i]);
+                double bx = Geo.east(la, lo, shape[2 * i + 3]), by = Geo.north(la, shape[2 * i + 2]);
+                double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+                double t = l2 == 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2));
+                double d = Math.hypot(ax + t * dx, ay + t * dy);
+                if (d < bestD) {
+                    bestD = d;
+                    best = i;
+                    bt = t;
+                }
+                if (bestD < 25 && d > 400) break; // the first close pass, not a later one
+            }
+            if (best < 0 || bestD > 150) {
+                stopSeg = new int[0];
+                return false;
+            }
+            seg[s] = best;
+            pt[2 * s] = shape[2 * best] + bt * (shape[2 * best + 2] - shape[2 * best]);
+            pt[2 * s + 1] = shape[2 * best + 1] + bt * (shape[2 * best + 3] - shape[2 * best + 1]);
+            from = best;
+        }
+        stopSeg = seg;
+        stopPt = pt;
+        return true;
+    }
+
+    /** Stops from..to, straight. */
+    public double[] straight(int from, int to) {
         double[] r = new double[(to - from + 1) * 2];
         System.arraycopy(stops, 2 * from, r, 0, r.length);
         return r;
