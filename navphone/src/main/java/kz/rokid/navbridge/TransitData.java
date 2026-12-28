@@ -171,6 +171,52 @@ final class TransitData {
     }
 
     /** Lines follow their streets where the shipped shapes know them. */
+    /**
+     * The streets of one line (its way members) from Overpass, for a line without a shipped
+     * shape (any city outside the shipped data). Blocking; false if offline or none.
+     */
+    static boolean fetchShape(TransitRoute r) {
+        if (r == null || r.id == 0 || r.shape != null && r.hasShape()) return r != null && r.hasShape();
+        long t0 = System.currentTimeMillis();
+        String json = MapFetcher.quickQuery("[out:json][timeout:25];rel(" + r.id + ");out body;way(r);out geom;");
+        if (json == null) return false;
+        try {
+            org.json.JSONArray els = new org.json.JSONObject(json).getJSONArray("elements");
+            Map<Long, double[]> geo = new HashMap<Long, double[]>();
+            org.json.JSONArray members = null;
+            for (int i = 0; i < els.length(); i++) {
+                org.json.JSONObject e = els.getJSONObject(i);
+                if ("relation".equals(e.optString("type"))) members = e.optJSONArray("members");
+                org.json.JSONArray g = e.optJSONArray("geometry");
+                if (!"way".equals(e.optString("type")) || g == null) continue;
+                double[] ll = new double[g.length() * 2];
+                for (int j = 0; j < g.length(); j++) {
+                    ll[2 * j] = g.getJSONObject(j).getDouble("lat");
+                    ll[2 * j + 1] = g.getJSONObject(j).getDouble("lon");
+                }
+                geo.put(e.getLong("id"), ll);
+            }
+            if (members == null) return false;
+            List<double[]> ways = new ArrayList<double[]>();
+            for (int i = 0; i < members.length(); i++) {
+                org.json.JSONObject m = members.getJSONObject(i);
+                String role = m.optString("role", "");
+                if (!"way".equals(m.optString("type")) || role.startsWith("platform") || role.equals("stop")) continue;
+                double[] w = geo.get(m.getLong("ref"));
+                if (w != null) ways.add(w);
+            }
+            r.shape = kz.rokid.navshared.RouteShape.chain(ways);
+            boolean ok = r.hasShape();
+            Log.i(TAG, "shape of line " + r.id + ": " + ways.size() + " ways, " + (ok ? "stops placed" : "unusable")
+                    + ", " + (System.currentTimeMillis() - t0) + " ms");
+            if (!ok) r.shape = null;
+            return ok;
+        } catch (Exception e) {
+            Log.i(TAG, "shape of line " + r.id + ": " + e);
+            return false;
+        }
+    }
+
     private static void attachShapes(Context c, List<TransitRoute> rs) {
         Map<Long, double[]> m = shapes(c);
         for (TransitRoute t : rs) if (t.shape == null && t.id != 0) t.shape = m.get(t.id);

@@ -687,17 +687,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             @Override
             public void run() {
                 NavMessage o = new NavMessage(NavMessage.TYPE_TRANSIT_OPTIONS).put(NavKeys.REQUEST, req);
-                if (!TransitData.covered(fsLat, fsLon) && !TransitData.covered(dLat, dLon)) {
-                    // own lines exist only for Baku (OSM has practically no routes in Aktau)
-                    String city = PlaceFinder.cityAt(dLat, dLon);
-                    transitOpts = new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>();
-                    o.put(NavKeys.COUNT, 0).put(NavKeys.NOTE, "Для " + (city.length() > 0 ? city : "этого места")
-                            + " маршрутов автобусов нет. Можно Google Карты");
-                    android.util.Log.i("NavTransit", "no own lines for «" + city + "», Google Maps offered");
-                    statusGuidance = "транспорт: своих линий здесь нет";
-                    glasses.send(o);
-                    return;
-                }
                 List<kz.rokid.navshared.TransitRoute> net = TransitData.around(getApplicationContext(), fsLat, fsLon, dLat, dLon);
                 List<kz.rokid.navshared.TransitPlanner.Option> opts = net == null
                         ? new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>()
@@ -705,8 +694,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 transitOpts = opts;
                 for (int i = 0; i < opts.size(); i++) o.put(NavKeys.optionLabel(i), opts.get(i).label());
                 o.put(NavKeys.COUNT, opts.size());
-                if (net == null) o.put(NavKeys.NOTE, "Нет данных о транспорте (нужен интернет)");
-                else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty() ? "Здесь в OSM нет линий транспорта"
+                String city = PlaceFinder.cityAt(dLat, dLon);
+                if (net == null) o.put(NavKeys.NOTE, "Нет данных о транспорте (нужен интернет). Можно пешком или на машине");
+                else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty()
+                        ? "Для " + (city.length() > 0 ? city : "этого места") + " в OSM нет линий транспорта. Можно пешком или на машине"
                         : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
                 else o.put(NavKeys.NOTE, "Время примерное: расписания нет");
                 android.util.Log.i("NavTransit", "options for «" + tdName + "»: " + opts.size()
@@ -778,6 +769,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static double[] transitLine(RouteFetcher rf, kz.rokid.navshared.TransitPlanner.Option o, double sLat, double sLon,
                                 double dLat, double dLon, List<double[]> dashed) {
         kz.rokid.navshared.TransitRoute r = o.route;
+        // lines downloaded for any city come without streets: fetch the chosen ones' ways now
+        if (!r.metro()) TransitData.fetchShape(r);
+        if (o.change() && !o.route2.metro()) TransitData.fetchShape(o.route2);
         List<double[]> parts = new java.util.ArrayList<double[]>();
         walkPart(rf, parts, dashed, sLat, sLon, r.lat(o.from), r.lon(o.from));
         ridePart(parts, dashed, r, o.from, o.to);
@@ -1009,9 +1003,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (!SHARE_REQUEST.equals(req)) showPreviewTrack(line, "Линия моста (не OsmAnd)");
         // every stage's map ahead, in order: stepping on never waits for the phone
         previewCells.clear();
-        for (kz.rokid.navshared.PreviewStages.Stage x : stages) {
+        previewStageList = stages;
+        // the first stages may download (anywhere); the rest go now only if their map is on the
+        // phone, else one stage ahead of where he looks (Overpass is not hammered for 24 cells)
+        for (int i = 0; i < stages.size(); i++) {
             if (!previewActive || gen0 != routeGen) break;
-            sendPreviewCell(x.lat, x.lon, false);
+            sendPreviewCell(stages.get(i).lat, stages.get(i).lon, false, i < 3);
         }
         android.util.Log.i("NavRoute", "preview shown: " + text);
     }
@@ -1042,10 +1039,42 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** An airport by name: its terminal stop instead of a point on the airfield (12-28, GYD). */
     private double[] airportFix(double lat, double lon, String name) {
         if (name == null || !PlaceFinder.airportQuery(name)) return new double[] {lat, lon};
-        double[] t = TransitData.terminalStop(getApplicationContext(), lat, lon);
+        double[] t = TransitData.terminalStop(getApplicationContext(), lat, lon); // shipped lines (offline)
+        String what = "terminal stop";
+        if (t == null) {
+            t = terminalBuilding(lat, lon); // any airport: OSM aeroway=terminal
+            what = "terminal building";
+        }
         if (t == null) return new double[] {lat, lon};
-        android.util.Log.i("NavRoute", "airport «" + name + "»: terminal stop " + Math.round(Geo.distance(lat, lon, t[0], t[1])) + " m away used");
+        android.util.Log.i("NavRoute", "airport «" + name + "»: " + what + " " + Math.round(Geo.distance(lat, lon, t[0], t[1])) + " m away used");
         return t;
+    }
+
+    /** The nearest OSM terminal (aeroway=terminal) within 4 km, or null (offline, none mapped). */
+    static double[] terminalBuilding(double lat, double lon) {
+        String json = MapFetcher.quickQuery(String.format(java.util.Locale.US,
+                "[out:json][timeout:20];nwr[\"aeroway\"=\"terminal\"](around:4000,%.5f,%.5f);out center 20;", lat, lon));
+        if (json == null) return null;
+        try {
+            org.json.JSONArray els = new org.json.JSONObject(json).getJSONArray("elements");
+            double[] best = null;
+            double bd = Double.MAX_VALUE;
+            for (int i = 0; i < els.length(); i++) {
+                org.json.JSONObject e = els.getJSONObject(i);
+                org.json.JSONObject c = e.optJSONObject("center");
+                double la = c != null ? c.optDouble("lat") : e.optDouble("lat");
+                double lo = c != null ? c.optDouble("lon") : e.optDouble("lon");
+                if (Double.isNaN(la) || Double.isNaN(lo)) continue;
+                double d = Geo.distance(lat, lon, la, lo);
+                if (d < bd) {
+                    bd = d;
+                    best = new double[] {la, lo};
+                }
+            }
+            return best;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
     /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
     private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
@@ -1347,6 +1376,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                         if (r != null) sendOverviewRoads(r, routeDestLat, routeDestLon);
                     } else {
                         sendPreviewCell(pLat, pLon, again);
+                        java.util.List<kz.rokid.navshared.PreviewStages.Stage> sl = previewStageList;
+                        for (int i = 0; i + 1 < sl.size(); i++) {
+                            if (Geo.distance(sl.get(i).lat, sl.get(i).lon, pLat, pLon) < 5) {
+                                sendPreviewCell(sl.get(i + 1).lat, sl.get(i + 1).lon, false); // the next one ahead
+                                break;
+                            }
+                        }
                     }
                 }
             });
@@ -1814,9 +1850,14 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** The map around a preview point (stage); map thread. */
     private void sendPreviewCell(double lat, double lon, boolean again) {
+        sendPreviewCell(lat, lon, again, true);
+    }
+
+    private void sendPreviewCell(double lat, double lon, boolean again, boolean download) {
         String cell = MapFetcher.cellId(lat, lon);
         if (!again && previewCells.contains(cell)) return;
-        MapFetcher.Region r = mapFetcher.load(cell, 1000);
+        MapFetcher.Region r = mapFetcher.load(cell, 1000, download);
+        if (r == null && !download) return; // not on the phone yet: fetched when he gets there
         if (r == null) {
             android.util.Log.i("NavMap", "preview cell " + cell + " failed: " + mapFetcher.status);
             statusMap = mapFetcher.status;
@@ -1846,6 +1887,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** OsmAnd's own route line, shared from OsmAnd while it navigates there; null if none. */
     private volatile double[] osmShared, osmSharedSent;
+    private volatile java.util.List<kz.rokid.navshared.PreviewStages.Stage> previewStageList =
+            new java.util.ArrayList<kz.rokid.navshared.PreviewStages.Stage>();
 
     /**
      * A route OsmAnd shared («Отправить на очки»). If OsmAnd is guiding him there from here, its

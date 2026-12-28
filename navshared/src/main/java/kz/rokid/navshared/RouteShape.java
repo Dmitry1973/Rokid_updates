@@ -96,4 +96,45 @@ public final class RouteShape {
         if (d < -180) d += 360;
         return d;
     }
+
+    /**
+     * A line from a route relation's ways in member order (each lat,lon,…), each turned to join
+     * the one before; gaps are bridged straight. Null if there are none.
+     */
+    public static double[] chain(java.util.List<double[]> ways) {
+        java.util.List<double[]> out = new java.util.ArrayList<double[]>();
+        for (int k = 0; k < ways.size(); k++) {
+            double[] w = ways.get(k);
+            if (w == null || w.length < 4) continue;
+            boolean flip;
+            if (out.isEmpty()) {
+                // the first way runs towards the second
+                double[] nx = k + 1 < ways.size() ? ways.get(k + 1) : null;
+                flip = nx != null && nx.length >= 4
+                        && Math.min(Geo.distance(w[0], w[1], nx[0], nx[1]), Geo.distance(w[0], w[1], nx[nx.length - 2], nx[nx.length - 1]))
+                        < Math.min(Geo.distance(w[w.length - 2], w[w.length - 1], nx[0], nx[1]),
+                        Geo.distance(w[w.length - 2], w[w.length - 1], nx[nx.length - 2], nx[nx.length - 1]));
+            } else {
+                double[] last = out.get(out.size() - 1);
+                flip = Geo.distance(last[0], last[1], w[w.length - 2], w[w.length - 1]) < Geo.distance(last[0], last[1], w[0], w[1]);
+            }
+            int n = w.length / 2;
+            for (int j = 0; j < n; j++) {
+                int q = flip ? n - 1 - j : j;
+                double[] p = {w[2 * q], w[2 * q + 1]};
+                if (!out.isEmpty() && j == 0) {
+                    double[] last = out.get(out.size() - 1);
+                    if (Geo.distance(last[0], last[1], p[0], p[1]) < 1) continue;
+                }
+                out.add(p);
+            }
+        }
+        if (out.size() < 2) return null;
+        double[] r = new double[out.size() * 2];
+        for (int i = 0; i < out.size(); i++) {
+            r[2 * i] = out.get(i)[0];
+            r[2 * i + 1] = out.get(i)[1];
+        }
+        return r;
+    }
 }

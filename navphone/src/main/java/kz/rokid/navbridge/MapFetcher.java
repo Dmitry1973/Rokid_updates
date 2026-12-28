@@ -194,6 +194,11 @@ final class MapFetcher {
 
     /** As {@link #load(String)} with another radius (the preview looks wider around a stage). */
     Region load(String cellId, double radius) {
+        return load(cellId, radius, true);
+    }
+
+    /** As above; without download, null unless every tile is on the phone already. */
+    Region load(String cellId, double radius, boolean download) {
         double[] c = cellCenter(cellId);
         List<long[]> tiles = tilesAround(c[0], c[1], radius);
         Set<Long> seen = new HashSet<Long>();
@@ -203,7 +208,8 @@ final class MapFetcher {
             File f = tileFile(id);
             boolean stale = f.exists() && !areas.isPinned(id)
                     && System.currentTimeMillis() - f.lastModified() > AUTO_TTL_MS;
-            if (!f.exists() || stale) {
+            if (!f.exists() && !download) return null;
+            if ((!f.exists() || stale) && download) {
                 status = "загружаю карту OSM…";
                 if (!downloadTiles(t[0], t[1], 1, null) && !f.exists()) return null;
             }
@@ -336,8 +342,13 @@ final class MapFetcher {
     static List<MapFeature> mainRoads(double latMin, double lonMin, double latMax, double lonMax,
                                       double lat0, double lon0) {
         String bbox = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f", latMin, lonMin, latMax, lonMax);
-        String json = quickQuery("[out:json][timeout:25];way[\"highway\"~\"^(motorway|trunk|primary|secondary"
-                + "|tertiary|unclassified|residential)(_link)?$\"](" + bbox + ");out geom;");
+        // a whole city needs no side streets, a trip between cities only the highways
+        double diag = Geo.distance(latMin, lonMin, latMax, lonMax);
+        String classes = diag < 8000 ? "motorway|trunk|primary|secondary|tertiary|unclassified|residential"
+                : diag < 30000 ? "motorway|trunk|primary|secondary|tertiary"
+                : diag < 120000 ? "motorway|trunk|primary" : "motorway|trunk";
+        double tol = Math.max(15, diag / 2000);
+        String json = query("[out:json][timeout:60];way[\"highway\"~\"^(" + classes + ")(_link)?$\"](" + bbox + ");out geom;", 70000);
         if (json == null) return null;
         try {
             List<MapFeature> out = new ArrayList<MapFeature>();
@@ -347,8 +358,8 @@ final class MapFetcher {
                     xy[i] = Geo.east(lat0, lon0, w.latLon[i + 1]);
                     xy[i + 1] = Geo.north(lat0, w.latLon[i]);
                 }
-                out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, 15)));
-                if (out.size() > 1500) break;
+                out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, tol)));
+                if (out.size() > 2500) break;
             }
             return out;
         } catch (Exception e) {

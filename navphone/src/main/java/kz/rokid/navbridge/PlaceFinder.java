@@ -61,6 +61,18 @@ final class PlaceFinder {
         query = query.replaceAll("(?iu)((?:гостиниц|отел|hotel)\\S*)\\s+и\\s*без(?=\\s|$)", "$1 ибис");
         String q = query.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
         String[] w = q.split(" ");
+        if (w.length == 1 && cityCandidate(w[0])) {
+            // a bare city name («Баку») is the city itself, not a ticket office named after it
+            double[] cc = cityCentre(w[0], true);
+            if (cc != null) {
+                String name = Character.toUpperCase(w[0].charAt(0)) + w[0].substring(1);
+                Log.i(TAG, "«" + q + "»: the city itself");
+                return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 1)
+                        .put(NavKeys.placeName(0), name).put(NavKeys.placeAddress(0), "город")
+                        .put(NavKeys.placeLat(0), Geo.e6(cc[0])).put(NavKeys.placeLon(0), Geo.e6(cc[1]))
+                        .put(NavKeys.placeDist(0), (lat == 0 && lon == 0) ? 0 : (int) Math.round(Geo.distance(lat, lon, cc[0], cc[1])));
+            }
+        }
         if (w.length >= 2 && !local && !(lat == 0 && lon == 0)) {
             for (int k : new int[] {w.length - 1, 0}) {
                 if (!cityCandidate(w[k])) continue;
@@ -745,6 +757,11 @@ final class PlaceFinder {
 
     /** Centre of a city or town by name (Nominatim, settlements only); null if unknown. */
     static double[] cityCentre(String city) {
+        return cityCentre(city, false);
+    }
+
+    /** {@code bigOnly}: a city or town only (a bare word must not turn into a village). */
+    static double[] cityCentre(String city, boolean bigOnly) {
         HttpURLConnection c = null;
         try {
             String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&featureType=settlement"
@@ -762,6 +779,8 @@ final class PlaceFinder {
             String st = city.toLowerCase(Locale.ROOT);
             st = st.length() > 4 ? st.substring(0, 4) : st;
             if (!nm.startsWith(st) && !translit(nm).startsWith(translit(st))) return null; // not that city
+            String type = o.optString("type", "") + "/" + o.optString("addresstype", "");
+            if (bigOnly && !type.matches(".*\\b(city|town)\\b.*")) return null;
             return new double[] {Double.parseDouble(o.getString("lat")), Double.parseDouble(o.getString("lon"))};
         } catch (Exception e) {
             Log.i(TAG, "city «" + city + "»: " + e.getClass().getSimpleName());
