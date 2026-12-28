@@ -70,6 +70,8 @@ final class VoiceRoute implements VoiceInput.Listener {
     final List<String> items = new ArrayList<String>();
     int sel;
     boolean listening;
+    /** First dialog row shown (a long message pages with swipes). */
+    int scroll;
 
     VoiceRoute(PhoneLink link, VoiceInput voice, Speaker speaker, Host host) {
         this.link = link;
@@ -133,17 +135,23 @@ final class VoiceRoute implements VoiceInput.Listener {
     void close() {
         stopAudio();
         state = IDLE;
-        host.voiceChanged();
+        changed();
     }
 
     // ---- ring -----------------------------------------------------------------------------
 
     void onWheel(int dir) {
+        if (items.isEmpty() && state != IDLE) {
+            // nothing to choose: a swipe pages a long message
+            scroll = Math.max(0, scroll + dir);
+            host.voiceChanged();
+            return;
+        }
         if (items.isEmpty() || (state != PICK && state != ASK_MODE && state != CONFIRM_FAR && state != ASK_FROM)) return;
         stopAudio();
         sel = (sel + dir + items.size()) % items.size();
         status = "нажмите, чтобы выбрать";
-        host.voiceChanged();
+        changed();
     }
 
     void onOk() {
@@ -227,7 +235,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             title = "Не нашёл, откуда: " + query;
             status = err != null ? err : "скажите иначе или выберите";
             sel = items.size() - 1;
-            host.voiceChanged();
+            changed();
             speaker.say("Не нашёл, откуда. Скажите иначе.", null);
             return;
         }
@@ -238,7 +246,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             items.add(AGAIN);
             sel = items.size() - 1;
             status = err != null ? err : "скажите адрес иначе";
-            host.voiceChanged();
+            changed();
             speaker.say("Не нашёл. Скажите иначе.", null);
             return;
         }
@@ -273,13 +281,13 @@ final class VoiceRoute implements VoiceInput.Listener {
         boolean ok = m.getBool(NavKeys.OK);
         title = ok ? "Маршрут построен" : "Не получилось";
         status = m.get(NavKeys.TEXT, "");
-        host.voiceChanged();
+        changed();
         speaker.say(ok ? "Маршрут построен" : "Не получилось", null);
         if (ok) {
             main.postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    if (state == RESULT) close();
+                    if (state == RESULT && status.length() <= 40) close(); // a long text waits for a tap
                 }
             }, 4000);
         }
@@ -315,7 +323,7 @@ final class VoiceRoute implements VoiceInput.Listener {
                 state = SEARCH;
                 title = "Ищу, откуда: " + text;
                 status = "телефон ищет…";
-                host.voiceChanged();
+                changed();
                 if (!link.send(new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text))) {
                     failed("Нет связи с телефоном");
                 }
@@ -327,7 +335,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             state = SEARCH;
             title = "Ищу: " + text;
             status = "телефон ищет адрес…";
-            host.voiceChanged();
+            changed();
             NavMessage f = new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text);
             if (from != null) f.put(NavKeys.FROM_LAT, from[2]).put(NavKeys.FROM_LON, from[3]);
             if (!link.send(f)) {
@@ -340,6 +348,8 @@ final class VoiceRoute implements VoiceInput.Listener {
             } else if (pickingFrom && VoiceWords.isHere(text)) {
                 fromHere("said");
             } else if (c >= 0) {
+                choosePlace(c);
+            } else if ((c = byName(text)) >= 0) {
                 choosePlace(c);
             } else {
                 retry("не понял: «" + text + "»", "Скажите да, или номер");
@@ -371,7 +381,7 @@ final class VoiceRoute implements VoiceInput.Listener {
                 if (++misses >= 2) {
                     status = message + " · нажмите: отсюда, или листайте";
                     sel = 0;
-                    host.voiceChanged();
+                    changed();
                 } else {
                     status = message;
                     askAndListen("Не расслышал. Откуда?");
@@ -381,7 +391,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         if (state == ASK_PLACE) {
             status = message + " · нажмите, чтобы повторить";
-            host.voiceChanged();
+            changed();
         } else if (state == PICK || state == ASK_MODE || state == CONFIRM_FAR) {
             retry(message, null);
         }
@@ -452,7 +462,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         title = MODE_ITEMS[i] + ": строю маршрут…";
         status = "";
-        host.voiceChanged();
+        changed();
         timedOut = false;
         final int attempt = ++goAttempt;
         go.put(NavKeys.REQUEST, String.valueOf(attempt));
@@ -478,7 +488,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         title = "Не получилось";
         status = why;
-        host.voiceChanged();
+        changed();
     }
 
     /** Wrong or no answer: ask once more, then leave the choice to the ring. */
@@ -486,17 +496,28 @@ final class VoiceRoute implements VoiceInput.Listener {
         status = why;
         if (++misses >= 2) {
             status = (why.isEmpty() ? "" : why + " · ") + "выберите листанием и нажатием";
-            host.voiceChanged();
+            changed();
             return;
         }
         if (prompt != null) askAndListen(prompt);
         else listenNow();
     }
 
+    private String shownTitle = "";
+
+    /** Redraw; a new question or message starts at its top. */
+    private void changed() {
+        if (!title.equals(shownTitle)) {
+            shownTitle = title;
+            scroll = 0;
+        }
+        host.voiceChanged();
+    }
+
     private void askAndListen(String prompt) {
         listening = false;
         lastPrompt = prompt;
-        host.voiceChanged();
+        changed();
         final int at = state;
         speaker.say(prompt, new Runnable() {
             @Override
@@ -517,7 +538,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         // only «Откуда» with "here" selected ends on short silence; other steps keep 6 s
         voice.noSpeechMs = state == ASK_FROM && sel == 0 ? FROM_SILENCE_MS : 6000;
         if (state == ASK_PLACE) status = "говорите…";
-        host.voiceChanged();
+        changed();
         voice.listen(this);
     }
 
@@ -525,6 +546,29 @@ final class VoiceRoute implements VoiceInput.Listener {
         speaker.stop();
         voice.cancel();
         listening = false;
+    }
+
+    /** "международный" → the one offered place whose name has that word (stem); -1 if none or several. */
+    private int byName(String text) {
+        int hit = -1;
+        for (String w : text.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е').split("[^\\p{L}\\p{N}]+")) {
+            if (w.length() < 4) continue;
+            String stem = w.length() > 6 ? w.substring(0, w.length() - 2) : w.substring(0, Math.min(w.length(), 5));
+            int found = -1, count = 0;
+            for (int i = 0; i < places.size(); i++) {
+                String name = (places.get(i)[0] + " " + places.get(i)[1]).toLowerCase(java.util.Locale.ROOT).replace('ё', 'е');
+                if (name.contains(stem)) {
+                    found = i;
+                    count++;
+                }
+            }
+            if (count == 1) {
+                if (hit >= 0 && hit != found) return -1; // words point to different places
+                hit = found;
+            }
+        }
+        if (hit >= 0) android.util.Log.i("NavVoice", "chosen by name: «" + text + "» → " + places.get(hit)[0]);
+        return hit;
     }
 
     private static int parse(String s) {

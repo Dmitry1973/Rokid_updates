@@ -123,7 +123,13 @@ final class NavView extends View {
         }
         if ((voice == null || !voice.isOpen()) && !menuOpen) drawBattery(c, now);
         if (note != null && now - noteAt < 5000 && !menuOpen && (voice == null || !voice.isOpen())) {
-            line(c, note, 84, 20, GREEN, false);
+            java.util.List<String> nl = breakLines(note, 22, 448, normal);
+            float ny = 84;
+            text.setColor(GREEN);
+            for (String l : nl) {
+                c.drawText(l, 16, ny, text);
+                ny += 28;
+            }
             postInvalidateDelayed(1000);
         }
         if (voice != null && voice.isOpen()) {
@@ -415,32 +421,90 @@ final class NavView extends View {
         return a + " · " + b;
     }
 
-    /** Voice route dialog: question, choices, status; ring hints at the bottom of the text block. */
+    /** Splits text into lines that fit the width; long words are broken, nothing is cut. */
+    private java.util.List<String> breakLines(String s, float size, float width, Typeface tf) {
+        text.setTypeface(tf);
+        text.setTextSize(size);
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        StringBuilder cur = new StringBuilder();
+        for (String w : s.trim().split("\\s+")) {
+            while (text.measureText(w) > width && w.length() > 1) {
+                // a word longer than a line: break it
+                int n = w.length();
+                while (n > 1 && text.measureText(w.substring(0, n)) > width) n--;
+                if (cur.length() > 0) {
+                    out.add(cur.toString());
+                    cur.setLength(0);
+                }
+                out.add(w.substring(0, n));
+                w = w.substring(n);
+            }
+            String next = cur.length() == 0 ? w : cur + " " + w;
+            if (text.measureText(next) <= width) {
+                cur.setLength(0);
+                cur.append(next);
+            } else {
+                out.add(cur.toString());
+                cur.setLength(0);
+                cur.append(w);
+            }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    /** Lines of the voice dialog that did not fit; a swipe pages them (VoiceRoute.scroll). */
+    int voiceOverflow;
+
+    /**
+     * Voice route dialog: question, choices, status, all wrapped (never cut); if it is taller
+     * than the screen, a swipe scrolls it (when there is nothing to choose).
+     */
     private void drawVoice(Canvas c) {
         header(c, "МАРШРУТ ГОЛОСОМ", voice.listening ? "● слушаю" : "");
-        text.setTypeface(bold);
-        text.setTextSize(fit(voice.title, 40, 448, bold));
-        text.setColor(GREEN);
-        c.drawText(voice.title, 16, 90, text);
-        float y = 140;
-        for (int i = 0; i < voice.items.size() && i < 5; i++) {
+        java.util.List<Object[]> rows = new java.util.ArrayList<Object[]>(); // text, size, color, bold, gapBefore
+        for (String l : breakLines(voice.title, 34, 448, bold)) rows.add(new Object[] {l, 34f, GREEN, true, 0f});
+        for (int i = 0; i < voice.items.size(); i++) {
             boolean sel = i == voice.sel;
-            String item = (sel ? "› " : "  ") + voice.items.get(i);
-            text.setTypeface(sel ? bold : normal);
-            text.setTextSize(fit(item, 30, 448, sel ? bold : normal));
-            text.setColor(sel ? GREEN : DIM);
-            c.drawText(item, 16, y, text);
-            y += 44;
+            java.util.List<String> ls = breakLines(voice.items.get(i), 28, 420, sel ? bold : normal);
+            for (int k = 0; k < ls.size(); k++) {
+                rows.add(new Object[] {(k == 0 ? (sel ? "› " : "  ") : "  ") + ls.get(k), 28f, sel ? GREEN : DIM, sel,
+                        k == 0 ? 10f : 0f});
+            }
         }
         if (voice.status != null && voice.status.length() > 0) {
-            wrap(c, voice.status, 16, y + 4, 24, DIM, 448, 2);
-            y += 64;
+            boolean first = true;
+            for (String l : breakLines(voice.status, 24, 448, normal)) {
+                rows.add(new Object[] {l, 24f, voice.items.isEmpty() ? GREEN : DIM, false, first ? 12f : 0f});
+                first = false;
+            }
         }
+        float top = 90, bottom = 600;
+        // how many rows fit from the scroll position
+        int start = Math.max(0, Math.min(voice.scroll, rows.size() - 1));
+        float y = top;
+        int shown = 0;
+        for (int i = start; i < rows.size(); i++) {
+            float size = (Float) rows.get(i)[1];
+            float gap = (Float) rows.get(i)[4];
+            if (y + gap > bottom) break;
+            text.setTypeface((Boolean) rows.get(i)[3] ? bold : normal);
+            text.setTextSize(size);
+            text.setColor((Integer) rows.get(i)[2]);
+            y += gap;
+            c.drawText((String) rows.get(i)[0], 16, y, text);
+            y += size * 1.3f;
+            shown++;
+        }
+        voiceOverflow = rows.size() - start - shown;
         text.setTypeface(normal);
         text.setTextSize(20);
         text.setColor(FAINT);
-        c.drawText(voice.items.isEmpty() ? "нажать — повторить · назад — отмена"
-                : "листать — выбор · нажать — да · назад — отмена", 16, y + 10, text);
+        String hint = voice.items.isEmpty() ? "нажать — закрыть · назад — отмена"
+                : "листать — выбор · нажать — да · назад — отмена";
+        if (voiceOverflow > 0 || start > 0) hint = (voiceOverflow > 0 ? "▼ листать — дальше · " : "▲ листать — назад · ")
+                + (voice.items.isEmpty() ? "нажать — закрыть" : "нажать — да");
+        c.drawText(hint, 16, Math.min(y + 14, 630), text);
     }
 
     private void drawMenu(Canvas c) {

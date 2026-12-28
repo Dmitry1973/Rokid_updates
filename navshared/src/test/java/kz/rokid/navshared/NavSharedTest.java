@@ -530,4 +530,17 @@ public class NavSharedTest {
                 AddressWords.fromTo("баку из аэропорта до гостиницы ирбис"));
         assertTrue(AddressWords.nominativeForms("девичьей башни").contains("девичья башня"));
     }
+
+    @Test
+    public void farOsmAndTurnDoesNotMatchANearTurnOfTheLine() {
+        // 12-28 log: OsmAnd's next turn 365.7 km away (its route from Aktau), the line turns at 85 m
+        double lat0 = 40.47, lon0 = 50.05;
+        double m = 1 / 111320.0, mLon = 1 / (111320.0 * Math.cos(Math.toRadians(lat0)));
+        double[] turning = {lat0, lon0, lat0 + 85 * m, lon0, lat0 + 85 * m, lon0 + 400 * mLon};
+        assertFalse(RouteShape.turnMatches(turning, lat0, lon0, 365700, 1, -1, 0));
+        assertFalse(RouteShape.turnMatches(turning, lat0, lon0, 24600, -1, -1, 0));
+        // a line straight for 2 km agrees with "no turn for 5 km"
+        double[] straight = {lat0, lon0, lat0 + 1000 * m, lon0, lat0 + 2000 * m, lon0};
+        assertTrue(RouteShape.turnMatches(straight, lat0, lon0, 5000, 1, -1, 0));
+    }
 }

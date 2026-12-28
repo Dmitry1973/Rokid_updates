@@ -68,8 +68,13 @@ public final class RouteShape {
         // metres must not decide which one is compared.
         boolean maybeLeg = off > 10 && t1Dist >= 0 && t1Dist <= off + 60;
         boolean t2Usable = maybeLeg && t2Side != 0 && t2Dist >= 0 && t2Dist <= 1000;
-        if (!t1Usable && !t2Usable) return true; // nothing to compare
         double[] t = firstTurn(r, lat, lon, 35);
+        if (t1Dist > 1000 && !maybeLeg) {
+            // OsmAnd goes on for over a kilometre without a turn: the line must not turn
+            // well before that (365 km vs a turn at 85 m was taken as a match)
+            return t == null || t[0] > 700;
+        }
+        if (!t1Usable && !t2Usable) return true; // nothing known to compare
         if (t == null) return false;
         if (t1Usable && same(t, t1Dist, t1Side)) return true;
         return t2Usable && same(t, t2Dist, t2Side);

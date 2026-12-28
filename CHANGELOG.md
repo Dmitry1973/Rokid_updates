@@ -1,5 +1,24 @@
 # Changelog
 
+## Navigation 0.6.11 + Nav bridge 0.5.27 (2026-12-28)
+Fixes from the failed Baku run (car, 11:38 local):
+- Old destination mix-up: a profile change queued a shared renewal with the previous (Aktau)
+  destination; it ran after the new route, built a 2079 km line, failed and wiped the good route.
+  Now every new route bumps a generation number, clears the old shared destination and drops
+  queued renewals for older routes; a failed renewal keeps a good line for the same destination;
+  a line longer than 4× the straight distance (min 5 km) is rejected.
+- Turn comparison: OsmAnd's next turn more than 1 km away (365.7 km, its route from Aktau) was
+  "nothing to compare" = match. Now the line must not turn before ~700 m then. Test added.
+- Trip from another start: OsmAnd refuses setLocation unless the bridge has OsmAnd's «Система»
+  permission group (off by default). The result is now checked: if refused, OsmAnd is not asked
+  for a route at all; the glasses get a preview on their own (our line, the run along it) and
+  none of OsmAnd's turns, distances or voice, with the message how to enable it. A failed start
+  ends trip mode at once.
+- «OsmAnd не начал маршрут» says «разблокируйте телефон» only when the phone is locked.
+- Glasses: the voice dialog wraps every title, place name and message (nothing is cut); a long
+  message pages with a temple swipe; a long result stays until a tap. Toasts wrap too.
+- Glasses: a place can be chosen by a word of its name («международный») when it fits one only.
+
 ## Navigation 0.6.10 + Nav bridge 0.5.26 (2026-12-28)
 - One phrase «(город) из X до Y» said in «Откуда?» now confirms the start X like the separate
   step (choices, «Моё местоположение»), then searches Y around it without asking «Куда?».
