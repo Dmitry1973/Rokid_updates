@@ -157,4 +157,57 @@ public final class AddressWords {
         }
         return b.toString();
     }
+
+    /**
+     * Likely nominative forms of a name said in the genitive ("девичьей башни" → "девичья башня",
+     * "приморского бульвара" → "приморский бульвар", "площади фонтанов" → "площадь фонтанов").
+     * Only the first two words change (the rest is usually a name in its own case). The input
+     * itself comes first; at most 4 forms.
+     */
+    public static java.util.List<String> nominativeForms(String s) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        out.add(s);
+        String[] w = s.split(" ");
+        if (w.length == 0) return out;
+        java.util.List<String> a = wordForms(w[0]);
+        java.util.List<String> b = w.length > 1 ? wordForms(w[1]) : java.util.Collections.singletonList("");
+        StringBuilder rest = new StringBuilder();
+        for (int i = 2; i < w.length; i++) rest.append(' ').append(w[i]);
+        for (String x : a) {
+            for (String y : b) {
+                String f = (x + (y.length() > 0 ? " " + y : "") + rest).trim();
+                if (!out.contains(f) && out.size() < 4) out.add(f);
+            }
+        }
+        return out;
+    }
+
+    private static java.util.List<String> wordForms(String w) {
+        java.util.List<String> f = new java.util.ArrayList<String>();
+        String n = nominative(w);
+        if (!n.equals(w)) {
+            f.add(n);
+            return f;
+        }
+        int l = w.length();
+        if (l >= 5 && w.matches(".*[а-я]")) {
+            if (w.endsWith("ьей")) f.add(w.substring(0, l - 3) + "ья");          // девичьей → девичья
+            else if (w.endsWith("ей")) f.add(w.substring(0, l - 2) + "яя");      // синей → синяя
+            else if (w.endsWith("ой")) f.add(w.substring(0, l - 2) + "ая");      // приморской → приморская
+            else if (w.endsWith("ого")) f.add(w.substring(0, l - 3) + (w.matches(".*[кгхжшчщ]ого") ? "ий" : "ый"));
+            else if (w.endsWith("его")) f.add(w.substring(0, l - 3) + "ий");
+            else if (w.endsWith("ии")) f.add(w.substring(0, l - 1) + "я");       // станции → станция
+            else if (w.endsWith("ни") || w.endsWith("ли") || w.endsWith("ри")) {
+                f.add(w.substring(0, l - 1) + "я");                              // башни → башня
+                f.add(w.substring(0, l - 1) + "ь");                              // площади-like
+            } else if (w.endsWith("ди") || w.endsWith("ти") || w.endsWith("си")) {
+                f.add(w.substring(0, l - 1) + "ь");                              // площади → площадь
+            } else if (w.endsWith("ы")) f.add(w.substring(0, l - 1) + "а");      // улицы → улица
+            else if (w.endsWith("ки") || w.endsWith("ги") || w.endsWith("хи")) f.add(w.substring(0, l - 1) + "а");
+            else if (w.endsWith("ея")) f.add(w.substring(0, l - 1) + "й");       // музея → музей
+            else if (w.endsWith("а") && !w.endsWith("ая")) f.add(w.substring(0, l - 1)); // бульвара → бульвар
+        }
+        if (f.isEmpty()) f.add(w);
+        return f;
+    }
 }

@@ -31,7 +31,14 @@ final class VoiceRoute implements VoiceInput.Listener {
     private int goAttempt;
     private boolean timedOut;
     private static final int IDLE = 0, ASK_PLACE = 1, SEARCH = 2, PICK = 3, ASK_MODE = 4, START = 5, RESULT = 6,
-            CONFIRM_FAR = 7;
+            CONFIRM_FAR = 7, ASK_FROM = 8;
+    private static final String HERE = "Моё местоположение";
+    private static final String SAY_FROM = "Сказать другое место";
+    /** Silence in «Откуда» = from here (Dmitry agreed 12-28: tap at once, ~5 s silence). */
+    private static final long FROM_SILENCE_MS = 5000;
+    /** Start chosen in «Откуда»; null = the current position. */
+    private String[] from;
+    private boolean pickingFrom;
     /** Places farther than this need an explicit "да". */
     private static final int FAR_M = 50000;
     private static final String[] MODE_ITEMS = {"Пешком", "На велосипеде", "На машине", "Транспорт"};
@@ -73,15 +80,40 @@ final class VoiceRoute implements VoiceInput.Listener {
         return state != IDLE;
     }
 
+    /** «Откуда?»: a tap or ~5 s of silence = from here; spoken words = another start. */
     void start() {
         stopAudio();
-        state = ASK_PLACE;
+        state = ASK_FROM;
+        from = null;
+        pickingFrom = false;
         misses = 0;
         places.clear();
-        title = "Куда?";
+        title = "Откуда?";
+        items.clear();
+        items.add(HERE);
+        items.add(SAY_FROM);
+        sel = 0;
+        shownAt = System.currentTimeMillis();
+        status = "нажмите: отсюда · или скажите место";
+        askAndListen("Откуда?");
+    }
+
+    private void askTo() {
+        stopAudio();
+        state = ASK_PLACE;
+        pickingFrom = false;
+        misses = 0;
+        places.clear();
+        title = from == null ? "Куда?" : "Куда? (от: " + from[0] + ")";
         items.clear();
         status = "";
         askAndListen("Куда?");
+    }
+
+    private void fromHere(String why) {
+        android.util.Log.i("NavVoice", "from: here (" + why + ")");
+        from = null;
+        askTo();
     }
 
     void close() {
@@ -93,7 +125,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     // ---- ring -----------------------------------------------------------------------------
 
     void onWheel(int dir) {
-        if (items.isEmpty() || (state != PICK && state != ASK_MODE && state != CONFIRM_FAR)) return;
+        if (items.isEmpty() || (state != PICK && state != ASK_MODE && state != CONFIRM_FAR && state != ASK_FROM)) return;
         stopAudio();
         sel = (sel + dir + items.size()) % items.size();
         status = "нажмите, чтобы выбрать";
@@ -101,19 +133,35 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     void onOk() {
-        if ((state == PICK || state == ASK_MODE || state == CONFIRM_FAR)
+        if ((state == PICK || state == ASK_MODE || state == CONFIRM_FAR || state == ASK_FROM)
                 && System.currentTimeMillis() - shownAt < STRAY_MS) {
             android.util.Log.i("NavVoice", "stray press ignored in state " + state);
             return;
         }
         android.util.Log.i("NavVoice", "press: state " + state + ", item " + sel);
         switch (state) {
+            case ASK_FROM:
+                if (sel == 1) {
+                    // say another place: listen again (silence no longer means "here")
+                    stopAudio();
+                    misses = 0;
+                    status = "говорите, откуда…";
+                    listenNow();
+                } else {
+                    stopAudio();
+                    fromHere("tap");
+                }
+                break;
             case ASK_PLACE:
                 if (!listening) start(); // retry after an error
                 break;
             case PICK:
                 stopAudio();
-                if (sel < items.size() && AGAIN.equals(items.get(sel))) start();
+                if (sel < items.size() && HERE.equals(items.get(sel))) fromHere("picked");
+                else if (sel < items.size() && AGAIN.equals(items.get(sel))) {
+                    if (pickingFrom) start();
+                    else askTo();
+                }
                 else if (sel < items.size() && OSMAND_ITEM.equals(items.get(sel))) choosePlace(places.size());
                 else choosePlace(sel);
                 break;
@@ -153,10 +201,22 @@ final class VoiceRoute implements VoiceInput.Listener {
             String city = p[1] == null || p[1].length() == 0 ? "" : " · " + p[1];
             items.add(p[0] + city + (d >= 0 ? " · " + Fmt.distance(d) : ""));
         }
+        if (pickingFrom) {
+            items.add(HERE);
+            if (places.isEmpty()) items.add(AGAIN);
+        }
         sel = 0;
         shownAt = System.currentTimeMillis();
         String err = m.get(NavKeys.ERROR);
         android.util.Log.i("NavVoice", "places for «" + query + "»: " + places.size() + (err != null ? ", " + err : ""));
+        if (places.isEmpty() && pickingFrom) {
+            title = "Не нашёл, откуда: " + query;
+            status = err != null ? err : "скажите иначе или выберите";
+            sel = items.size() - 1;
+            host.voiceChanged();
+            speaker.say("Не нашёл, откуда. Скажите иначе.", null);
+            return;
+        }
         if (places.isEmpty()) {
             // nothing to confirm: never preselect a route; OsmAnd's blind search only when offline
             title = "Не нашёл: " + query;
@@ -166,6 +226,11 @@ final class VoiceRoute implements VoiceInput.Listener {
             status = err != null ? err : "скажите адрес иначе";
             host.voiceChanged();
             speaker.say("Не нашёл. Скажите иначе.", null);
+            return;
+        }
+        if (pickingFrom) {
+            title = places.size() == 1 ? "Отсюда начать?" : "Откуда именно?";
+            askAndListen(places.size() == 1 ? places.get(0)[0] + ". Отсюда?" : "Нашёл " + places.size() + ". Какое?");
             return;
         }
         String nt = m.get(NavKeys.NOTE);
@@ -217,19 +282,45 @@ final class VoiceRoute implements VoiceInput.Listener {
             retry("", null);
             return;
         }
+        if (state == ASK_FROM) {
+            if (VoiceWords.isHere(text)) {
+                fromHere("said");
+                return;
+            }
+            if (kz.rokid.navshared.AddressWords.fromTo(text) != null) {
+                // the whole trip in one phrase ("из X до Y"): the phone takes both
+                from = null;
+                state = ASK_PLACE;
+            } else {
+                query = text;
+                pickingFrom = true;
+                state = SEARCH;
+                title = "Ищу, откуда: " + text;
+                status = "телефон ищет…";
+                host.voiceChanged();
+                if (!link.send(new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text))) {
+                    failed("Нет связи с телефоном");
+                }
+                return;
+            }
+        }
         if (state == ASK_PLACE) {
             query = text;
             state = SEARCH;
             title = "Ищу: " + text;
             status = "телефон ищет адрес…";
             host.voiceChanged();
-            if (!link.send(new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text))) {
+            NavMessage f = new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text);
+            if (from != null) f.put(NavKeys.FROM_LAT, from[2]).put(NavKeys.FROM_LON, from[3]);
+            if (!link.send(f)) {
                 failed("Нет связи с телефоном");
             }
         } else if (state == PICK) {
             int c = VoiceWords.parseChoice(text, places.size());
             if (c == VoiceWords.CANCEL) {
                 close();
+            } else if (pickingFrom && VoiceWords.isHere(text)) {
+                fromHere("said");
             } else if (c >= 0) {
                 choosePlace(c);
             } else {
@@ -253,6 +344,23 @@ final class VoiceRoute implements VoiceInput.Listener {
     @Override
     public void onVoiceError(String message) {
         listening = false;
+        if (state == ASK_FROM) {
+            if (!voice.hadSpeech && sel == 0) {
+                fromHere("silence");
+            } else {
+                // something was said but not understood: ask again, never take "here" silently
+                sel = 1;
+                if (++misses >= 2) {
+                    status = message + " · нажмите: отсюда, или листайте";
+                    sel = 0;
+                    host.voiceChanged();
+                } else {
+                    status = message;
+                    askAndListen("Не расслышал. Откуда?");
+                }
+            }
+            return;
+        }
         if (state == ASK_PLACE) {
             status = message + " · нажмите, чтобы повторить";
             host.voiceChanged();
@@ -264,6 +372,17 @@ final class VoiceRoute implements VoiceInput.Listener {
     // ---- steps ----------------------------------------------------------------------------
 
     private void choosePlace(int i) {
+        if (pickingFrom) {
+            if (i >= places.size()) {
+                fromHere("no start found");
+                return;
+            }
+            from = places.get(i);
+            android.util.Log.i("NavVoice", "from: " + from[0] + " " + from[2] + "," + from[3]);
+            places.clear();
+            askTo();
+            return;
+        }
         if (i >= places.size()) {
             // last item: let OsmAnd search the words itself
             places.clear();
@@ -320,6 +439,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         final int attempt = ++goAttempt;
         go.put(NavKeys.REQUEST, String.valueOf(attempt));
         go.put(NavKeys.SHARED, host.sharedRoute());
+        if (from != null) go.put(NavKeys.FROM_LAT, from[2]).put(NavKeys.FROM_LON, from[3]).put(NavKeys.FROM_NAME, from[0]);
         if (!link.send(go)) failed("Нет связи с телефоном");
         // the phone waits up to ~2 + 24 s for OsmAnd; a stale timer of an earlier attempt
         // must not fail this one
@@ -376,6 +496,8 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     private void listenNow() {
         listening = true;
+        // only «Откуда» with "here" selected ends on short silence; other steps keep 6 s
+        voice.noSpeechMs = state == ASK_FROM && sel == 0 ? FROM_SILENCE_MS : 6000;
         if (state == ASK_PLACE) status = "говорите…";
         host.voiceChanged();
         voice.listen(this);

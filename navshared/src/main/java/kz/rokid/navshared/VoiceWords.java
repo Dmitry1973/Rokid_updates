@@ -81,4 +81,11 @@ public final class VoiceWords {
         }
         return false;
     }
+
+    /** "отсюда", "с места", "моё местоположение", "здесь", "от меня" → the current position. */
+    public static boolean isHere(String text) {
+        if (text == null) return false;
+        String t = text.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е').replaceAll("[^а-яa-z ]", " ").trim();
+        return t.matches("(?:.*\\s)?(?:отсюда|здесь|тут|с места|от меня|мое местоположение|местоположение|где я|с текущего|текущее)(?:\\s.*)?");
+    }
 }

@@ -495,4 +495,39 @@ public class NavSharedTest {
         assertEquals(150, Polyline.project(r, lat0 + dLat + 10 / 111320.0, lon0 + dLon / 2), 2);
         assertEquals(0, Polyline.project(r, lat0 - dLat, lon0), 1);
     }
+
+    @Test
+    public void genitiveNamesGetNominativeForms() {
+        assertTrue(AddressWords.nominativeForms("девичьей башни").contains("девичья башня"));
+        assertTrue(AddressWords.nominativeForms("приморского бульвара").contains("приморский бульвар"));
+        assertTrue(AddressWords.nominativeForms("площади фонтанов").contains("площадь фонтанов"));
+        assertTrue(AddressWords.nominativeForms("старого города").contains("старый город"));
+        assertTrue(AddressWords.nominativeForms("приморской улицы").contains("приморская улица"));
+        assertEquals("девичьей башни", AddressWords.nominativeForms("девичьей башни").get(0));
+        assertTrue(AddressWords.nominativeForms("девичьей башни").size() <= 4);
+        assertEquals(1, AddressWords.nominativeForms("ибис").size());
+    }
+
+    @Test
+    public void hereWordsInTheFromStep() {
+        assertTrue(VoiceWords.isHere("отсюда"));
+        assertTrue(VoiceWords.isHere("Моё местоположение"));
+        assertTrue(VoiceWords.isHere("с места"));
+        assertTrue(VoiceWords.isHere("от меня"));
+        assertFalse(VoiceWords.isHere("аэропорт баку"));
+        assertFalse(VoiceWords.isHere("гостиница ибис"));
+        assertFalse(VoiceWords.isHere("тутовник"));
+    }
+
+    @Test
+    public void airportToIbisAsHeSaysIt() {
+        // two steps: «Откуда» = "аэропорт баку", «Куда» = "гостиница ирбис" (misheard Ibis)
+        assertFalse(VoiceWords.isHere("аэропорт баку"));
+        assertNull(AddressWords.fromTo("аэропорт баку"));
+        assertNull(AddressWords.fromTo("гостиница ирбис"));
+        // one phrase still works
+        assertArrayEquals(new String[] {"аэропорт", "гостиница ирбис", "баку"},
+                AddressWords.fromTo("баку из аэропорта до гостиницы ирбис"));
+        assertTrue(AddressWords.nominativeForms("девичьей башни").contains("девичья башня"));
+    }
 }

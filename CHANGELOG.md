@@ -1,5 +1,26 @@
 # Changelog
 
+## Navigation 0.6.9 + Nav bridge 0.5.25 (2026-12-28)
+- Voice route has a separate «Откуда?» step first (Dmitry's request). «Моё местоположение» is
+  preselected: a tap, «отсюда», or ~5 s of silence takes the current position at once; spoken
+  words are searched and shown for confirmation (with «Моё местоположение» as a choice). Speech
+  that was heard but not understood is asked again, never silently taken as "here". Then
+  «Куда?» searches around the chosen start; the trip runs from there as in 0.5.23. The one-phrase
+  «из X до Y» still works.
+- Search fixes from replays on the real services:
+  - a city word in the query («аэропорт баку») moves the search to that city, asks
+    "<place> <city>" first and keeps Nominatim's order (GYD, not an airfield nearer the centre);
+  - around a chosen start or city the world-wide span is never used (it found Russian hotels
+    «Ирбис»); loose search runs instead (finds Ibis for «ирбис»); world-wide is the last resort
+    for plain searches only, after loose;
+  - hotel words are synonyms (отель/гостиница) and only tourism objects count for them, in
+    Nominatim and in the loose search (no park «İbis Otel», no street «Ибиша Маммадова»);
+  - names in the genitive also get nominative forms with the adjective changed
+    (девичьей башни → девичья башня, приморского бульвара → приморский бульвар);
+  - Nominatim results that are only a city/district the query did not name are dropped (the
+    centre of Aktau for an unknown place); the phone geocoder rejects locality-only results and
+    runs only for queries with a house number.
+
 ## Nav bridge 0.5.24 (2026-12-28)
 - From-to phrases as spoken: «баку из аэропорта до гостиницы ибис» found nothing in 0.5.23 (the
   parser wanted «от» at the very start). Now: «от/из/с X до/к Y», «до Y от X», «из X в/на Y»;

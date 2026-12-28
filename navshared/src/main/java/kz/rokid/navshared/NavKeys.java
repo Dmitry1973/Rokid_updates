@@ -56,6 +56,10 @@ public final class NavKeys {
     public static final String AGREE = "ag";
     /** Route message: OsmAnd's destination, E6. */
     public static final String DEST_LAT = "dla";
+    /** Start of a route from another place («Откуда»): in find (search around it) and go. */
+    public static final String FROM_LAT = "fla";
+    public static final String FROM_LON = "flo";
+    public static final String FROM_NAME = "fnm";
     public static final String DEST_LON = "dlo";
     /** Go: 1 = one shared route (the bridge's line is handed to OsmAnd as a GPX track). */
     public static final String SHARED = "gx";
