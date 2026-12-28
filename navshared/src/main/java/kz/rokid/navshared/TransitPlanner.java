@@ -49,6 +49,18 @@ public final class TransitPlanner {
             this.minutes = minutes;
         }
 
+        /** Departure of the first ride by timetable ("17:45", local time there); null = no timetable. */
+        public String depart;
+
+        /** An option from a timetable planner (Transitous); ride metres and minutes as given. */
+        public static Option of(TransitRoute route, TransitRoute route2, int walk1, int walkX, int walk2, int ride,
+                                int minutes, String depart) {
+            Option o = new Option(route, 0, route.size() - 1, route2, 0, route2 == null ? 0 : route2.size() - 1,
+                    walk1, walkX, walk2, ride, minutes);
+            o.depart = depart;
+            return o;
+        }
+
         public boolean change() {
             return route2 != null;
         }
@@ -60,10 +72,11 @@ public final class TransitPlanner {
 
         /** One short line for the choice list. */
         public String label() {
+            String time = depart != null ? "отпр. " + depart + " · " + minutes + "\u00a0мин" : "~" + minutes + "\u00a0мин";
             if (route2 != null) {
-                return route.title() + " → " + route2.title() + " · пересадка «" + route.name(to) + "» · ~" + minutes + "\u00a0мин";
+                return route.title() + " → " + route2.title() + " · пересадка «" + route.name(to) + "» · " + time;
             }
-            return route.title() + (route.to.isEmpty() ? "" : " → " + route.to) + " · ~" + minutes + " мин · пешком "
+            return route.title() + (route.to.isEmpty() ? "" : " → " + route.to) + " · " + time + " · пешком "
                     + Fmt.distance(walk1 + walk2);
         }
     }

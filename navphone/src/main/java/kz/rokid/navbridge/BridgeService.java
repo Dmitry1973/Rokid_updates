@@ -741,10 +741,20 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             @Override
             public void run() {
                 NavMessage o = new NavMessage(NavMessage.TYPE_TRANSIT_OPTIONS).put(NavKeys.REQUEST, req);
-                List<kz.rokid.navshared.TransitRoute> net = TransitData.around(getApplicationContext(), fsLat, fsLon, dLat, dLon);
-                List<kz.rokid.navshared.TransitPlanner.Option> opts = net == null
-                        ? new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>()
-                        : kz.rokid.navshared.TransitPlanner.plan(net, fsLat, fsLon, dLat, dLon, 3);
+                // timetable plans from Transitous first (any city it covers); our OSM lines
+                // (shipped Baku lines offline, Overpass elsewhere) when it has none or is offline
+                List<kz.rokid.navshared.TransitPlanner.Option> tt = TransitData.transitous(fsLat, fsLon, dLat, dLon, userAgent());
+                List<kz.rokid.navshared.TransitRoute> net = null;
+                List<kz.rokid.navshared.TransitPlanner.Option> opts;
+                if (tt != null && !tt.isEmpty()) {
+                    opts = tt;
+                    net = new java.util.ArrayList<kz.rokid.navshared.TransitRoute>();
+                } else {
+                    net = TransitData.around(getApplicationContext(), fsLat, fsLon, dLat, dLon);
+                    opts = net == null
+                            ? new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>()
+                            : kz.rokid.navshared.TransitPlanner.plan(net, fsLat, fsLon, dLat, dLon, 3);
+                }
                 transitOpts = opts;
                 for (int i = 0; i < opts.size(); i++) o.put(NavKeys.optionLabel(i), opts.get(i).label());
                 o.put(NavKeys.COUNT, opts.size());
@@ -753,9 +763,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty()
                         ? "Для " + (city.length() > 0 ? city : "этого места") + " в OSM нет линий транспорта. Можно пешком или на машине"
                         : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
+                else if (tt != null && !tt.isEmpty()) o.put(NavKeys.NOTE, kz.rokid.navshared.Transitous.CREDIT);
                 else o.put(NavKeys.NOTE, "Время примерное: расписания нет");
                 android.util.Log.i("NavTransit", "options for «" + tdName + "»: " + opts.size()
-                        + (net == null ? " (no data)" : " from " + net.size() + " lines"));
+                        + (tt != null && !tt.isEmpty() ? " from Transitous" : net == null ? " (no data)" : " from " + net.size() + " OSM lines"));
                 statusGuidance = "транспорт: вариантов " + opts.size();
                 glasses.send(o);
             }
@@ -774,6 +785,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         boolean offline = e.contains("нет интернета");
         if (busy && !offline) return what + ": серверы данных заняты, попробуйте через пару минут";
         return what + " (нужен интернет)";
+    }
+
+    /** «RokidNavBridge/0.6.15 (+repository page)»: Transitous asks for the app, version and a contact. */
+    private String userAgent() {
+        String v = "?";
+        try {
+            v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+            // keep "?"
+        }
+        return "RokidNavBridge/" + v + " (+https://github.com/Dmitry1973/Rokid_updates)";
     }
 
     /** The glasses chose a line (or Google Maps = -1). */

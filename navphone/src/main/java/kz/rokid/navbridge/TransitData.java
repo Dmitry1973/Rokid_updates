@@ -175,6 +175,43 @@ final class TransitData {
      * The streets of one line (its way members) from Overpass, for a line without a shipped
      * shape (any city outside the shipped data). Blocking; false if offline or none.
      */
+    /**
+     * Timetable options from Transitous (one request, 20 s at most); null when it can't be asked
+     * or failed, empty when it has no trip with one ride or one change.
+     */
+    static java.util.List<kz.rokid.navshared.TransitPlanner.Option> transitous(double sLat, double sLon,
+            double dLat, double dLon, String userAgent) {
+        long t0 = System.currentTimeMillis();
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(kz.rokid.navshared.Transitous.url(sLat, sLon, dLat, dLon)).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("User-Agent", userAgent);
+            c.setRequestProperty("Accept", "application/json");
+            int code = c.getResponseCode();
+            if (code != 200) {
+                android.util.Log.i("NavTransit", "transitous: HTTP " + code + " in " + (System.currentTimeMillis() - t0) + " ms");
+                return null;
+            }
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            java.util.List<kz.rokid.navshared.TransitPlanner.Option> o =
+                    kz.rokid.navshared.Transitous.parse(new String(bo.toByteArray(), "UTF-8"), 3);
+            android.util.Log.i("NavTransit", "transitous: " + o.size() + " options, " + bo.size() / 1024 + " KB in "
+                    + (System.currentTimeMillis() - t0) + " ms");
+            return o;
+        } catch (Exception e) {
+            android.util.Log.i("NavTransit", "transitous failed: " + e);
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     static boolean fetchShape(TransitRoute r) {
         if (r == null || r.id == 0 || r.shape != null && r.hasShape()) return r != null && r.hasShape();
         long t0 = System.currentTimeMillis();

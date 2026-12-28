@@ -1,5 +1,15 @@
 # Changelog
 
+## Nav bridge 0.6.15 (2026-12-28; glasses stay 0.7.14)
+
+- Public transport by timetable from [Transitous](https://transitous.org) (MOTIS `/api/v5/plan`)
+  in any city it covers: trips with one ride or one change, departure time in the list, stops
+  and the line's real shape. One request per transit search, User-Agent with the app version and
+  this repository as contact; the glasses note and the bridge screen credit Transitous and link
+  its sources page. Our OSM lines (shipped Baku lines offline, Overpass elsewhere) are the
+  fallback when Transitous has no trip or can't be reached.
+- Rollback: bridge vc 89 (glasses rollback vc 85 still above 0.7.14).
+
 ## Navigation 0.7.14 + Nav bridge 0.6.14 (2026-12-28)
 
 - Map servers that refused (429/503/504, refused, no answer) are not asked at all while they

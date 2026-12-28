@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
 
         // public transport lines (OSM) live on the phone only; show their size, allow deleting
         transitInfo = label("");
+        transitInfo.setAutoLinkMask(android.text.util.Linkify.WEB_URLS); // the Transitous sources link opens
         root.addView(transitInfo);
         transitGet = new Button(this);
         transitGet.setText("Обновить линии Баку из OSM (~10 МБ трафика, лучше по Wi-Fi)");
@@ -244,6 +245,7 @@ public class MainActivity extends Activity {
         transitInfo.setText("Транспорт (линии OSM, только на телефоне): "
                 + (b == 0 ? "скачанных обновлений нет" : "скачано " + (b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0)))
                 + "\n" + TransitData.dataInfo(this)
+                + "\nРасписания (сначала, если есть сеть): Transitous, источники данных: " + kz.rokid.navshared.Transitous.SOURCES
                 + (st.length() > 0 ? "\n" + st : ""));
     }
 

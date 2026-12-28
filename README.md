@@ -85,4 +85,6 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
   [Rokid ZOOM IN CAMERA](https://github.com/ksuzukigh/rokid-zoom-in-camera) © 2026 Keiichi Suzuki.
 - Map and public transport data in Navigation: ©
   [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
+- Public transport timetables in Navigation (any city it covers): [Transitous](https://transitous.org),
+  see its [data sources](https://transitous.org/sources/); the bridge asks it once per transit search.
 - Not affiliated with Rokid or OsmAnd.
