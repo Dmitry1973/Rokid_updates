@@ -1,5 +1,11 @@
 # Changelog
 
+## Navigation 0.6.10 + Nav bridge 0.5.26 (2026-12-28)
+- One phrase «(город) из X до Y» said in «Откуда?» now confirms the start X like the separate
+  step (choices, «Моё местоположение»), then searches Y around it without asking «Куда?».
+- With a named city the first Nominatim box is ±0.30° (GYD lies outside ±0.15° of central Baku);
+  for airport words only aeroway objects count (no motorway «Aeroport yolu», no fuel station).
+
 ## Navigation 0.6.9 + Nav bridge 0.5.25 (2026-12-28)
 - Voice route has a separate «Откуда?» step first (Dmitry's request). «Моё местоположение» is
   preselected: a tap, «отсюда», or ~5 s of silence takes the current position at once; spoken

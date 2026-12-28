@@ -39,6 +39,8 @@ final class VoiceRoute implements VoiceInput.Listener {
     /** Start chosen in «Откуда»; null = the current position. */
     private String[] from;
     private boolean pickingFrom;
+    /** "из X до Y" said in «Откуда»: Y is searched by itself once X is confirmed. */
+    private String pendingTo;
     /** Places farther than this need an explicit "да". */
     private static final int FAR_M = 50000;
     private static final String[] MODE_ITEMS = {"Пешком", "На велосипеде", "На машине", "Транспорт"};
@@ -86,6 +88,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         state = ASK_FROM;
         from = null;
         pickingFrom = false;
+        pendingTo = null;
         misses = 0;
         places.clear();
         title = "Откуда?";
@@ -100,6 +103,17 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     private void askTo() {
         stopAudio();
+        if (pendingTo != null) {
+            // said already in the one phrase: search it now
+            String to = pendingTo;
+            pendingTo = null;
+            pickingFrom = false;
+            places.clear();
+            items.clear();
+            state = ASK_PLACE;
+            onHeard(to);
+            return;
+        }
         state = ASK_PLACE;
         pickingFrom = false;
         misses = 0;
@@ -287,11 +301,15 @@ final class VoiceRoute implements VoiceInput.Listener {
                 fromHere("said");
                 return;
             }
-            if (kz.rokid.navshared.AddressWords.fromTo(text) != null) {
-                // the whole trip in one phrase ("из X до Y"): the phone takes both
-                from = null;
-                state = ASK_PLACE;
-            } else {
+            String[] ft = kz.rokid.navshared.AddressWords.fromTo(text);
+            if (ft != null) {
+                // the whole trip in one phrase ("из X до Y"): confirm X like a spoken start,
+                // then Y is searched around it without asking «Куда?»
+                pendingTo = ft[1];
+                text = ft[2].length() > 0 ? ft[0] + " " + ft[2] : ft[0];
+                android.util.Log.i("NavVoice", "one phrase: from «" + text + "», to «" + pendingTo + "»");
+            }
+            {
                 query = text;
                 pickingFrom = true;
                 state = SEARCH;

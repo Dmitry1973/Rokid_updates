@@ -82,6 +82,10 @@ final class PlaceFinder {
                 && !w.matches(".*(ый|ий|ой|ая|ого|его|ей|ые|ых)$");
     }
 
+    static boolean airportQuery(String q) {
+        return q.toLowerCase(Locale.ROOT).matches(".*(аэропорт|airport|aeroport|hava liman).*");
+    }
+
     static boolean hotelQuery(String q) {
         return q.toLowerCase(Locale.ROOT).matches(".*(отел|гостиниц|hotel|хостел|hostel).*");
     }
@@ -132,7 +136,8 @@ final class PlaceFinder {
                 variants.clear();
                 variants.addAll(keep.subList(0, 8));
             }
-            double[] spans = havePos ? new double[] {0.15, 1.5} : new double[] {0};
+            // a named city: its airport, port or station can lie 20+ km from the centre
+            double[] spans = !havePos ? new double[] {0} : city != null ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
             for (double span : spans) {
                 if (!found.isEmpty()) break;
                 for (String v : variants) {
@@ -413,6 +418,10 @@ final class PlaceFinder {
             List<Place> out = new ArrayList<Place>();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
+                if (airportQuery(query) && !"aeroway".equals(o.optString("category", o.optString("class", "")))) {
+                    Log.i(TAG, "nominatim «" + query + "»: not an airport «" + o.optString("name") + "» dropped");
+                    continue;
+                }
                 if (hotelQuery(query) && !"tourism".equals(o.optString("category", o.optString("class", "")))) {
                     Log.i(TAG, "nominatim «" + query + "»: not a hotel «" + o.optString("name") + "» dropped");
                     continue;
