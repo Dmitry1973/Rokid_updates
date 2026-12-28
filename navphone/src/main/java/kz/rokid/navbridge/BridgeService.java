@@ -1154,6 +1154,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
     private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
     private boolean osmPlanLogged;
+    private boolean resetLogged;
     private volatile long resetAt, resetStopAt;
 
     private void resetRoute(String why) {
@@ -1170,6 +1171,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         routeGen++;
         pjobs.close();
         resetAt = System.currentTimeMillis();
+        resetLogged = false;
         if (!Double.isNaN(destLat)) {
             resetDestLat = destLat;
             resetDestLon = destLon;
@@ -1297,6 +1299,25 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 } else {
                     osmPlanLogged = false;
                 }
+                if (!Double.isNaN(resetDestLat) && (!(dest instanceof ALatLon)
+                        || Geo.distance(resetDestLat, resetDestLon, ((ALatLon) dest).getLatitude(), ((ALatLon) dest).getLongitude()) >= 50)) {
+                    // the reset route is gone from OsmAnd (or another one came): a new start of
+                    // the same place later is his new route and must show
+                    android.util.Log.i("NavRoute", "reset destination gone from OsmAnd: no longer ignored");
+                    resetDestLat = Double.NaN;
+                    resetDestLon = Double.NaN;
+                }
+                if (pressedLine != null && dest instanceof ALatLon) {
+                    double pa = ((ALatLon) dest).getLatitude(), po = ((ALatLon) dest).getLongitude();
+                    if (Double.isNaN(pressedDestLat)) {
+                        pressedDestLat = pa;
+                        pressedDestLon = po;
+                    } else if (Geo.distance(pressedDestLat, pressedDestLon, pa, po) > 300) {
+                        // a route he started in OsmAnd itself: its profile counts again
+                        android.util.Log.i("NavRoute", "new destination in OsmAnd: pressed mode " + pressedLine + " dropped");
+                        pressedLine = null;
+                    }
+                }
                 if (ignored) {
                     destLat = Double.NaN;
                     destLon = Double.NaN;
@@ -1306,11 +1327,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     ignored = true;
                     destLat = Double.NaN;
                     destLon = Double.NaN;
-                    if (now - resetAt > 5000 && now - resetAt < 60000 && now - resetStopAt > 10000
-                            && OsmAndLink.STATE_OK.equals(osmand.state())) {
-                        // following may come back for a moment; a mere plan is left to OsmAnd
-                        resetStopAt = now;
-                        osmand.stopNavigation();
+                    if (!resetLogged) {
+                        resetLogged = true;
+                        android.util.Log.i("NavRoute", "OsmAnd still reports the reset destination (a plan): ignored until it goes or changes");
                     }
                 } else if (dest instanceof ALatLon) {
                     destLat = ((ALatLon) dest).getLatitude();
@@ -2435,12 +2454,14 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
      */
     private volatile String pressedLine;
     private volatile long pressedAt;
+    private volatile double pressedDestLat = Double.NaN, pressedDestLon = Double.NaN;
 
     private void pressMode(String osmKey) {
         String lp = NavKeys.lineProfile(osmKey);
         if (lp == null) return; // transit: no line profile
         pressedLine = lp;
         pressedAt = System.currentTimeMillis();
+        pressedDestLat = Double.NaN; // bound to the first destination OsmAnd reports after this
         profile = lp;
         android.util.Log.i("NavRoute", "pressed mode " + lp + " wins over OsmAnd's profile");
     }
