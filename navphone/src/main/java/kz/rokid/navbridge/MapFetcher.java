@@ -52,9 +52,12 @@ final class MapFetcher {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String[] SERVERS = {
-            "https://overpass-api.de/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter", // allows any project
+            "https://overpass-api.de/api/interpreter", // independent; fair use (well under 10k requests a day)
+            "https://overpass.kumi.systems/api/interpreter", // likely the same backend as private.coffee
     };
+    /** A busy server (504 «too busy» on 12-28 from both coffee and kumi) rests 2 min. */
+    static final kz.rokid.navshared.ServerPicker PICKER = new kz.rokid.navshared.ServerPicker(SERVERS);
 
     /** A region for the glasses: origin and features in local meters around it. */
     static final class Region {
@@ -188,8 +191,18 @@ final class MapFetcher {
 
     /** Region for a 400 m cell from tiles, downloading missing tiles. Null on failure. Blocking. */
     Region load(String cellId) {
+        return load(cellId, RADIUS_M);
+    }
+
+    /** As {@link #load(String)} with another radius (the preview looks wider around a stage). */
+    Region load(String cellId, double radius) {
+        return load(cellId, radius, true);
+    }
+
+    /** As above; without download, null unless every tile is on the phone already. */
+    Region load(String cellId, double radius, boolean download) {
         double[] c = cellCenter(cellId);
-        List<long[]> tiles = tilesAround(c[0], c[1], RADIUS_M);
+        List<long[]> tiles = tilesAround(c[0], c[1], radius);
         Set<Long> seen = new HashSet<Long>();
         List<MapFeature> out = new ArrayList<MapFeature>();
         for (long[] t : tiles) {
@@ -197,7 +210,8 @@ final class MapFetcher {
             File f = tileFile(id);
             boolean stale = f.exists() && !areas.isPinned(id)
                     && System.currentTimeMillis() - f.lastModified() > AUTO_TTL_MS;
-            if (!f.exists() || stale) {
+            if (!f.exists() && !download) return null;
+            if ((!f.exists() || stale) && download) {
                 status = "загружаю карту OSM…";
                 if (!downloadTiles(t[0], t[1], 1, null) && !f.exists()) return null;
             }
@@ -210,6 +224,35 @@ final class MapFetcher {
         }
         status = "карта: " + out.size() + " объектов";
         return new Region(cellId, c[0], c[1], out);
+    }
+
+    /**
+     * Name of the street passing within {@code maxM} of a point, from tiles already on the phone
+     * (no download); null if none.
+     */
+    String streetName(double lat, double lon, double maxM) {
+        String best = null;
+        double bestD = maxM;
+        for (long[] t : tilesAround(lat, lon, maxM)) {
+            File f = tileFile(tileId(t[0], t[1]));
+            if (!f.exists()) continue;
+            double[] box = tileBox(t[0], t[1]);
+            int ox = (int) Math.round(Geo.east(lat, lon, (box[1] + box[3]) / 2));
+            int oy = (int) Math.round(Geo.north(lat, (box[0] + box[2]) / 2));
+            List<MapFeature> fs = new ArrayList<MapFeature>();
+            readTile(f, new HashSet<Long>(), fs, ox, oy);
+            for (MapFeature mf : fs) {
+                if (mf.kind != MapFeature.STREET || mf.label == null || mf.label.length() == 0) continue;
+                for (int i = 0; i + 3 < mf.xy.length; i += 2) {
+                    double d = Geo.pointSegment(0, 0, mf.xy[i], mf.xy[i + 1], mf.xy[i + 2], mf.xy[i + 3]);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = mf.label;
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     // ---- downloads ------------------------------------------------------------------------
@@ -252,8 +295,10 @@ final class MapFetcher {
                 + "way[\"highway\"](" + bbox + ");"
                 + "way[\"building\"](" + bbox + ");"
                 + ");out tags geom;";
-        for (int attempt = 0; attempt < 3; attempt++) {
-            for (String server : SERVERS) {
+        StringBuilder err = new StringBuilder();
+        for (int attempt = 0; attempt < 2; attempt++) { // the area download retries whole rounds itself
+            err.setLength(0);
+            for (String server : PICKER.order(System.currentTimeMillis())) {
                 HttpURLConnection c = null;
                 try {
                     c = (HttpURLConnection) new URL(server).openConnection();
@@ -267,17 +312,31 @@ final class MapFetcher {
                     os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
                     os.close();
                     int code = c.getResponseCode();
-                    if (code == 200) return readAll(c.getInputStream());
+                    PICKER.result(server, code, System.currentTimeMillis());
+                    if (code == 200) {
+                        lastError = "";
+                        android.util.Log.i("NavMap", "tiles from " + server.replaceAll("^https?://([^/]+).*$", "$1"));
+                        return readAll(c.getInputStream());
+                    }
+                    if (err.length() > 0) err.append("; ");
+                    err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": HTTP ").append(code);
+                    android.util.Log.i("NavMap", "tiles: " + server + " HTTP " + code + ", attempt " + (attempt + 1));
                     status = "сервер карты ответил " + code;
-                    if (code == 429 || code == 504) sleep(20000); // busy: back off
+                    // busy: that server rests, the next one is asked at once (no sleep here)
                 } catch (IOException e) {
+                    PICKER.result(server, -1, System.currentTimeMillis());
+                    android.util.Log.i("NavMap", "tiles: " + server + " " + e + ", attempt " + (attempt + 1));
                     status = "нет интернета для карты";
+                    if (err.length() > 0) err.append("; ");
+                    err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": ").append(e instanceof java.net.SocketTimeoutException
+                            ? "нет ответа" : e instanceof java.net.UnknownHostException ? "нет интернета" : e.getClass().getSimpleName());
                 } finally {
                     if (c != null) c.disconnect();
                 }
             }
             sleep(5000);
         }
+        lastError = err.toString();
         return null;
     }
 
@@ -288,8 +347,13 @@ final class MapFetcher {
     static List<MapFeature> mainRoads(double latMin, double lonMin, double latMax, double lonMax,
                                       double lat0, double lon0) {
         String bbox = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f", latMin, lonMin, latMax, lonMax);
-        String json = quickQuery("[out:json][timeout:25];way[\"highway\"~\"^(motorway|trunk|primary|secondary"
-                + "|tertiary|unclassified|residential)(_link)?$\"](" + bbox + ");out geom;");
+        // a whole city needs no side streets, a trip between cities only the highways
+        double diag = Geo.distance(latMin, lonMin, latMax, lonMax);
+        String classes = diag < 8000 ? "motorway|trunk|primary|secondary|tertiary|unclassified|residential"
+                : diag < 30000 ? "motorway|trunk|primary|secondary|tertiary"
+                : diag < 120000 ? "motorway|trunk|primary" : "motorway|trunk";
+        double tol = Math.max(15, diag / 2000);
+        String json = query("[out:json][timeout:60];way[\"highway\"~\"^(" + classes + ")(_link)?$\"](" + bbox + ");out geom;", 70000);
         if (json == null) return null;
         try {
             List<MapFeature> out = new ArrayList<MapFeature>();
@@ -299,8 +363,8 @@ final class MapFetcher {
                     xy[i] = Geo.east(lat0, lon0, w.latLon[i + 1]);
                     xy[i + 1] = Geo.north(lat0, w.latLon[i]);
                 }
-                out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, 15)));
-                if (out.size() > 1500) break;
+                out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, tol)));
+                if (out.size() > 2500) break;
             }
             return out;
         } catch (Exception e) {
@@ -310,12 +374,22 @@ final class MapFetcher {
 
     /** One quick Overpass request (address search); null on failure. Blocking. */
     static String quickQuery(String q) {
-        for (String server : SERVERS) {
+        return query(q, 25000);
+    }
+
+    /** What the last {@link #query} got from each server (for the screen and the log). */
+    static volatile String lastError = "";
+
+    static String query(String q, int readTimeoutMs) {
+        StringBuilder err = new StringBuilder();
+        for (String server : PICKER.order(System.currentTimeMillis())) {
+            String host = server.replaceAll("^https?://([^/]+).*$", "$1");
+            long t0 = System.currentTimeMillis();
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(server).openConnection();
                 c.setConnectTimeout(10000);
-                c.setReadTimeout(25000);
+                c.setReadTimeout(readTimeoutMs);
                 c.setDoOutput(true);
                 c.setRequestMethod("POST");
                 c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
@@ -323,13 +397,31 @@ final class MapFetcher {
                 OutputStream os = c.getOutputStream();
                 os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
                 os.close();
-                if (c.getResponseCode() == 200) return readAll(c.getInputStream());
-            } catch (IOException ignored) {
+                int code = c.getResponseCode();
+                PICKER.result(server, code, System.currentTimeMillis());
+                if (code == 200) {
+                    lastError = "";
+                    String body = readAll(c.getInputStream());
+                    android.util.Log.i("NavMap", "overpass " + host + ": 200, " + body.length() / 1024 + " KB in "
+                            + (System.currentTimeMillis() - t0) + " ms");
+                    return body;
+                }
+                String e = host + ": HTTP " + code + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
+                android.util.Log.i("NavMap", "overpass " + e);
+                err.append(err.length() > 0 ? "; " : "").append(e);
+            } catch (IOException ex) {
                 // next server
+                PICKER.result(server, -1, System.currentTimeMillis());
+                String e = host + ": " + (ex instanceof java.net.SocketTimeoutException ? "нет ответа"
+                        : ex instanceof java.net.UnknownHostException ? "нет интернета" : ex.getClass().getSimpleName())
+                        + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
+                android.util.Log.i("NavMap", "overpass " + e + " (" + ex + ")");
+                err.append(err.length() > 0 ? "; " : "").append(e);
             } finally {
                 if (c != null) c.disconnect();
             }
         }
+        lastError = err.toString();
         return null;
     }
 

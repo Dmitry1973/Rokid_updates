@@ -26,17 +26,19 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         android.hardware.SensorEventListener {
 
     private static final int ITEM_BACK = 0;
-    private static final int ITEM_OVERVIEW = 1;
-    private static final int ITEM_VOICE = 2;
-    private static final int ITEM_MODE = 3;
-    private static final int ITEM_MAP = 4;
-    private static final int ITEM_TILT = 5;
-    private static final int ITEM_ROTATE = 6;
-    private static final int ITEM_STREETS = 7;
-    private static final int ITEM_NUMBERS = 8;
-    private static final int ITEM_ALIGN = 9;
-    private static final int ITEM_SHARED = 10;
-    private static final int ITEM_EXIT = 11;
+    private static final int ITEM_RESET = 1;
+    private static final int ITEM_OVERVIEW = 2;
+    private static final int ITEM_VOICE = 3;
+    private static final int ITEM_MODE = 4;
+    private static final int ITEM_MAP = 5;
+    private static final int ITEM_TILT = 6;
+    private static final int ITEM_ROTATE = 7;
+    private static final int ITEM_STREETS = 8;
+    private static final int ITEM_NUMBERS = 9;
+    private static final int ITEM_ALIGN = 10;
+    private static final int ITEM_SHARED = 11;
+    private static final int ITEM_TRANSIT = 12;
+    private static final int ITEM_EXIT = 13;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -107,6 +109,12 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         rebuildMenu();
         setContentView(view);
         link = new PhoneLink(this);
+        view.phoneSender = new NavView.PhoneSender() {
+            @Override
+            public void send(NavMessage m) {
+                link.send(m);
+            }
+        };
         speaker = new Speaker(this, link);
         voiceInput = new VoiceInput(this, link);
         voice = new VoiceRoute(link, voiceInput, speaker, this);
@@ -219,13 +227,26 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             speaker.onPhoneAudio(m);
             return;
         }
+        if (NavMessage.TYPE_TYPED.equals(type)) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (view.previewOn) closePreview();
+                    view.menuOpen = false;
+                    voice.typed(m.get(NavKeys.QUERY, ""), m.has(NavKeys.PROFILE) ? m.get(NavKeys.PROFILE, "") : null);
+                    view.invalidate();
+                }
+            });
+            return;
+        }
         if (NavMessage.TYPE_ASR_RESULT.equals(type) || NavMessage.TYPE_PLACES.equals(type)
-                || NavMessage.TYPE_GO_RESULT.equals(type)) {
+                || NavMessage.TYPE_GO_RESULT.equals(type) || NavMessage.TYPE_TRANSIT_OPTIONS.equals(type)) {
             handler.post(new Runnable() {
                 @Override
                 public void run() {
                     if (NavMessage.TYPE_ASR_RESULT.equals(type)) voiceInput.onPhoneResult(m);
                     else if (NavMessage.TYPE_PLACES.equals(type)) voice.onPlaces(m);
+                    else if (NavMessage.TYPE_TRANSIT_OPTIONS.equals(type)) voice.onTransitOptions(m);
                     else voice.onGoResult(m);
                 }
             });
@@ -271,6 +292,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private void rebuildMenu() {
         view.menuItems.clear();
         view.menuItems.add("‹ К карте");
+        view.menuItems.add("Сбросить маршрут");
         view.menuItems.add("Весь маршрут");
         view.menuItems.add("Маршрут голосом");
         String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : view.bike ? "велосипед" : "пешком";
@@ -286,6 +308,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
         view.menuItems.add("Выровнять по телефону");
         view.menuItems.add(sharedRoute() ? "Путь: общий с OsmAnd" : "Путь: строит OsmAnd");
+        view.menuItems.add(ownTransit() ? "Транспорт: свои маршруты" : "Транспорт: Google Карты");
         view.menuItems.add("Закрыть навигацию");
         exitArmed = false;
     }
@@ -293,6 +316,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     /** OK opens the menu; in the menu it changes the selected setting (the menu stays open). */
     private void onOk() {
         long now = System.currentTimeMillis();
+        if (view.previewOn && !view.menuOpen && !voice.isOpen()) {
+            closePreview();
+            return;
+        }
         if (now < view.overviewUntil && !view.menuOpen && !voice.isOpen()) {
             view.overviewUntil = 0;
             view.invalidate();
@@ -319,6 +346,18 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 view.menuOpen = false;
                 startVoice();
                 return;
+            case ITEM_RESET:
+                // ends the route here, our line, OsmAnd's navigation and the GPX on the phone;
+                // nothing brings it back (the phone ignores its old destination)
+                view.menuOpen = false;
+                boolean any = view.previewOn || view.store.route != null || (view.last != null && view.last.getBool(NavKeys.ACTIVE));
+                view.previewOn = false;
+                view.store.route = null;
+                view.overviewUntil = 0;
+                link.send(new NavMessage(NavMessage.TYPE_RESET_ROUTE));
+                view.toast(any ? "маршрут сброшен" : "маршрута не было; OsmAnd тоже остановлен");
+                view.invalidate();
+                return;
             case ITEM_MODE:
                 // как в OsmAnd -> пешком -> на машине -> как в OsmAnd
                 int k = 0;
@@ -334,6 +373,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 break;
             case ITEM_SHARED:
                 e.putBoolean("sharedRoute", !sharedRoute());
+                break;
+            case ITEM_TRANSIT:
+                // off = «Транспорт» opens Google Maps on the phone, exactly as up to 0.6.11
+                e.putBoolean("ownTransit", !ownTransit());
                 break;
             case ITEM_OVERVIEW:
                 view.menuOpen = false;
@@ -417,6 +460,24 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     }
 
     @Override
+    public boolean ownTransit() {
+        return prefs.getBoolean("ownTransit", true);
+    }
+
+    @Override
+    public void voicePreview(double startLat, double startLon, String text, String stages, String why) {
+        view.startPreview(startLat, startLon, text, stages, why);
+        view.invalidate();
+    }
+
+    /** A tap closes the preview; the map returns to the real position and route. */
+    private void closePreview() {
+        view.endPreview();
+        link.send(new NavMessage(NavMessage.TYPE_END_PREVIEW));
+        view.invalidate();
+    }
+
+    @Override
     public void voiceSetMode(String profile) {
         // the route's profile becomes OsmAnd's active one; a fixed setting follows the choice.
         // Not a "change" for the phone: the voice route itself goes with this profile.
@@ -472,6 +533,15 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             if (now - lastMenuMove < 250) return;
             lastMenuMove = now;
             voice.onWheel(dir);
+            return;
+        }
+        if (view.previewOn && !view.menuOpen) {
+            // he looks along the route himself: next / previous turn or stop; nothing moves alone
+            if (now - lastMenuMove < 250) return;
+            lastMenuMove = now;
+            NavMessage at = view.stepPreview(dir, now);
+            if (at != null) link.send(at);
+            view.invalidate();
             return;
         }
         if (!view.menuOpen) {

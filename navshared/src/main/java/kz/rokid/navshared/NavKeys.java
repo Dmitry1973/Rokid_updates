@@ -58,6 +58,19 @@ public final class NavKeys {
     public static final String DEST_LAT = "dla";
     /** Start of a route from another place («Откуда»): in find (search around it) and go. */
     public static final String FROM_LAT = "fla";
+    /** Transport trip on the glasses: two short lines instead of the turn arrow (in "nav"). */
+    public static final String TRANSIT_1 = "t1";
+    public static final String TRANSIT_2 = "t2";
+    /** Index of a transport choice (TYPE_TRANSIT_GO). */
+    public static final String INDEX = "ix";
+    /** In "go" with the transit profile: plan own trips; absent = Google Maps (as before 0.7). */
+    public static final String OWN_TRANSIT = "ot";
+    /** In "gr": the route is only a still preview of a far start (with its start in "la"/"lo"). */
+    public static final String PREVIEW = "pv";
+
+    public static String optionLabel(int i) {
+        return "ol" + i;
+    }
     public static final String FROM_LON = "flo";
     public static final String FROM_NAME = "fnm";
     public static final String DEST_LON = "dlo";
@@ -91,6 +104,9 @@ public final class NavKeys {
     public static final String NOTE = "nt";
     /** Number of entries (TYPE_PLACES). */
     public static final String COUNT = "n";
+    /** Preview map request: the main roads (true) / a cell already sent once (true). */
+    public static final String OVERVIEW = "ovr";
+    public static final String AGAIN = "agn";
     /** Success flag (TYPE_GO_RESULT). */
     public static final String OK = "ok";
 
@@ -129,4 +145,8 @@ public final class NavKeys {
     public static boolean isTravelProfile(String key) {
         return key != null && key.length() > 0 && !"default".equals(key);
     }
+    /** Preview stages (PreviewStages.encode), on GO_RESULT with PREVIEW. */
+    public static final String STAGES = "ps";
+    /** Preview label: why it is only a preview. */
+    public static final String PREVIEW_WHY = "pw";
 }

@@ -53,7 +53,10 @@ final class AreaStore {
     private final Set<String> pinned = new HashSet<String>();
     private int version;
 
+    private final Context appContext;
+
     private AreaStore(Context c) {
+        appContext = c;
         prefs = c.getSharedPreferences("areas", Context.MODE_PRIVATE);
         try {
             JSONArray arr = new JSONArray(prefs.getString("list", "[]"));
@@ -98,6 +101,7 @@ final class AreaStore {
 
     /** Removes the area and returns the tile ids no remaining area uses. */
     synchronized List<String> remove(String id) {
+        if (BakuMap.AREA_ID.equals(id)) BakuMap.markDeleted(appContext);
         Area gone = null;
         for (int i = 0; i < areas.size(); i++) {
             if (areas.get(i).id.equals(id)) {

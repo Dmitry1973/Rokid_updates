@@ -40,6 +40,8 @@ final class PlaceFinder {
         double lat;
         double lon;
         int dist;
+        /** District / microdistrict from the OSM address, if known. */
+        String district;
         /** Loose-match score (0..1), 1 for exact searches. */
         double score = 1;
     }
@@ -55,8 +57,22 @@ final class PlaceFinder {
      * the search there, asks Nominatim "<place> <city>" first and keeps Nominatim's order.
      */
     static NavMessage find(String query, double lat, double lon, boolean local) {
+        // speech hears «ибис» as «и без» (12-28: «гостиница и без баку»)
+        query = query.replaceAll("(?iu)((?:гостиниц|отел|hotel)\\S*)\\s+и\\s*без(?=\\s|$)", "$1 ибис");
         String q = query.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
         String[] w = q.split(" ");
+        if (w.length == 1 && cityCandidate(w[0])) {
+            // a bare city name («Баку») is the city itself, not a ticket office named after it
+            double[] cc = cityCentre(w[0], true);
+            if (cc != null) {
+                String name = Character.toUpperCase(w[0].charAt(0)) + w[0].substring(1);
+                Log.i(TAG, "«" + q + "»: the city itself");
+                return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 1)
+                        .put(NavKeys.placeName(0), name).put(NavKeys.placeAddress(0), "город")
+                        .put(NavKeys.placeLat(0), Geo.e6(cc[0])).put(NavKeys.placeLon(0), Geo.e6(cc[1]))
+                        .put(NavKeys.placeDist(0), (lat == 0 && lon == 0) ? 0 : (int) Math.round(Geo.distance(lat, lon, cc[0], cc[1])));
+            }
+        }
         if (w.length >= 2 && !local && !(lat == 0 && lon == 0)) {
             for (int k : new int[] {w.length - 1, 0}) {
                 if (!cityCandidate(w[k])) continue;
@@ -125,22 +141,35 @@ final class PlaceFinder {
                     all.add(f.replaceAll("отел[ьяюе]", "гостиница"));
                 }
             }
+            // the name alone first: without the type word («гостиница», «отель») and the city, also
+            // Latin words first (12-28: «актау самал holiday inn гостиница» found nothing,
+            // «holiday inn самал актау» did)
+            String bare = bareName(forms.get(0), city);
+            if (bare.length() > 0 && !bare.equals(forms.get(0))) {
+                String latin = latinFirst(bare);
+                if (city != null) variants.add(bare + " " + city);
+                if (!latin.equals(bare)) variants.add(latin + (city != null ? " " + city : ""));
+                variants.add(bare);
+            }
             if (city != null) {
                 for (String f : all) variants.add(f + " " + city);
             }
             variants.addAll(all);
             variants.add(norm.replace(" dom ", " ").replace(" дом ", " "));
             variants.add(query);
-            if (variants.size() > 8) {
+            if (variants.size() > 6) { // Nominatim allows 1 request/s: keep the search under ~15 s
                 List<String> keep = new ArrayList<String>(variants);
                 variants.clear();
-                variants.addAll(keep.subList(0, 8));
+                variants.addAll(keep.subList(0, 6));
             }
             // a named city: its airport, port or station can lie 20+ km from the centre
             double[] spans = !havePos ? new double[] {0} : city != null ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
-            for (double span : spans) {
+            for (int si = 0; si < spans.length; si++) {
+                double span = spans[si];
                 if (!found.isEmpty()) break;
+                int tried = 0;
                 for (String v : variants) {
+                    if (si > 0 && ++tried > 3) break; // the wider box only for the best three
                     List<Place> r = nominatim(v, lat, lon, span, havePos);
                     if (r != null) netOk = true;
                     if (r != null) found.addAll(r);
@@ -166,6 +195,46 @@ final class PlaceFinder {
                 note = "В OSM дома нет. Нашёл:";
             }
         }
+        String[] mdq = AddressWords.microdistrict(norm);
+        if (mdq != null && note == null && !found.isEmpty()) {
+            boolean house = false;
+            // the house counts only with its own district: «11 мкр, 76» is not «12 мкр, 76»
+            String hq = ".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[1]) + "([^0-9]|$).*";
+            String dq = ".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[0]) + "([^0-9]|$).*";
+            for (Place p : found) {
+                String all = (p.name == null ? "" : p.name) + " " + (p.district == null ? "" : p.district);
+                if (all.matches(hq) && all.matches(dq)) house = true;
+            }
+            if (!house) note = "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте. Есть:";
+        }
+        // «анвар 12 микрорайон»: a name inside a district; if the district has none, the
+        // nearest by name in the city, with its district and distance
+        String[] dn = districtAndName(norm);
+        if (found.isEmpty() && havePos && dn != null) {
+            List<Place> l = loose(dn[1], lat, lon);
+            if (l != null) {
+                netOk = true;
+                List<Place> inside = new ArrayList<Place>();
+                for (Place p : l) if (p.district != null && p.district.matches(".*(^|[^0-9])" + dn[0] + "([^0-9]|$).*")) inside.add(p);
+                if (!inside.isEmpty()) {
+                    found.addAll(inside);
+                    note = "Похоже на:";
+                } else if (!l.isEmpty()) {
+                    Collections.sort(l, new Comparator<Place>() {
+                        @Override
+                        public int compare(Place x, Place y) {
+                            if (x.score != y.score) return x.score > y.score ? -1 : 1;
+                            return x.dist - y.dist;
+                        }
+                    });
+                    for (Place p : l) {
+                        if (p.district != null && p.district.length() > 0) p.name = p.name + " · " + p.district;
+                        found.add(p);
+                    }
+                    note = "В " + dn[0] + " мкр не нашёл. В городе есть:";
+                }
+            }
+        }
         if (found.isEmpty() && havePos) {
             List<Place> l = loose(query, lat, lon);
             if (l != null) {
@@ -188,10 +257,14 @@ final class PlaceFinder {
             }
         }
         worldVariants = null;
+        if (found.isEmpty() && netOk && mdq != null) {
+            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте");
+        }
         if (found.isEmpty() && !netOk) {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
         }
         dedupe(found);
+        if (havePos && city == null) dropVeryFar(found, query);
         // a note keeps the order (sources first, best first); so do a named city and a
         // world-wide search (Nominatim's own order is better there than distance)
         if (havePos && note == null && city == null && !world) {
@@ -223,6 +296,62 @@ final class PlaceFinder {
                     .put(NavKeys.placeDist(i), p.dist);
         }
         return m;
+    }
+
+    private static final String TYPE_WORDS = "гостиница|гостиницы|гостиницу|отель|отеля|hotel|хостел|hostel";
+
+    /** The query without the type word and the city. */
+    static String bareName(String q, String city) {
+        StringBuilder b = new StringBuilder();
+        for (String w : q.split(" ")) {
+            if (w.matches(TYPE_WORDS) || (city != null && w.equals(city))) continue;
+            b.append(b.length() > 0 ? " " : "").append(w);
+        }
+        return b.toString();
+    }
+
+    /** Latin words first, then the rest («самал holiday inn» → «holiday inn самал»). */
+    static String latinFirst(String q) {
+        StringBuilder lat = new StringBuilder();
+        StringBuilder rest = new StringBuilder();
+        for (String w : q.split(" ")) {
+            StringBuilder t = w.matches("[a-z0-9'&-]+") ? lat : rest;
+            t.append(t.length() > 0 ? " " : "").append(w);
+        }
+        return (lat + " " + rest).trim();
+    }
+
+    /** {district, name} for «анвар 12 микрорайон» (a name and a district, no house); else null. */
+    static String[] districtAndName(String norm) {
+        if (AddressWords.microdistrict(norm) != null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?:^|\\s)(\\d+)\\s*микрорайон(?=\\s|$)|(?:^|\\s)микрорайон\\s+(\\d+)(?=\\s|$)").matcher(norm);
+        if (!m.find()) return null;
+        String d = m.group(1) != null ? m.group(1) : m.group(2);
+        String name = (norm.substring(0, m.start()) + " " + norm.substring(m.end())).replaceAll("\\s+", " ").trim();
+        name = bareName(name, null).replaceAll("(?:^|\\s)(?:в|на|дом)(?=\\s|$)", " ").trim();
+        if (name.length() < 3) return null;
+        return new String[] {d, name};
+    }
+
+    /** Farther than this only if the query names the place's city (12-28: «аку…» offered Yakutsk, 7163 km). */
+    static final int VERY_FAR_M = 1000000;
+
+    private static void dropVeryFar(List<Place> list, String query) {
+        String q = query.toLowerCase(Locale.ROOT).replace('ё', 'е');
+        for (int i = list.size() - 1; i >= 0; i--) {
+            Place p = list.get(i);
+            if (p.dist < VERY_FAR_M) continue;
+            String c = p.city == null ? "" : p.city.toLowerCase(Locale.ROOT).replace('ё', 'е');
+            boolean named = false;
+            for (String w : q.split("[^\\p{L}\\p{N}]+")) {
+                if (w.length() >= 4 && c.length() >= 4 && (c.contains(w) || w.startsWith(c.substring(0, Math.min(c.length(), 5))))) named = true;
+            }
+            if (!named) {
+                Log.i(TAG, "dropped, " + p.dist / 1000 + " km away and its city not named: " + p.name + " / " + p.city);
+                list.remove(i);
+            }
+        }
     }
 
     private static void dedupe(List<Place> list) {
@@ -309,6 +438,7 @@ final class PlaceFinder {
             p.name = own.length() > 0 ? own : where + ", " + house;
             p.city = tags.optString("addr:city", "");
             String key = houseKey(house);
+            p.district = d + " мкр"; // the house belongs to the district asked for
             if (key.equals(hKey)) {
                 exact.add(p);
             } else if (hn >= 0 && leadingInt(house) == hn) {
@@ -370,7 +500,7 @@ final class PlaceFinder {
     private static double cachedLon = 999;
 
     /** City name at a point (Nominatim reverse, zoom 10), cached within 5 km; "" if unknown. */
-    private static String cityAt(double lat, double lon) {
+    static String cityAt(double lat, double lon) {
         if (cachedCity != null && Geo.distance(lat, lon, cachedLat, cachedLon) < 5000) return cachedCity;
         HttpURLConnection c = null;
         try {
@@ -549,6 +679,8 @@ final class PlaceFinder {
                 p.lon = e.has("lon") ? e.optDouble("lon") : e.optJSONObject("center") != null ? e.optJSONObject("center").optDouble("lon") : Double.NaN;
                 if (Double.isNaN(p.lat)) continue;
                 p.city = tags.optString("addr:city", "");
+                p.district = tags.optString("addr:street", tags.optString("addr:suburb", tags.optString("addr:quarter",
+                        tags.optString("addr:place", ""))));
                 p.dist = (int) Math.round(Geo.distance(lat, lon, p.lat, p.lon));
                 p.score = score;
                 out.add(p);
@@ -635,6 +767,11 @@ final class PlaceFinder {
 
     /** Centre of a city or town by name (Nominatim, settlements only); null if unknown. */
     static double[] cityCentre(String city) {
+        return cityCentre(city, false);
+    }
+
+    /** {@code bigOnly}: a city or town only (a bare word must not turn into a village). */
+    static double[] cityCentre(String city, boolean bigOnly) {
         HttpURLConnection c = null;
         try {
             String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&featureType=settlement"
@@ -652,6 +789,8 @@ final class PlaceFinder {
             String st = city.toLowerCase(Locale.ROOT);
             st = st.length() > 4 ? st.substring(0, 4) : st;
             if (!nm.startsWith(st) && !translit(nm).startsWith(translit(st))) return null; // not that city
+            String type = o.optString("type", "") + "/" + o.optString("addresstype", "");
+            if (bigOnly && !type.matches(".*\\b(city|town)\\b.*")) return null;
             return new double[] {Double.parseDouble(o.getString("lat")), Double.parseDouble(o.getString("lon"))};
         } catch (Exception e) {
             Log.i(TAG, "city «" + city + "»: " + e.getClass().getSimpleName());

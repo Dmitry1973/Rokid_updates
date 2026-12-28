@@ -158,6 +158,24 @@ from X, then the position runs along the line (~3× real speed) for OsmAnd and t
 on a new plain route, transit, or the phone button. OsmAnd's own simulation is followed when its
 position is > 2 km from the GPS. OsmAnd's route start cannot be read via AIDL.
 
+### Public transport (Navigation 0.7.0 + bridge 0.6.0)
+- Source: OSM route relations (`type=route`, route = bus/trolleybus/tram/subway/light_rail/
+  minibus/share_taxi/train) in 0.5° cells around start and destination, one Overpass request
+  per cell plus 0.1° margin (read timeout 150 s; Baku ~4.7 MB), parsed by `navshared/TransitOsm`,
+  stored as gzipped tab-separated text in `files/transit/transit_<lat>_<lon>.txt.gz` (67 KB)
+  (ref, mode, to, interval, ordered stop coordinates and names; platforms preferred over stop
+  positions). Baku in OSM (12-2026): ~419 bus and 14 subway relations.
+- No timetables: Baku publishes none and Google Maps dropped Baku bus data in 2022. The AYNA
+  map API has stops and shapes but no licence, so it is not used.
+- Planner (`navshared/TransitPlanner`): direct trips, then one change (≤ 300 m between
+  stops, +2 min), walk ≤ 900 m (retry 1.5 km if nothing) to and from the line,
+  estimated speeds bus 5 / minibus 6 / metro 10 m/s, wait half the OSM interval or 7 (bus) /
+  3 (metro) min; only options faster than walking; one per line.
+- Trip (`navshared/TransitTrip`): WALK1 → WAIT (within 35 m of the stop) → RIDE (moved 80 m along
+  the stop line) → WALK2 (exit stop reached) → DONE (30 m from the destination; ends after 1 min).
+- Messages: `to` (phone → glasses: labels `ol0..`, count, note, request), `tg` (glasses → phone:
+  index `ix`, -1 = Google Maps), `nav` keys `t1`/`t2` for the two lines.
+
 ## Auto-start
 
 The checkbox «Запускать мост сам» (default on) enables auto-start; «Остановить» stops the

@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import kz.rokid.navshared.NavKeys;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -39,12 +40,15 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView status;
     private Button startStop;
+    private Button resetRouteButton;
     private Button battery;
     private Button overlay;
     private EditText areaPlace;
     private EditText areaName;
     private Button areaGo;
     private TextView areaStatus;
+    private TextView transitInfo;
+    private Button transitGet, delTransitButton;
     private LinearLayout areaList;
     private final Button[] radiusButtons = new Button[4];
     private static final int[] RADII = {2, 5, 10, 15};
@@ -57,6 +61,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             renderStatus();
+            renderTransit();
             handler.postDelayed(this, 1000);
         }
     };
@@ -84,6 +89,18 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(startStop);
+        resetRouteButton = new Button(this);
+        resetRouteButton.setText("Сбросить маршрут");
+        resetRouteButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // ends the route on the glasses, our line and OsmAnd's navigation; it does not come back
+                startService(new Intent(MainActivity.this, BridgeService.class).setAction(BridgeService.ACTION_RESET_ROUTE));
+                resetRouteButton.setVisibility(View.GONE);
+            }
+        });
+        resetRouteButton.setVisibility(View.GONE);
+        root.addView(resetRouteButton);
 
         final android.widget.CheckBox auto = new android.widget.CheckBox(this);
         auto.setText("Запускать мост сам (после перезагрузки, обновления и при подключении очков)");
@@ -98,15 +115,39 @@ public class MainActivity extends Activity {
         });
         root.addView(auto);
 
-        Button endTrip = new Button(this);
-        endTrip.setText("Закончить прогон «от … до …» (вернуть GPS)");
-        endTrip.setOnClickListener(new View.OnClickListener() {
+
+        // public transport lines (OSM) live on the phone only; show their size, allow deleting
+        transitInfo = label("");
+        root.addView(transitInfo);
+        transitGet = new Button(this);
+        transitGet.setText("Обновить линии Баку из OSM (~10 МБ трафика, лучше по Wi-Fi)");
+        transitGet.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startService(new Intent(MainActivity.this, BridgeService.class).setAction(BridgeService.ACTION_END_TRIP));
+                TransitData.updateBaku(MainActivity.this);
+                renderTransit();
             }
         });
-        root.addView(endTrip);
+        root.addView(transitGet);
+        Button delTransit = delTransitButton = new Button(this);
+        delTransit.setText("Удалить скачанные обновления линий");
+        delTransit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("Удалить скачанные обновления линий? Встроенные линии Баку останутся.")
+                        .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                TransitData.deleteAll(MainActivity.this);
+                                renderTransit();
+                            }
+                        })
+                        .setNegativeButton("Отмена", null)
+                        .show();
+            }
+        });
+        root.addView(delTransit);
 
         battery = new Button(this);
         battery.setText("Снять ограничения батареи (для автозапуска)");
@@ -138,7 +179,8 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(8), 0, dp(8));
         root.addView(status);
 
-        root.addView(label("Куда (адрес или место, ищет OsmAnd):"));
+        root.addView(label("Маршрут текстом, как голосом: «Абая 10» или «от аэропорта до отеля Ибис». "
+                + "Место выбираете на очках. Без очков ищет OsmAnd."));
         query = new EditText(this);
         query.setSingleLine(true);
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -146,11 +188,12 @@ public class MainActivity extends Activity {
         query.setHint("например: Абая 10");
         root.addView(query);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(goButton("Пешком", "pedestrian"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(goButton("На машине", "car"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(row);
+        // one button per row: his large phone font must fit
+        query.setHorizontallyScrolling(false); // wraps a long route, keeps the «Go» key
+        query.setMaxLines(3);
+        root.addView(goButton("Пешком", NavKeys.PROFILE_WALK));
+        root.addView(goButton("На машине", NavKeys.PROFILE_CAR));
+        root.addView(goButton("Транспорт", NavKeys.PROFILE_TRANSIT));
 
         buildAreaSection(root);
 
@@ -189,6 +232,19 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(refresh);
+    }
+
+    private void renderTransit() {
+        if (transitInfo == null) return;
+        long b = TransitData.bytes(this);
+        String st = TransitData.status;
+        transitGet.setEnabled(!TransitData.busy);
+        transitGet.setText(TransitData.busy ? "Обновляю линии Баку…" : "Обновить линии Баку из OSM (~10 МБ трафика, лучше по Wi-Fi)");
+        delTransitButton.setVisibility(b > 0 && !TransitData.busy ? View.VISIBLE : View.GONE);
+        transitInfo.setText("Транспорт (линии OSM, только на телефоне): "
+                + (b == 0 ? "скачанных обновлений нет" : "скачано " + (b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0)))
+                + "\n" + TransitData.dataInfo(this)
+                + (st.length() > 0 ? "\n" + st : ""));
     }
 
     private TextView label(String s) {
@@ -303,8 +359,9 @@ public class MainActivity extends Activity {
     }
 
     private void renderAreas() {
+        BakuMap.installAsync(this);
         areaGo.setText(AreaDownloader.busy ? "Остановить загрузку" : "Скачать район");
-        String st = AreaDownloader.status;
+        String st = BakuMap.status.length() > 0 ? BakuMap.status : AreaDownloader.status;
         areaStatus.setText(st == null || st.length() == 0
                 ? "Скачивайте дома по Wi-Fi: 5 км ≈ 100 км², это десятки МБ и 10–30 минут." : st);
         AreaStore store = AreaStore.get(this);
@@ -335,12 +392,14 @@ public class MainActivity extends Activity {
             TextView t = new TextView(this);
             t.setTextSize(15);
             String date = new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).format(new java.util.Date(a.created));
-            t.setText(a.name + " — радиус " + a.radiusKm + " км, " + have + " из " + a.tiles.size() + " км², "
-                    + String.format(Locale.US, "%.1f", bytes / 1048576.0) + " МБ, " + date
-                    + (a.complete ? "" : " (не докачан)"));
+            boolean builtin = BakuMap.AREA_ID.equals(a.id);
+            t.setText(a.name + (builtin ? "" : " — радиус " + a.radiusKm + " км") + ", " + have + " из " + a.tiles.size() + " км², "
+                    + String.format(Locale.US, "%.1f", bytes / 1048576.0) + " МБ, "
+                    + (builtin ? BakuMap.CREDIT : date)
+                    + (a.complete ? "" : builtin ? " (распаковывается)" : " (не докачан)"));
             row.addView(t);
             LinearLayout buttons = new LinearLayout(this);
-            if (!a.complete || have < a.tiles.size()) {
+            if (!builtin && (!a.complete || have < a.tiles.size())) {
                 Button more = new Button(this);
                 more.setText("Докачать");
                 more.setOnClickListener(new View.OnClickListener() {
@@ -391,6 +450,7 @@ public class MainActivity extends Activity {
     private void renderStatus() {
         renderAreas();
         startStop.setText(BridgeService.running ? "Остановить мост" : "Запустить мост");
+        resetRouteButton.setVisibility(BridgeService.running && BridgeService.hasRoute ? View.VISIBLE : View.GONE);
         StringBuilder sb = new StringBuilder();
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         boolean btOn = adapter != null && adapter.isEnabled();

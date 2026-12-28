@@ -54,6 +54,24 @@ public final class NavMessage {
     /** Phone to glasses: synthesized speech for request "id": PCM16 mono "au" (base64) at rate "r". */
     public static final String TYPE_SAY_AUDIO = "sa";
 
+    /** Phone to glasses: public transport choices for the chosen destination ("ol0".., count n). */
+    public static final String TYPE_TRANSIT_OPTIONS = "to";
+
+    /** Glasses to phone: start transport choice "i" (-1 = Google Maps on the phone). */
+    public static final String TYPE_TRANSIT_GO = "tg";
+
+    /** Glasses to phone: the still preview of a far start was closed (tap). */
+    public static final String TYPE_END_PREVIEW = "re";
+    /** Glasses → phone: the preview looks at this point (LAT/LON); send its map. */
+    public static final String TYPE_PREVIEW_AT = "pa";
+    /** Glasses → phone (or the phone's own button): drop the route everywhere, nothing brings it back. */
+    public static final String TYPE_RESET_ROUTE = "rr";
+    /**
+     * Phone to glasses: words typed in the bridge's field ("q"), with the pressed mode ("pf",
+     * optional). The glasses run them through the voice dialog as if spoken.
+     */
+    public static final String TYPE_TYPED = "ty";
+
     public static final int VERSION = 3;
 
     private final Map<String, String> fields = new LinkedHashMap<String, String>();

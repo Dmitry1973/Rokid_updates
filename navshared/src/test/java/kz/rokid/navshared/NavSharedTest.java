@@ -3,6 +3,7 @@ package kz.rokid.navshared;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -38,21 +39,21 @@ public class NavSharedTest {
 
     @Test
     public void distanceRounding() {
-        assertEquals("120 м", Fmt.distance(123));
-        assertEquals("0 м", Fmt.distance(4));
-        assertEquals("350 м", Fmt.distance(361));
-        assertEquals("1 км", Fmt.distance(990));
-        assertEquals("1,2 км", Fmt.distance(1234));
-        assertEquals("3 км", Fmt.distance(2990));
-        assertEquals("12 км", Fmt.distance(12400));
+        assertEquals("120\u00a0м", Fmt.distance(123));
+        assertEquals("0\u00a0м", Fmt.distance(4));
+        assertEquals("350\u00a0м", Fmt.distance(361));
+        assertEquals("1\u00a0км", Fmt.distance(990));
+        assertEquals("1,2\u00a0км", Fmt.distance(1234));
+        assertEquals("3\u00a0км", Fmt.distance(2990));
+        assertEquals("12\u00a0км", Fmt.distance(12400));
         assertEquals("—", Fmt.distance(-1));
     }
 
     @Test
     public void durationFormat() {
-        assertEquals("1 мин", Fmt.duration(10));
-        assertEquals("14 мин", Fmt.duration(14 * 60));
-        assertEquals("1 ч 05 мин", Fmt.duration(65 * 60));
+        assertEquals("1\u00a0мин", Fmt.duration(10));
+        assertEquals("14\u00a0мин", Fmt.duration(14 * 60));
+        assertEquals("1\u00a0ч 05\u00a0мин", Fmt.duration(65 * 60));
     }
 
     @Test
@@ -542,5 +543,319 @@ public class NavSharedTest {
         // a line straight for 2 km agrees with "no turn for 5 km"
         double[] straight = {lat0, lon0, lat0 + 1000 * m, lon0, lat0 + 2000 * m, lon0};
         assertTrue(RouteShape.turnMatches(straight, lat0, lon0, 5000, 1, -1, 0));
+    }
+
+    // ---- public transport (direct trips) ------------------------------------------------
+
+    private static TransitRoute line(String ref, String mode, String to, double lat0, double lon0, double stepNorthM, int n) {
+        double[] st = new double[2 * n];
+        String[] nm = new String[n];
+        for (int i = 0; i < n; i++) {
+            st[2 * i] = lat0 + i * stepNorthM / 111320.0;
+            st[2 * i + 1] = lon0;
+            nm[i] = ref + "-" + i;
+        }
+        return new TransitRoute(ref, mode, to, -1, st, nm);
+    }
+
+    @Test
+    public void transitPicksTheDirectionTowardsTheDestination() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        // bus 65 northbound: 20 stops 400 m apart (8 km); its return runs southbound on the other side
+        TransitRoute north = line("65", "bus", "Север", lat0, lon0 + 0.0003, 400, 20);
+        TransitRoute south = line("65", "bus", "Юг", lat0 + 19 * 400 * m, lon0 - 0.0003, -400, 20);
+        java.util.List<TransitRoute> net = java.util.Arrays.asList(south, north);
+        java.util.List<TransitPlanner.Option> o = TransitPlanner.plan(net, lat0 + 100 * m, lon0, lat0 + 7000 * m, lon0, 3);
+        assertEquals(1, o.size());
+        assertEquals("Север", o.get(0).route.to);
+        assertEquals(0, o.get(0).from);
+        assertTrue(o.get(0).to >= 16 && o.get(0).to <= 18);
+        assertTrue(o.get(0).label().startsWith("Автобус 65 → Север"));
+        // going back south picks the other direction
+        java.util.List<TransitPlanner.Option> back = TransitPlanner.plan(net, lat0 + 7000 * m, lon0, lat0 + 100 * m, lon0, 3);
+        assertEquals("Юг", back.get(0).route.to);
+    }
+
+    @Test
+    public void transitNotOfferedWhenWalkingIsFasterOrNoStopNear() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        TransitRoute north = line("65", "bus", "Север", lat0, lon0, 400, 20);
+        java.util.List<TransitRoute> net = java.util.Collections.singletonList(north);
+        assertTrue(TransitPlanner.plan(net, lat0, lon0, lat0 + 600 * m, lon0, 3).isEmpty()); // 600 m: walk
+        assertTrue(TransitPlanner.plan(net, lat0, lon0 + 0.05, lat0 + 7000 * m, lon0 + 0.05, 3).isEmpty()); // 4 km aside
+    }
+
+    @Test
+    public void transitMetroBeatsBusAndStopsLeftCountsDown() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        TransitRoute bus = line("65", "bus", "Север", lat0, lon0, 400, 25);
+        TransitRoute metro = line("M1", "subway", "Север", lat0, lon0 + 0.002, 1500, 7);
+        java.util.List<TransitPlanner.Option> o = TransitPlanner.plan(java.util.Arrays.asList(bus, metro),
+                lat0, lon0, lat0 + 9000 * m, lon0, 3);
+        assertEquals(2, o.size());
+        assertTrue(o.get(0).route.metro());
+        TransitPlanner.Option b = o.get(1);
+        assertEquals(b.to - b.from, TransitPlanner.stopsLeft(bus, b.from, b.to, bus.lat(b.from), bus.lon(b.from)));
+        int mid = (b.from + b.to) / 2;
+        assertEquals(b.to - mid, TransitPlanner.stopsLeft(bus, b.from, b.to, bus.lat(mid), bus.lon(mid)));
+        assertEquals(1, TransitPlanner.stopsLeft(bus, b.from, b.to, bus.lat(b.to - 1) + 50 * m, bus.lon(b.to - 1)));
+    }
+
+    @Test
+    public void transitTripWalksWaitsRidesWarnsAndArrives() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        TransitRoute bus = line("65", "bus", "Север", lat0, lon0 + 0.0003, 400, 20);
+        double sLat = lat0 - 200 * m, dLat = lat0 + 4000 * m + 100 * m;
+        TransitPlanner.Option o = TransitPlanner.plan(java.util.Collections.singletonList(bus), sLat, lon0, dLat, lon0, 3).get(0);
+        TransitTrip t = new TransitTrip(o, dLat, lon0, "Отель");
+        t.update(sLat, lon0);
+        assertEquals(TransitTrip.WALK1, t.phase);
+        assertTrue(t.line1, t.line1.startsWith("К остановке"));
+        assertEquals("Автобус 65 → Север", t.line2);
+        assertTrue(t.line1.length() <= 40);
+        // walking along the same street past the stop is not riding
+        t.update(bus.lat(o.from) - 100 * m, bus.lon(o.from));
+        assertEquals(TransitTrip.WALK1, t.phase);
+        t.update(bus.lat(o.from), bus.lon(o.from));
+        assertEquals(TransitTrip.WAIT, t.phase);
+        assertNotNull(t.takeSay());
+        assertNull(t.takeSay()); // said once
+        t.update(bus.lat(o.from + 1), bus.lon(o.from + 1));
+        assertEquals(TransitTrip.RIDE, t.phase);
+        assertTrue(t.line1, t.line1.contains("ещё " + (o.stops() - 1) + " ост."));
+        t.update(bus.lat(o.to - 1), bus.lon(o.to - 1));
+        assertEquals("Выходите на следующей", t.line1);
+        assertEquals("Выходите на следующей", t.takeSay());
+        t.update(bus.lat(o.to - 1) + 10 * m, bus.lon(o.to - 1));
+        assertNull(t.takeSay()); // warned once
+        t.update(bus.lat(o.to), bus.lon(o.to));
+        assertEquals(TransitTrip.WALK2, t.phase);
+        assertTrue(t.line1.startsWith("Пешком до цели"));
+        t.update(dLat, lon0);
+        assertEquals(TransitTrip.DONE, t.phase);
+        assertEquals("Вы на месте", t.takeSay());
+    }
+
+    /** Saved Overpass answer for central Baku (cable thread, 12-2026; © OpenStreetMap contributors, ODbL). */
+    private static java.util.List<TransitRoute> baku() throws Exception {
+        java.io.File f = new java.io.File("/mnt/project-files/baku_routes_overpass.json");
+        org.junit.Assume.assumeTrue(f.exists());
+        String json = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+        java.util.List<TransitRoute> net = TransitOsm.parse(json);
+        // through the compact stored form, as on the phone
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(bo);
+        TransitOsm.write(net, gz);
+        gz.close();
+        System.out.println("Baku: " + net.size() + " lines, stored " + bo.size() / 1024 + " KB gzipped");
+        return TransitOsm.read(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bo.toByteArray())));
+    }
+
+    @Test
+    public void bakuAirportToIbisNeedsOneChangeViaH1() throws Exception {
+        java.util.List<TransitRoute> net = baku();
+        assertTrue(net.size() > 380);
+        double sLat = 40.4728, sLon = 50.0491, dLat = 40.3827, dLon = 49.8749; // GYD → Ibis
+        long t0 = System.currentTimeMillis();
+        java.util.List<TransitPlanner.Option> o = TransitPlanner.plan(net, sLat, sLon, dLat, dLon, 3);
+        System.out.println("plan " + (System.currentTimeMillis() - t0) + " ms");
+        boolean busChange = false;
+        for (TransitPlanner.Option x : o) {
+            System.out.println(x.label() + " | " + x.route.name(x.from) + " → " + x.route.name(x.to)
+                    + (x.change() ? " | " + x.route2.name(x.from2) + " → " + x.route2.name(x.to2) : "")
+                    + " | walk " + x.walk1 + "/" + x.walkX + "/" + x.walk2);
+            assertTrue(x.change()); // no direct line
+            assertEquals("H1", x.route.ref);
+            if (!x.route2.metro() && java.util.Arrays.asList("46", "32", "30", "49", "120E").contains(x.route2.ref)) busChange = true;
+        }
+        assertTrue(busChange);
+        // ride it through: walk, H1, change, bus, walk
+        TransitPlanner.Option bus = null;
+        for (TransitPlanner.Option x : o) if (!x.route2.metro()) bus = x;
+        TransitTrip t = new TransitTrip(bus, dLat, dLon, "Ibis");
+        t.update(sLat, sLon);
+        assertEquals(TransitTrip.WALK1, t.phase);
+        t.update(bus.route.lat(bus.from), bus.route.lon(bus.from));
+        assertEquals(TransitTrip.WAIT, t.phase);
+        t.takeSay();
+        for (int i = bus.from + 1; i <= bus.to; i++) t.update(bus.route.lat(i), bus.route.lon(i));
+        assertEquals(1, t.leg);
+        String say = t.takeSay();
+        assertTrue(say, say.startsWith("Выходите. Пересадка"));
+        t.update(bus.route2.lat(bus.from2), bus.route2.lon(bus.from2));
+        assertEquals(TransitTrip.WAIT, t.phase);
+        for (int i = bus.from2 + 1; i <= bus.to2; i++) t.update(bus.route2.lat(i), bus.route2.lon(i));
+        assertEquals(TransitTrip.WALK2, t.phase);
+        t.update(dLat, dLon);
+        assertEquals(TransitTrip.DONE, t.phase);
+    }
+
+    @Test
+    public void bakuMetroNeverRidesThroughThe28MayNizamiClosure() {
+        double lat0 = 40.38, lon0 = 49.85, m = 1 / 111320.0;
+        // a metro line «Sahil – 28 May – Nizami – Elmlər» (stops 1.5 km apart) as OSM might still show it
+        double[] st = new double[8];
+        String[] nm = {"Sahil", "28 May", "Nizami", "Elmlər Akademiyası"};
+        for (int i = 0; i < 4; i++) {
+            st[2 * i] = lat0 + i * 1500 * m;
+            st[2 * i + 1] = lon0;
+        }
+        TransitRoute metro = new TransitRoute("2", "subway", "Elmlər", -1, st, nm);
+        java.util.List<TransitRoute> net = java.util.Collections.singletonList(metro);
+        long during = new java.util.GregorianCalendar(2027, 0, 10).getTimeInMillis();
+        long after = new java.util.GregorianCalendar(2027, 7, 1).getTimeInMillis();
+        // Sahil → Nizami crosses the closed section: nothing; Sahil → 28 May is fine
+        assertTrue(TransitPlanner.plan(net, lat0, lon0, lat0 + 3000 * m, lon0, 3, during).isEmpty());
+        assertFalse(TransitPlanner.plan(net, lat0, lon0, lat0 + 1500 * m, lon0, 3, during).isEmpty());
+        assertFalse(TransitPlanner.plan(net, lat0 + 3000 * m, lon0, lat0 + 4500 * m, lon0, 3, during).isEmpty());
+        // after the closure ends it is ridden again
+        assertFalse(TransitPlanner.plan(net, lat0, lon0, lat0 + 3000 * m, lon0, 3, after).isEmpty());
+        // the cut keeps the open pieces
+        java.util.List<TransitRoute> cut = TransitClosures.apply(net, during);
+        assertEquals(2, cut.size());
+        assertEquals("28 May", cut.get(0).name(cut.get(0).size() - 1));
+        assertEquals("Nizami", cut.get(1).name(0));
+        // buses at a stop named «28 May» are not affected
+        TransitRoute bus = new TransitRoute("5", "bus", "x", -1, st, nm);
+        assertEquals(1, TransitClosures.apply(java.util.Collections.singletonList(bus), during).size());
+    }
+
+    @Test
+    public void positionMarkSitsJustAboveTheMapWindowEdge() {
+        float top = 196; // map top under the guidance lines
+        for (float h = 400; h <= 700; h += 20) {
+            float bottom = MapLayout.bottom(h);
+            assertTrue(bottom <= MapLayout.WINDOW_BOTTOM && bottom <= h);
+            float me = MapLayout.meRow(top, bottom);
+            assertTrue("h " + h, me + MapLayout.MARK_HALF < bottom); // whole mark inside the window
+            assertTrue("h " + h, me - MapLayout.MARK_HALF > top);
+            assertTrue("h " + h, bottom - me <= Math.max(0.05f * (bottom - top), MapLayout.MARK_HALF + 4) + 0.01f);
+            assertTrue(MapLayout.lookRow(top, bottom) < me);
+        }
+        assertEquals(MapLayout.WINDOW_BOTTOM, MapLayout.bottom(0), 0); // height unknown yet
+        float me = MapLayout.meRow(top, MapLayout.bottom(640));
+        assertTrue("near y 500: " + me, me > 490 && me < 510); // was 585 of 640, not visible
+    }
+
+    @Test
+    public void namedStartNearIsHereFarOrNoFixIsOnlyAPreview() {
+        long now = 1000000000L;
+        double gyd = 40.4728, gydLon = 50.0491;
+        // sitting at the airport (terminal ~1 km from the geocoded point): an ordinary route from GPS
+        assertEquals(RunRule.HERE, RunRule.decide(gyd, gydLon, 40.4645, 50.0525, now - 3000, now));
+        // at home in Aktau: far, preview only
+        assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, 43.65, 51.17, now - 3000, now));
+        // just over 2 km: far
+        assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, gyd + 2100 / 111320.0, gydLon, now - 3000, now));
+        // no fix, or a stale one: never guessed as "here"
+        assertEquals(RunRule.NO_FIX, RunRule.decide(gyd, gydLon, Double.NaN, Double.NaN, 0, now));
+        assertEquals(RunRule.NO_FIX, RunRule.decide(gyd, gydLon, 40.4645, 50.0525, now - 10 * 60000, now));
+    }
+
+    @Test
+    public void houseFirstAddressInAnyOrder() {
+        for (String q : new String[] {"дом 76 микрорайон 12 Актау", "Актау дом 76 12 микрорайон",
+                "12 микрорайон дом 76", "микрорайон 12 дом 76 актау", "двенадцатый микрорайон дом семьдесят шесть"}) {
+            String[] md = AddressWords.microdistrict(AddressWords.normalize(q));
+            assertNotNull(q, md);
+            assertEquals(q, "12", md[0]);
+            assertEquals(q, "76", md[1]);
+        }
+        String[] md = AddressWords.microdistrict(AddressWords.normalize("7-10"));
+        assertEquals("7", md[0]);
+        assertEquals("10", md[1]);
+    }
+
+    @Test
+    public void previewStagesFindRealTurnsOnly() {
+        // 500 m north, right turn, 500 m east, gentle curve points in between
+        java.util.List<Double> p = new java.util.ArrayList<Double>();
+        for (int i = 0; i <= 50; i++) { p.add(40.40 + i * 10 / Geo.M_PER_DEG_LAT); p.add(49.85); }
+        double lat = 40.40 + 500 / Geo.M_PER_DEG_LAT;
+        double cos = Math.cos(Math.toRadians(lat));
+        for (int i = 1; i <= 50; i++) { p.add(lat); p.add(49.85 + i * 10 / (Geo.M_PER_DEG_LAT * cos)); }
+        double[] ll = new double[p.size()];
+        for (int i = 0; i < ll.length; i++) ll[i] = p.get(i);
+        java.util.List<PreviewStages.Stage> st = PreviewStages.forLine(ll, "А", "Б", false);
+        assertEquals(3, st.size());
+        assertTrue(st.get(1).label, st.get(1).label.startsWith("Направо"));
+        assertTrue(Math.abs(st.get(1).heading - 90) < 3);
+        java.util.List<PreviewStages.Stage> back = PreviewStages.decode(PreviewStages.encode(st));
+        assertEquals(3, back.size());
+        assertEquals(st.get(2).label, back.get(2).label);
+    }
+
+    @Test
+    public void osmAndSharedRouteGivesLineTurnsAndStreets() {
+        String xml = "<?xml version='1.0' encoding='UTF-8'?><gpx version=\"1.1\" creator=\"OsmAnd\" xmlns:osmand=\"https://osmand.net\">"
+                + "<wpt lat=\"40.3827\" lon=\"49.8749\"><name>Ibis Baku City</name></wpt>"
+                + "<trk><trkseg><trkpt lat=\"40.4000\" lon=\"49.8600\"/><trkpt lat=\"40.3950\" lon=\"49.8600\"/>"
+                + "<trkpt lat=\"40.3900\" lon=\"49.8600\"/><trkpt lat=\"40.3900\" lon=\"49.8700\"/><trkpt lat=\"40.3827\" lon=\"49.8749\"/>"
+                + "<extensions><osmand:route><segment id=\"1\" length=\"3\" startTrkptIdx=\"0\" names=\"0\" types=\"1\"/>"
+                + "<segment id=\"2\" length=\"2\" startTrkptIdx=\"2\" turnType=\"TL\" names=\"2\"/></osmand:route>"
+                + "<osmand:types><type t=\"name\" v=\"Bülbül prospekti\"/><type t=\"highway\" v=\"primary\"/>"
+                + "<type t=\"name\" v=\"Xocalı prospekti\"/></osmand:types></extensions></trkseg></trk></gpx>";
+        OsmAndGpx g = OsmAndGpx.parse(xml);
+        assertNotNull(g);
+        assertEquals(10, g.line.length);
+        assertEquals(1, g.turns.size());
+        assertEquals("Налево", g.turns.get(0).what);
+        assertEquals("Xocalı prospekti", g.turns.get(0).street);
+        assertEquals("Ibis Baku City", g.destName);
+        java.util.List<PreviewStages.Stage> st = PreviewStages.forTurns(g.line, g.turns, "начало", g.destName, true);
+        assertEquals(3, st.size());
+        assertTrue(st.get(1).label, st.get(1).label.startsWith("Налево на Xocalı prospekti"));
+        assertNull(OsmAndGpx.parse("<gpx></gpx>"));
+        assertNotNull(OsmAndGpx.parse(OsmAndGpx.toGpx(g.line, "x")));
+    }
+
+    @Test
+    public void previewJobsDropOldWorkAndDuplicates() {
+        PreviewJobs j = new PreviewJobs();
+        int a = j.open(); // Almaty
+        assertTrue(j.claim(a, "12038_15592", false));
+        assertFalse(j.claim(a, "12038_15592", false)); // asked again while pending: once only
+        j.done(a, "12038_15592", true);
+        assertFalse(j.claim(a, "12038_15592", false)); // on the glasses already
+        assertTrue(j.claim(a, "12038_15592", true)); // the glasses lost it
+        j.done(a, "12038_15592", true);
+        assertTrue(j.claim(a, "1_1", false)); // queued work of Almaty…
+        int b = j.open(); // …replaced by Istanbul
+        assertFalse(j.current(a));
+        assertFalse(j.claim(a, "2_2", false));
+        j.done(a, "1_1", true); // a late finish of the old one changes nothing
+        assertEquals(0, j.sentCount());
+        assertTrue(j.claim(b, "11420_6084", false));
+        j.close(); // closed by a press, or «Сбросить маршрут»
+        assertFalse(j.isOpen());
+        assertFalse(j.current(b));
+        assertFalse(j.claim(b, "11420_6085", false)); // a closed preview never comes back
+    }
+
+    @Test
+    public void osmAndPlanFromElsewhereIsNotFollowed() {
+        // Aktau home, OsmAnd's plan in Baku: 22,344 m left, ~400 km straight → a plan
+        assertFalse(OsmAndPlanRule.startsHere(43.6510, 51.1600, 40.3827, 49.8749, 22344));
+        // following from here: 1.2 km left, 900 m straight
+        assertTrue(OsmAndPlanRule.startsHere(43.6510, 51.1600, 43.6591, 51.1600, 1200));
+        // just off the route start (GPS noise, yard): still his
+        assertTrue(OsmAndPlanRule.startsHere(43.6510, 51.1600, 43.6510, 51.1650, 100));
+        // nothing to compare: not ignored
+        assertTrue(OsmAndPlanRule.startsHere(Double.NaN, 0, 40.38, 49.87, 22344));
+        assertTrue(OsmAndPlanRule.startsHere(43.65, 51.16, 40.38, 49.87, -1));
+    }
+
+    @Test
+    public void busyServerIsSkippedForAWhile() {
+        ServerPicker p = new ServerPicker("coffee", "de", "kumi");
+        assertEquals(Arrays.asList("coffee", "de", "kumi"), p.order(0));
+        p.result("coffee", 504, 0);
+        p.result("kumi", 504, 10);
+        assertEquals(Arrays.asList("de", "coffee", "kumi"), p.order(1000)); // straight to the free one
+        p.result("de", 200, 1000);
+        assertEquals("de", p.order(2000).get(0));
+        assertEquals(Arrays.asList("coffee", "de", "kumi"), p.order(ServerPicker.PAUSE_MS + 20)); // rested
+        p.result("de", -1, 0); // no answer
+        assertEquals("coffee", p.order(5).get(0));
     }
 }

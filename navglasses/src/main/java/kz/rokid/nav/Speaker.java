@@ -72,6 +72,7 @@ final class Speaker {
     }
 
     void say(String text, Runnable done) {
+        android.util.Log.i("NavSay", "say: " + text);
         stopPlayback();
         main.removeCallbacksAndMessages(null);
         pending = done;

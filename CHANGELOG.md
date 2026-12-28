@@ -1,5 +1,213 @@
 # Changelog
 
+## Navigation 0.7.12 + Nav bridge 0.6.12 (2026-12-28)
+
+- A route only planned in OsmAnd from another place (its length left is shorter than the
+  straight distance from him) gives no turns, no line and no fetch on the glasses. OsmAnd's
+  API has no "following" flag; this is the test. A reset or closed preview keeps OsmAnd's plan
+  to the same place ignored until its destination changes (OsmAnd's stopNavigation does not
+  clear a plan).
+- Lines far longer than OsmAnd's route (or a wild detour) are never sent.
+- The mode pressed or said for a route wins over OsmAnd's profile (line and glasses layout)
+  until he changes the profile in OsmAnd himself.
+- Bridge text field: with the glasses connected, the words go through the glasses voice
+  dialog (same search, «от … до …», «Транспорт», choice on the glasses, pressed mode used).
+  One button per row for a large font. Without glasses, OsmAnd's search as before.
+- Microdistrict houses: a hit counts only in the district asked for; otherwise «Дома N в M мкр
+  нет на карте».
+- «Отправить на очки» is also a direct share target (first row of the share sheet).
+- A note and «Маршрута нет» are never drawn together.
+- Closing a preview hides its OsmAnd track and keeps its route away.
+- Rollback pair: vc 77 / 78.
+
+## Navigation 0.7.11 + Nav bridge 0.6.11 (2026-12-28)
+
+- After a replace no old overview goes out (only the current line's roads are sent) and no late
+  "preview shown"; his own cell is no longer resent before each preview or after a reset.
+- Preview cells are marked as such; the glasses keep the cell around him apart, so closing a
+  preview shows his own map at once.
+- A note (e.g. after «Сбросить маршрут») has a black backing instead of overlapping
+  «Маршрута нет». Numbers and units are joined by a no-break space («22 км» never wraps).
+- The map server that answered is logged.
+- Rollback pair: vc 73 / 74.
+
+## Navigation 0.7.10 + Nav bridge 0.6.10 (2026-12-28)
+
+- Preview work belongs to one preview (navshared PreviewJobs): a replaced, reset or closed
+  preview's queued cells and roads are dropped and never sent; a closed preview never reopens.
+  One request per cell; the stage he looks at goes first, then the next one.
+- Stage cells slimmed to what a stage draws (buildings near the middle, capped): 72-94 KB
+  instead of 280-430 KB for central Baku.
+- Overpass: a busy server (429/503/504/no answer) rests 2 min and the next, independent one
+  is asked at once (navshared ServerPicker; overpass-api.de second); no 20 s sleeps.
+- Transit outside the shipped data: only the lines stopping within 800 m of the start or the
+  destination, not a whole 0.5° cell.
+- Closing a preview leaves no overview behind; its caption is gone from the preview and has a
+  black backing elsewhere. Spoken texts are logged (NavSay).
+- Rollback pair: vc 69 / 70.
+
+## Navigation 0.7.9 + Nav bridge 0.6.9 (2026-12-28)
+
+- Preview fixed on the glasses: the overview was cleared when the preview opened, and two phone
+  threads interleaved map transfers into one buffer. Maps now go by id (features tagged, counted,
+  re-requested when incomplete or missing), one transfer at a time, logged on both sides.
+- Stages from above with street names; every stage's map sent ahead; the line shows at once.
+- «Отправить на очки» in Android's share list: OsmAnd's own route (route details → «Поделиться»
+  → «Поделиться файлом») with its turns and street names, as a preview, or as the live line
+  while OsmAnd guides there (dropped after a reroute).
+- A far start shows the bridge's line in OsmAnd as a track (no navigation, position untouched),
+  removed on reset. Needs OsmAnd's «Tracks: edit» permission for the bridge; without it the
+  track goes through OsmAnd's URL API and stays until removed by hand.
+- Any place: car turns named by the router's steps; airport terminals from OSM; transit lines
+  and their streets downloaded for any city; overview roads scaled to the trip; a bare city
+  name is the city. Glasses menu and voice screens end above y 528, the menu scrolls.
+- tools/preview-e2e: real bridge and glasses code over the link format.
+- Rollback pair: vc 65 / 66.
+
+## Navigation 0.7.8 + Nav bridge 0.6.8 (2026-12-28)
+
+- Transit lines follow their streets: the way members of the 397 shipped route relations
+  (res/raw/transit_shapes) from the Geofabrik extract; stops are placed on the shape in order.
+  Metro rides and walks without a street route (no network) are drawn dashed.
+- Airports: a start or destination named as an airport goes to the nearest shipped stop named
+  like a terminal (GYD: «Terminal 1», 589 m from the geocoded point); cars are routed there too.
+- Preview stages: zoomed out until a named street and the paired stop are in view (map radius
+  1 km); stops of the trip as dots with names; turns name the street taken (tiles on the phone,
+  probes 60 m and 350 m after the turn); the finish is seen from before it; a start at the stop
+  itself is one stage. «старт» no longer cut at the screen edge.
+- tools/baku-data: the scripts that make the shipped Baku data from the extract.
+- Rollback pair: 0.6.11 / 0.5.28 as versionCode 61 / 62.
+
+## Navigation 0.7.7 + Nav bridge 0.6.7 (2026-12-28)
+
+- Preview of a far start is a map, never a bare line: the whole route over main roads (shipped
+  for Baku in res/raw/baku_roads, no Overpass), then he steps himself (ring wheel / temple swipe)
+  through the start, each real turn or, for transit, boarding, change and exit; each stage shows
+  the map around it (offline Baku tiles) with street names and a hint. Until the map is there the
+  glasses say so and the phone retries. Header «Просмотр: вы далеко от начала» / «нет GPS».
+- «Сбросить маршрут»: glasses menu (second item) and a bridge button whenever a route exists.
+  Ends the glasses route, the shared line and GPX, OsmAnd navigation and the remembered
+  destination; OsmAnd reporting the old destination is ignored; late answers check routeGen
+  (which is now really bumped by every request). A far-start preview drops the old route first.
+- Fixed: the shipped Baku lines could not be read (aapt stores a .gz raw resource unpacked under
+  another name): now res/raw/transit_baku.bin. tools/check-apk-raw.sh opens every raw resource
+  of a finished APK through the resource table. An old cell file is dropped only after the
+  shipped lines were read; the screen claims them only after a successful read.
+- Search: «дом N микрорайон M» in any order with a city; a house asked for but not found is
+  said; name without the type word and city, Latin words first; «и без» after «гостиница» = «ибис»;
+  at most 6 Nominatim queries, the wider box only for the best 3, «Ещё ищу» after 8 s; a name in
+  a district that has none offers the nearest in the city with its district and distance.
+- Transit outside Baku: «Для <город> маршрутов автобусов нет. Можно Google Карты».
+- Glasses: «Маршрута нет» no longer touches the mode line.
+- Rollback pair: 0.6.11 / 0.5.28 as versionCode 57 / 58.
+
+## Nav bridge 0.6.6 (2026-12-28)
+
+- Offline map of all Baku ships inside the bridge (res/raw/baku_map, 4.1 MB): the twelve raions
+  of the city (incl. Qaradağ, Pirallahı, the airport) from the Geofabrik Azerbaijan extract of
+  2026-12-27, © OpenStreetMap contributors, ODbL; 4,819 tiles of 1 km (2,711 with ways; empty
+  sea/desert tiles far from any way are left out). Built offline with the bridge's own parse and
+  tile writer. On first start it is unpacked in the background and listed as the saved area
+  «Баку (весь город)» with size, data date and credit; it can be deleted and then stays deleted.
+- Transit: the shipped lines are always the base. A cell file from before 0.6.5 (possibly
+  partial) is dropped; a complete download from 0.6.5 on adds or replaces lines by relation id.
+- Rollback pair stays 0.6.11 / 0.5.28 as versionCode 53 / 54.
+
+## Navigation 0.7.6 + Nav bridge 0.6.5 (2026-12-28)
+
+- The trip run is gone: no virtual position, no OsmAnd setLocation, no «Закончить прогон».
+  Real GPS is never overridden and no trip state survives an update.
+- «Откуда» stays (default: my location). A named start within 2 km of a fresh GPS fix is
+  ordinary navigation; a far start (or no fix) is a preview on the glasses only: whole-route
+  overview, length, time and, for transit, the lines and changes, labelled «ПРОСМОТР»; OsmAnd
+  gets nothing; a tap closes it (navshared RunRule).
+- Baku transit lines ship inside the bridge (res/raw/transit_baku, 399 lines from two Overpass
+  answers of 2026-12-28, merged by relation id), so no download is needed. The button is now
+  «Обновить линии Баку»; a failed update keeps the old data. The screen shows the data date and
+  «© участники OpenStreetMap, ODbL». A missing cell no longer blocks planning with the others.
+- Overpass errors are logged per server (HTTP code, no answer, no internet) and shown.
+- Offline areas: failed blocks are retried by themselves (pauses 1, 2, 5, 10, 15 min) until the
+  area is complete or stopped; the screen shows how many km² are missing.
+- Overpass servers: overpass.private.coffee first, overpass-api.de last.
+- Glasses: with no route, the hint and speed lines moved above the map's top edge.
+- Rollback pair: 0.6.11 / 0.5.28 as versionCode 53 / 54.
+
+## Navigation 0.7.5 + Nav bridge 0.6.4 (2026-12-28)
+- Ending a trip run (phone button, failed start, arrival) also stops the OsmAnd route the run
+  started, removes its track and clears the glasses route; OsmAnd had re-routed from Aktau to
+  Ibis (386 km). A route with another destination (his own in OsmAnd) is left alone; a new route
+  replaces the run's without a stop.
+- After a run OsmAnd gets the real position back at once (setLocation, 1 s hold), its held
+  run position is not followed for 25 s, and the map of the real place is sent right away.
+- Bridge screen: «Скачать линии Баку» (central Baku + airport cells) with progress, size and a
+  clear error; «Удалить данные транспорта» shows only when there is data.
+- Route overview in the 528 px window: labels («я», «цель») never reach the hint line, the hint
+  sits on a black strip at the window edge; checked by renders.
+
+## Navigation 0.7.4 (2026-12-28, bridge stays 0.6.3)
+- The map window now ends at y 528 (`MapLayout.WINDOW_BOTTOM`, one constant), black below;
+  Dmitry does not see the lower strip of the display. Top view, 3D camera and the route
+  overview are laid out for that window.
+- Own-position mark ~5% of the window height above its lower edge (y ≈ 500, whole mark
+  inside), as in ordinary navigation apps; the «Метка «я»» menu item of 0.7.3 is removed.
+
+## Navigation 0.7.3 + Nav bridge 0.6.3 (2026-12-28)
+- Own-position mark was not visible on the glasses (it sat at 585 px, 55 px above the 640 px
+  edge). It now sits at 70% of the map height (≈ 500 px), at least 110 px above the lower edge,
+  which also follows the view's real height; same row in the top view and in 3D at every tilt,
+  head pitch and zoom. It is 1.6× larger, brighter than the route line, with a black rim.
+  `navshared/MapLayout` holds the rule, with a test; renders checked for top/3D, walk/drive,
+  tilts 20–80°, zooms 0–6 and a 560 px tall view.
+- A black disc cuts a gap in the route line and streets around the mark.
+- Menu «Метка «я»: выше всего … ниже всего (1/5 … 5/5)»: each temple press moves the mark one
+  step lower (55/62/70/77/84% of the map height), the menu steps aside for 2.5 s to show it.
+- Scale bar and zoom dots moved from the lower edge to the top of the map.
+- Trip run: the OSRM line starts on the nearest road (816 m from the GYD point); the run's line
+  is now joined to the chosen start with a straight piece (gap 30 m – 3 km).
+- Place search: hits more than 1000 km away are dropped unless the query names their city
+  («аку международный аэропорт» offered Yakutsk, 7163 km).
+
+## Navigation 0.7.2 + Nav bridge 0.6.2 (2026-12-28)
+- Glasses menu «Транспорт: свои маршруты / Google Карты» (default: own). Off = «Транспорт»
+  opens Google Maps on the phone exactly as in 0.6.11 / 0.5.28 (the go request carries `ot`
+  only when on). Walking, cycling and driving are untouched by transit code.
+- Known closures (`navshared/TransitClosures`, one table, each entry with an end date): Baku
+  metro 28 May ↔ Nizami closed from 2026-08-15 until about 2027-07-15; a metro line across it is
+  cut there, so no trip rides that section. Tested.
+- Rollback builds of 0.6.11 / 0.5.28 (versionCode 40 / 41) exist outside the repository, so the
+  transit pair can be replaced without uninstalling.
+
+## Navigation 0.7.1 + Nav bridge 0.6.1 (2026-12-28)
+- Public transport: trips with one change (≤ 300 m walk between the lines) after direct ones;
+  a change trip much faster than every direct line is always offered. One option per first
+  line and kind of second line (H1 → metro, H1 → bus). Trip guidance covers the change
+  («Выходите. Пересадка: автобус 49», «Пересадка: к «X» · 120 м»).
+- Nothing in reach within 900 m: a second try with 1.5 km (a geocoded airport is its middle,
+  ~1 km from the terminals).
+- Long gaps between stops (> 2 km, express/suburban road) count at 11 m/s.
+- Area cells overlap by 0.1° (GYD at 50.05° lies just past the 50.0° edge); a line in two cells
+  counts once (OSM relation id).
+- Lines stored compact and gzipped (central Baku: 393 lines, 67 KB; the Overpass download is
+  ~4.7 MB, best on Wi-Fi). Overpass parsing moved to navshared (TransitOsm) and is tested on a
+  saved Baku answer: GYD → Ibis gives H1 → 28 May → bus 49 to «Xətai m/st» (and H1 → metro).
+
+## Navigation 0.7.0 + Nav bridge 0.6.0 (2026-12-28)
+Public transport, first version (direct lines; built for Baku):
+- «Транспорт» in the voice route now offers up to three direct lines (bus, trolleybus, minibus,
+  metro, tram, train) from OSM route relations, fastest first, plus «Google Карты на телефоне».
+  Each OSM relation is one direction with its own platforms, so the boarding stop is on the
+  correct side of the road. Times are rough estimates (no published timetable for Baku); an OSM
+  `interval` is shown as «раз в ~N мин». Options slower than walking are not offered.
+- Trip guidance: walk to the stop (foot line) → wait → ride with «ещё N ост.» → «Выходите на
+  следующей» spoken one stop before → walk to the destination → «Вы на месте». On the glasses
+  only two short lines at the top; the rest stays map with the whole trip line.
+- Lines are downloaded once per 0.5° area (Overpass) and kept on the phone only (files/transit);
+  the bridge screen shows their size and has «Удалить данные транспорта». Nothing is stored on
+  the glasses beyond the current trip.
+- Works with «Откуда»: a trip from another start runs along the trip line on the glasses only
+  (OsmAnd is stopped during transport trips).
+- Glasses wait up to 3 min for the first download of an area's lines.
+
 ## Nav bridge 0.5.28 (2026-12-28)
 - Trip from another start: every shared line (first, queued after a profile change, renewed)
   now starts at the virtual position; the 2079 km line of the Baku run started at the phone's
