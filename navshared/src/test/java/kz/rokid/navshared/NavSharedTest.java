@@ -3,6 +3,7 @@ package kz.rokid.navshared;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -542,5 +543,96 @@ public class NavSharedTest {
         // a line straight for 2 km agrees with "no turn for 5 km"
         double[] straight = {lat0, lon0, lat0 + 1000 * m, lon0, lat0 + 2000 * m, lon0};
         assertTrue(RouteShape.turnMatches(straight, lat0, lon0, 5000, 1, -1, 0));
+    }
+
+    // ---- public transport (direct trips) ------------------------------------------------
+
+    private static TransitRoute line(String ref, String mode, String to, double lat0, double lon0, double stepNorthM, int n) {
+        double[] st = new double[2 * n];
+        String[] nm = new String[n];
+        for (int i = 0; i < n; i++) {
+            st[2 * i] = lat0 + i * stepNorthM / 111320.0;
+            st[2 * i + 1] = lon0;
+            nm[i] = ref + "-" + i;
+        }
+        return new TransitRoute(ref, mode, to, -1, st, nm);
+    }
+
+    @Test
+    public void transitPicksTheDirectionTowardsTheDestination() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        // bus 65 northbound: 20 stops 400 m apart (8 km); its return runs southbound on the other side
+        TransitRoute north = line("65", "bus", "Север", lat0, lon0 + 0.0003, 400, 20);
+        TransitRoute south = line("65", "bus", "Юг", lat0 + 19 * 400 * m, lon0 - 0.0003, -400, 20);
+        java.util.List<TransitRoute> net = java.util.Arrays.asList(south, north);
+        java.util.List<TransitPlanner.Option> o = TransitPlanner.plan(net, lat0 + 100 * m, lon0, lat0 + 7000 * m, lon0, 3);
+        assertEquals(1, o.size());
+        assertEquals("Север", o.get(0).route.to);
+        assertEquals(0, o.get(0).from);
+        assertTrue(o.get(0).to >= 16 && o.get(0).to <= 18);
+        assertTrue(o.get(0).label().startsWith("Автобус 65 → Север"));
+        // going back south picks the other direction
+        java.util.List<TransitPlanner.Option> back = TransitPlanner.plan(net, lat0 + 7000 * m, lon0, lat0 + 100 * m, lon0, 3);
+        assertEquals("Юг", back.get(0).route.to);
+    }
+
+    @Test
+    public void transitNotOfferedWhenWalkingIsFasterOrNoStopNear() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        TransitRoute north = line("65", "bus", "Север", lat0, lon0, 400, 20);
+        java.util.List<TransitRoute> net = java.util.Collections.singletonList(north);
+        assertTrue(TransitPlanner.plan(net, lat0, lon0, lat0 + 600 * m, lon0, 3).isEmpty()); // 600 m: walk
+        assertTrue(TransitPlanner.plan(net, lat0, lon0 + 0.05, lat0 + 7000 * m, lon0 + 0.05, 3).isEmpty()); // 4 km aside
+    }
+
+    @Test
+    public void transitMetroBeatsBusAndStopsLeftCountsDown() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        TransitRoute bus = line("65", "bus", "Север", lat0, lon0, 400, 25);
+        TransitRoute metro = line("M1", "subway", "Север", lat0, lon0 + 0.002, 1500, 7);
+        java.util.List<TransitPlanner.Option> o = TransitPlanner.plan(java.util.Arrays.asList(bus, metro),
+                lat0, lon0, lat0 + 9000 * m, lon0, 3);
+        assertEquals(2, o.size());
+        assertTrue(o.get(0).route.metro());
+        TransitPlanner.Option b = o.get(1);
+        assertEquals(b.to - b.from, TransitPlanner.stopsLeft(bus, b.from, b.to, bus.lat(b.from), bus.lon(b.from)));
+        int mid = (b.from + b.to) / 2;
+        assertEquals(b.to - mid, TransitPlanner.stopsLeft(bus, b.from, b.to, bus.lat(mid), bus.lon(mid)));
+        assertEquals(1, TransitPlanner.stopsLeft(bus, b.from, b.to, bus.lat(b.to - 1) + 50 * m, bus.lon(b.to - 1)));
+    }
+
+    @Test
+    public void transitTripWalksWaitsRidesWarnsAndArrives() {
+        double lat0 = 40.40, lon0 = 49.85, m = 1 / 111320.0;
+        TransitRoute bus = line("65", "bus", "Север", lat0, lon0 + 0.0003, 400, 20);
+        double sLat = lat0 - 200 * m, dLat = lat0 + 4000 * m + 100 * m;
+        TransitPlanner.Option o = TransitPlanner.plan(java.util.Collections.singletonList(bus), sLat, lon0, dLat, lon0, 3).get(0);
+        TransitTrip t = new TransitTrip(o, dLat, lon0, "Отель");
+        t.update(sLat, lon0);
+        assertEquals(TransitTrip.WALK1, t.phase);
+        assertTrue(t.line1, t.line1.startsWith("К остановке"));
+        assertEquals("Автобус 65 → Север", t.line2);
+        assertTrue(t.line1.length() <= 40);
+        // walking along the same street past the stop is not riding
+        t.update(bus.lat(o.from) - 100 * m, bus.lon(o.from));
+        assertEquals(TransitTrip.WALK1, t.phase);
+        t.update(bus.lat(o.from), bus.lon(o.from));
+        assertEquals(TransitTrip.WAIT, t.phase);
+        assertNotNull(t.takeSay());
+        assertNull(t.takeSay()); // said once
+        t.update(bus.lat(o.from + 1), bus.lon(o.from + 1));
+        assertEquals(TransitTrip.RIDE, t.phase);
+        assertTrue(t.line1, t.line1.contains("ещё " + (o.stops() - 1) + " ост."));
+        t.update(bus.lat(o.to - 1), bus.lon(o.to - 1));
+        assertEquals("Выходите на следующей", t.line1);
+        assertEquals("Выходите на следующей", t.takeSay());
+        t.update(bus.lat(o.to - 1) + 10 * m, bus.lon(o.to - 1));
+        assertNull(t.takeSay()); // warned once
+        t.update(bus.lat(o.to), bus.lon(o.to));
+        assertEquals(TransitTrip.WALK2, t.phase);
+        assertTrue(t.line1.startsWith("Пешком до цели"));
+        t.update(dLat, lon0);
+        assertEquals(TransitTrip.DONE, t.phase);
+        assertEquals("Вы на месте", t.takeSay());
     }
 }

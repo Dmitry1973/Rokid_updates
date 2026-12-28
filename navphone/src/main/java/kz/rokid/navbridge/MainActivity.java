@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private EditText areaName;
     private Button areaGo;
     private TextView areaStatus;
+    private TextView transitInfo;
     private LinearLayout areaList;
     private final Button[] radiusButtons = new Button[4];
     private static final int[] RADII = {2, 5, 10, 15};
@@ -57,6 +58,7 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             renderStatus();
+            renderTransit();
             handler.postDelayed(this, 1000);
         }
     };
@@ -107,6 +109,29 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(endTrip);
+
+        // public transport lines (OSM) live on the phone only; show their size, allow deleting
+        transitInfo = label("");
+        root.addView(transitInfo);
+        Button delTransit = new Button(this);
+        delTransit.setText("Удалить данные транспорта");
+        delTransit.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setMessage("Удалить скачанные линии автобусов и метро? Они скачаются снова при следующем выборе «Транспорт».")
+                        .setPositiveButton("Удалить", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                TransitData.deleteAll(MainActivity.this);
+                                renderTransit();
+                            }
+                        })
+                        .setNegativeButton("Отмена", null)
+                        .show();
+            }
+        });
+        root.addView(delTransit);
 
         battery = new Button(this);
         battery.setText("Снять ограничения батареи (для автозапуска)");
@@ -189,6 +214,15 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         handler.removeCallbacks(refresh);
+    }
+
+    private void renderTransit() {
+        if (transitInfo == null) return;
+        long b = TransitData.bytes(this);
+        String st = TransitData.status;
+        transitInfo.setText("Транспорт (линии OSM, только на телефоне): "
+                + (b == 0 ? "нет данных" : b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0))
+                + (st.length() > 0 ? "\n" + st : ""));
     }
 
     private TextView label(String s) {

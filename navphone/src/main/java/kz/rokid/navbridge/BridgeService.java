@@ -21,6 +21,7 @@ import net.osmand.aidlapi.map.ALatLon;
 
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 
 import kz.rokid.navshared.Fmt;
 import kz.rokid.navshared.Geo;
@@ -251,6 +252,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             } else if (ACTION_GO.equals(a)) {
                 go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
             } else if (ACTION_END_TRIP.equals(a)) {
+                if (trip != null) endTrip("ended on the phone");
                 endVirtual("ended on the phone");
             } else if (ACTION_FOREGROUND.equals(a)) {
                 enterForeground(true);
@@ -402,6 +404,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** Opens OsmAnd (it needs its map screen) and asks it to route to the query. */
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
+        if (trip != null) endTrip("route typed on the phone");
         if (virt) endVirtual("route typed on the phone");
         String pkg = osmand.installedPackage();
         if (pkg == null) {
@@ -445,9 +448,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
         if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
-            openTransit(req, coords, lat, lon, query);
+            if (!coords) openTransit(req, false, lat, lon, query);
+            else transitOptions(req, m, lat, lon, name);
             return;
         }
+        if (trip != null) endTrip("new route");
         if (osmand.installedPackage() == null) {
             goResult(req, false, "OsmAnd не установлен");
             return;
@@ -589,12 +594,187 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         try {
             startActivity(i);
+            if (trip != null) endTrip("Google Maps");
             if (virt) endVirtual("public transport");
             endRouteForTransit();
             goResult(req, true, "Маршрут в Google Картах на телефоне");
         } catch (Exception e) {
             goResult(req, false, "Не удалось открыть Google Карты");
         }
+    }
+
+    // ---- public transport (first version: direct lines from OSM, Baku) ---------------------
+
+    private volatile kz.rokid.navshared.TransitTrip trip;
+    private List<kz.rokid.navshared.TransitPlanner.Option> transitOpts;
+    private double tsLat, tsLon, tdLat, tdLon;
+    private String tdName = "", tsName = "";
+    private boolean tsElsewhere;
+    private long tripDoneAt;
+
+    /** Finds direct lines (downloading the area's lines once) and offers them on the glasses. */
+    private void transitOptions(final String req, NavMessage m, final double dLat, final double dLon, final String name) {
+        Location real = lastLocation;
+        double sLat, sLon;
+        String sName = "";
+        boolean elsewhere;
+        if (m.has(NavKeys.FROM_LAT)) {
+            sLat = Geo.fromE6(m.getInt(NavKeys.FROM_LAT, 0));
+            sLon = Geo.fromE6(m.getInt(NavKeys.FROM_LON, 0));
+            sName = m.get(NavKeys.FROM_NAME, "");
+        } else if (pendingStartAt > 0 && System.currentTimeMillis() - pendingStartAt < 15 * 60000) {
+            sLat = pendingStartLat;
+            sLon = pendingStartLon;
+            sName = pendingStartName;
+        } else {
+            Location here = bestLocation();
+            if (here == null) {
+                goResult(req, false, "Нет координат телефона: включите геолокацию");
+                return;
+            }
+            sLat = here.getLatitude();
+            sLon = here.getLongitude();
+        }
+        elsewhere = real == null || Geo.distance(real.getLatitude(), real.getLongitude(), sLat, sLon) > 150;
+        tsLat = sLat;
+        tsLon = sLon;
+        tsName = sName == null ? "" : sName;
+        tsElsewhere = elsewhere; // a new run starts at this start (also from a running one)
+        tdLat = dLat;
+        tdLon = dLon;
+        tdName = name == null ? "" : name;
+        statusGuidance = "транспорт: ищу линии…";
+        final double fsLat = sLat, fsLon = sLon;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                List<kz.rokid.navshared.TransitRoute> net = TransitData.around(getApplicationContext(), fsLat, fsLon, dLat, dLon);
+                NavMessage o = new NavMessage(NavMessage.TYPE_TRANSIT_OPTIONS).put(NavKeys.REQUEST, req);
+                List<kz.rokid.navshared.TransitPlanner.Option> opts = net == null
+                        ? new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>()
+                        : kz.rokid.navshared.TransitPlanner.plan(net, fsLat, fsLon, dLat, dLon, 3);
+                transitOpts = opts;
+                for (int i = 0; i < opts.size(); i++) o.put(NavKeys.optionLabel(i), opts.get(i).label());
+                o.put(NavKeys.COUNT, opts.size());
+                if (net == null) o.put(NavKeys.NOTE, "Нет данных о транспорте (нужен интернет)");
+                else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty() ? "Здесь в OSM нет линий транспорта"
+                        : "Прямых маршрутов нет (пешком быстрее или далеко от остановок)");
+                else o.put(NavKeys.NOTE, "Время примерное: расписания нет");
+                android.util.Log.i("NavTransit", "options for «" + tdName + "»: " + opts.size()
+                        + (net == null ? " (no data)" : " from " + net.size() + " lines"));
+                statusGuidance = "транспорт: вариантов " + opts.size();
+                glasses.send(o);
+            }
+        }, "transit-plan").start();
+    }
+
+    /** The glasses chose a line (or Google Maps = -1). */
+    private void transitGo(NavMessage m) {
+        final String req = m.get(NavKeys.REQUEST, "");
+        int i = m.getInt(NavKeys.INDEX, -1);
+        List<kz.rokid.navshared.TransitPlanner.Option> opts = transitOpts;
+        if (i < 0 || opts == null || i >= opts.size()) {
+            openTransit(req, true, tdLat, tdLon, tdName);
+            return;
+        }
+        final kz.rokid.navshared.TransitPlanner.Option o = opts.get(i);
+        if (trip != null) endTrip("another trip");
+        endRouteForTransit(); // OsmAnd's own route must not guide this trip
+        if (tsElsewhere) {
+            // "from X": run along the trip from the start, glasses only (OsmAnd is not routing)
+            beginTransitRun(tsLat, tsLon, tsName.length() > 0 ? tsName : "старт");
+        }
+        final double sLat = tsLat, sLon = tsLon, dLat = tdLat, dLon = tdLon;
+        final String dName = tdName;
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                kz.rokid.navshared.TransitRoute r = o.route;
+                double[] w1 = routeFetcher.fetch("foot", sLat, sLon, r.lat(o.from), r.lon(o.from), -1);
+                double[] ride = r.line(o.from, o.to);
+                double[] w2 = routeFetcher.fetch("foot", r.lat(o.to), r.lon(o.to), dLat, dLon, -1);
+                if (w1 == null) w1 = new double[] {sLat, sLon, r.lat(o.from), r.lon(o.from)};
+                if (w2 == null) w2 = new double[] {r.lat(o.to), r.lon(o.to), dLat, dLon};
+                double[] line = new double[w1.length + ride.length + w2.length];
+                System.arraycopy(w1, 0, line, 0, w1.length);
+                System.arraycopy(ride, 0, line, w1.length, ride.length);
+                System.arraycopy(w2, 0, line, w1.length + ride.length, w2.length);
+                route = line;
+                routeAt = System.currentTimeMillis();
+                routeDestLat = dLat;
+                routeDestLon = dLon;
+                routeSent = sendRoute(line, dLat, dLon, true);
+                routeAgreeSent = true;
+                tripDoneAt = 0;
+                trip = new kz.rokid.navshared.TransitTrip(o, dLat, dLon, dName);
+                android.util.Log.i("NavTransit", "trip: " + r.title() + " → " + r.to + ", " + o.stops() + " stops, from «"
+                        + r.name(o.from) + "» to «" + r.name(o.to) + "», walk " + o.walk1 + "+" + o.walk2 + " m");
+                goResult(req, true, r.title() + ": от «" + r.name(o.from) + "», " + o.stops() + " ост. до «" + r.name(o.to) + "»");
+                sendNow();
+            }
+        });
+    }
+
+    /** A transport trip from another start: the virtual position runs along our line only. */
+    private void beginTransitRun(double lat, double lon, String name) {
+        virt = true;
+        virtNoOsm = true;
+        virtName = name;
+        virtLat = lat;
+        virtLon = lon;
+        virtLine = null;
+        virtAlong = 0;
+        virtArrivedAt = 0;
+        virtAt = System.currentTimeMillis();
+        virtTickAt = virtAt;
+        virtSpeed = RUN_FOOT;
+        setPosition(lat, lon, virtAt, -1);
+        android.util.Log.i("NavTransit", "trip run from «" + name + "» begins");
+        handler.removeCallbacks(virtTick);
+        handler.postDelayed(virtTick, 1000);
+    }
+
+    /** Two short lines for the glasses, spoken prompts once; the trip ends a minute after arrival. */
+    private void transitLines(kz.rokid.navshared.TransitTrip tt, NavMessage msg, long now) {
+        tt.update(posLat, posLon);
+        msg.put(NavKeys.ACTIVE, true);
+        msg.put(NavKeys.TRANSIT_1, tt.line1).put(NavKeys.TRANSIT_2, tt.line2);
+        if (tt.leftM >= 0) msg.put(NavKeys.LEFT_DIST, tt.leftM);
+        if (tt.leftS >= 0) msg.put(NavKeys.LEFT_TIME, tt.leftS);
+        if (tt.destName.length() > 0) msg.put(NavKeys.DEST_NAME, tt.destName);
+        String say = tt.takeSay();
+        if (say != null) {
+            android.util.Log.i("NavTransit", "say: " + say);
+            speech.say(say, "tr" + now);
+        }
+        statusGuidance = "транспорт: " + tt.line1;
+        if (tt.phase == kz.rokid.navshared.TransitTrip.DONE) {
+            if (tripDoneAt == 0) tripDoneAt = now;
+            else if (now - tripDoneAt > 60000) {
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        endTrip("arrived");
+                        if (virt) endVirtual("transport trip arrived");
+                    }
+                });
+            }
+        }
+    }
+
+    private void endTrip(String why) {
+        if (trip == null) return;
+        trip = null;
+        android.util.Log.i("NavTransit", "trip ended: " + why);
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                route = null;
+                routeDestLat = Double.NaN;
+                routeDestLon = Double.NaN;
+                glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // clear the trip line
+            }
+        });
     }
 
     /**
@@ -724,6 +904,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     void endVirtual(String why) {
         if (!virt) return;
         virt = false;
+        if (trip != null) {
+            trip = null; // a trip from a far start makes no sense from here
+            virtNoOsm = true; // so the trip line is cleared below
+        }
         handler.removeCallbacks(virtTick);
         if (virtNoOsm) {
             virtNoOsm = false;
@@ -764,9 +948,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     virtLine = line;
                 }
                 double len = kz.rokid.navshared.Polyline.length(line);
+                float v = virtSpeed;
+                kz.rokid.navshared.TransitTrip tt = trip;
+                if (tt != null) v = tt.phase == kz.rokid.navshared.TransitTrip.RIDE
+                        ? (tt.option.route.metro() ? 25f : 12f) : RUN_FOOT;
                 if (virtAlong < len) {
-                    virtAlong = Math.min(len, virtAlong + virtSpeed * dt);
-                    speed = virtSpeed;
+                    virtAlong = Math.min(len, virtAlong + v * dt);
+                    speed = v;
                 } else if (virtArrivedAt == 0) {
                     virtArrivedAt = now;
                     android.util.Log.i("NavRoute", "trip run reached the end of the line");
@@ -989,6 +1177,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                             here == null ? 0 : here.getLongitude()));
                 }
             });
+        } else if (NavMessage.TYPE_TRANSIT_GO.equals(type)) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    transitGo(m);
+                }
+            });
         } else if (NavMessage.TYPE_GO.equals(type)) {
             handler.post(new Runnable() {
                 @Override
@@ -1088,6 +1283,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         String om = osmProfile;
         if (om != null) msg.put(NavKeys.OSM_PROFILE, om);
+        kz.rokid.navshared.TransitTrip tt = trip;
+        if (tt != null && !Double.isNaN(posLat)) transitLines(tt, msg, now);
         glasses.send(msg);
         lastSent = now;
     }
@@ -1225,6 +1422,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         // route line: OsmAnd's API gives no route geometry, so the line comes from OSRM with
         // OsmAnd's profile; it is only shown as the route while its length agrees with
         // OsmAnd's distance left
+        if (trip != null) {
+            // public transport trip: our line only (walk, stops, walk); OsmAnd is stopped
+            if (route != null && !routeSent) {
+                routeSent = sendRoute(route, routeDestLat, routeDestLon, true);
+                routeAgreeSent = true;
+            }
+            if (route != null) backgroundFor(route, routeDestLat, routeDestLon);
+            return;
+        }
         if (virt && virtNoOsm) {
             // preview without OsmAnd: our line only, OsmAnd's destination does not count
             if (route != null && !routeSent) {

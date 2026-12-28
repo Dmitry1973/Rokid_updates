@@ -31,7 +31,8 @@ final class VoiceRoute implements VoiceInput.Listener {
     private int goAttempt;
     private boolean timedOut;
     private static final int IDLE = 0, ASK_PLACE = 1, SEARCH = 2, PICK = 3, ASK_MODE = 4, START = 5, RESULT = 6,
-            CONFIRM_FAR = 7, ASK_FROM = 8;
+            CONFIRM_FAR = 7, ASK_FROM = 8, PICK_TRANSIT = 9;
+    private static final String GOOGLE_ITEM = "Google Карты на телефоне";
     private static final String HERE = "Моё местоположение";
     private static final String SAY_FROM = "Сказать другое место";
     /** Silence in «Откуда» = from here (Dmitry agreed 12-28: tap at once, ~5 s silence). */
@@ -147,7 +148,8 @@ final class VoiceRoute implements VoiceInput.Listener {
             host.voiceChanged();
             return;
         }
-        if (items.isEmpty() || (state != PICK && state != ASK_MODE && state != CONFIRM_FAR && state != ASK_FROM)) return;
+        if (items.isEmpty() || (state != PICK && state != ASK_MODE && state != CONFIRM_FAR && state != ASK_FROM
+                && state != PICK_TRANSIT)) return;
         stopAudio();
         sel = (sel + dir + items.size()) % items.size();
         status = "нажмите, чтобы выбрать";
@@ -155,7 +157,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     void onOk() {
-        if ((state == PICK || state == ASK_MODE || state == CONFIRM_FAR || state == ASK_FROM)
+        if ((state == PICK || state == ASK_MODE || state == CONFIRM_FAR || state == ASK_FROM || state == PICK_TRANSIT)
                 && System.currentTimeMillis() - shownAt < STRAY_MS) {
             android.util.Log.i("NavVoice", "stray press ignored in state " + state);
             return;
@@ -191,6 +193,10 @@ final class VoiceRoute implements VoiceInput.Listener {
                 stopAudio();
                 chooseMode(sel);
                 break;
+            case PICK_TRANSIT:
+                stopAudio();
+                chooseTransit(sel);
+                break;
             case CONFIRM_FAR:
                 stopAudio();
                 if (sel == 0) confirmedPlace();
@@ -205,6 +211,58 @@ final class VoiceRoute implements VoiceInput.Listener {
     }
 
     // ---- phone ----------------------------------------------------------------------------
+
+    /** Lines that go there directly (phone found them in OSM); the last item is Google Maps. */
+    void onTransitOptions(NavMessage m) {
+        String rq = m.get(NavKeys.REQUEST, "");
+        if (state != START || !rq.equals(String.valueOf(goAttempt))) {
+            android.util.Log.i("NavVoice", "transit options ignored in state " + state);
+            return;
+        }
+        int n = m.getInt(NavKeys.COUNT, 0);
+        state = PICK_TRANSIT;
+        misses = 0;
+        items.clear();
+        for (int i = 0; i < n; i++) items.add(m.get(NavKeys.optionLabel(i), "?"));
+        items.add(GOOGLE_ITEM);
+        sel = 0;
+        shownAt = System.currentTimeMillis();
+        String nt = m.get(NavKeys.NOTE, "");
+        android.util.Log.i("NavVoice", "transit options: " + n + (nt.length() > 0 ? ", " + nt : ""));
+        if (n == 0) {
+            title = nt.length() > 0 ? nt : "Прямых маршрутов нет";
+            status = "нажмите: Google Карты на телефоне";
+            changed();
+            speaker.say("Прямых маршрутов нет.", null);
+            return;
+        }
+        title = nt.length() > 0 ? nt : "На чём ехать?";
+        status = "";
+        askAndListen(n == 1 ? items.get(0).split(" · ")[0] + ". Едем?" : "Вариантов " + n + ". Какой?");
+    }
+
+    private void chooseTransit(int i) {
+        int n = items.size() - 1; // without Google Maps
+        android.util.Log.i("NavVoice", "transit choice " + i + " of " + n);
+        state = START;
+        title = i < n ? items.get(i).split(" · ")[0] + ": готовлю…" : "Открываю Google Карты…";
+        items.clear();
+        status = "";
+        changed();
+        NavMessage tg = new NavMessage(NavMessage.TYPE_TRANSIT_GO).put(NavKeys.INDEX, i < n ? i : -1)
+                .put(NavKeys.REQUEST, String.valueOf(goAttempt));
+        if (!link.send(tg)) failed("Нет связи с телефоном");
+        final int attempt = goAttempt;
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (state == START && attempt == goAttempt) {
+                    failed("Телефон не ответил");
+                    timedOut = true;
+                }
+            }
+        }, 45000);
+    }
 
     void onPlaces(NavMessage m) {
         if (state != SEARCH) return;
@@ -360,6 +418,12 @@ final class VoiceRoute implements VoiceInput.Listener {
             if (c == 0) confirmedPlace();
             else if (c == VoiceWords.CANCEL) start();
             else retry("не понял: «" + text + "»", "Скажите да или нет");
+        } else if (state == PICK_TRANSIT) {
+            int c = VoiceWords.parseChoice(text, items.size());
+            if (c == VoiceWords.CANCEL) close();
+            else if (c >= 0) chooseTransit(c);
+            else if (text.toLowerCase(java.util.Locale.ROOT).contains("гугл")) chooseTransit(items.size() - 1);
+            else retry("не понял: «" + text + "»", "Скажите номер варианта");
         } else if (state == ASK_MODE) {
             String p = VoiceWords.parseMode(text);
             int i = -1;
@@ -392,7 +456,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         if (state == ASK_PLACE) {
             status = message + " · нажмите, чтобы повторить";
             changed();
-        } else if (state == PICK || state == ASK_MODE || state == CONFIRM_FAR) {
+        } else if (state == PICK || state == ASK_MODE || state == CONFIRM_FAR || state == PICK_TRANSIT) {
             retry(message, null);
         }
     }
@@ -460,8 +524,9 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         state = START;
         items.clear();
-        title = MODE_ITEMS[i] + ": строю маршрут…";
-        status = "";
+        final boolean transit = NavKeys.PROFILE_TRANSIT.equals(profile);
+        title = transit ? "Транспорт: ищу линии…" : MODE_ITEMS[i] + ": строю маршрут…";
+        status = transit ? "в первый раз скачиваю линии района, до 2 минут" : "";
         changed();
         timedOut = false;
         final int attempt = ++goAttempt;
@@ -480,7 +545,7 @@ final class VoiceRoute implements VoiceInput.Listener {
                     timedOut = true;
                 }
             }
-        }, 45000);
+        }, transit ? 180000 : 45000); // lines of a new area: one Overpass download, up to 150 s
     }
 
     private void failed(String why) {

@@ -220,12 +220,13 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             return;
         }
         if (NavMessage.TYPE_ASR_RESULT.equals(type) || NavMessage.TYPE_PLACES.equals(type)
-                || NavMessage.TYPE_GO_RESULT.equals(type)) {
+                || NavMessage.TYPE_GO_RESULT.equals(type) || NavMessage.TYPE_TRANSIT_OPTIONS.equals(type)) {
             handler.post(new Runnable() {
                 @Override
                 public void run() {
                     if (NavMessage.TYPE_ASR_RESULT.equals(type)) voiceInput.onPhoneResult(m);
                     else if (NavMessage.TYPE_PLACES.equals(type)) voice.onPlaces(m);
+                    else if (NavMessage.TYPE_TRANSIT_OPTIONS.equals(type)) voice.onTransitOptions(m);
                     else voice.onGoResult(m);
                 }
             });

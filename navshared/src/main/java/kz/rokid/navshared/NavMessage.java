@@ -54,6 +54,12 @@ public final class NavMessage {
     /** Phone to glasses: synthesized speech for request "id": PCM16 mono "au" (base64) at rate "r". */
     public static final String TYPE_SAY_AUDIO = "sa";
 
+    /** Phone to glasses: public transport choices for the chosen destination ("ol0".., count n). */
+    public static final String TYPE_TRANSIT_OPTIONS = "to";
+
+    /** Glasses to phone: start transport choice "i" (-1 = Google Maps on the phone). */
+    public static final String TYPE_TRANSIT_GO = "tg";
+
     public static final int VERSION = 3;
 
     private final Map<String, String> fields = new LinkedHashMap<String, String>();

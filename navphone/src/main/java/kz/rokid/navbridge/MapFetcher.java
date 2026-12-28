@@ -310,12 +310,16 @@ final class MapFetcher {
 
     /** One quick Overpass request (address search); null on failure. Blocking. */
     static String quickQuery(String q) {
+        return query(q, 25000);
+    }
+
+    static String query(String q, int readTimeoutMs) {
         for (String server : SERVERS) {
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(server).openConnection();
                 c.setConnectTimeout(10000);
-                c.setReadTimeout(25000);
+                c.setReadTimeout(readTimeoutMs);
                 c.setDoOutput(true);
                 c.setRequestMethod("POST");
                 c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");

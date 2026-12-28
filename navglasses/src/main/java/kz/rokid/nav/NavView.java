@@ -152,7 +152,9 @@ final class NavView extends View {
             }
         } else {
             String osm = last.get(NavKeys.OSMAND, "wait");
-            if (last.getBool(NavKeys.ARRIVED)) {
+            if (last.has(NavKeys.TRANSIT_1)) {
+                drawTransit(c, stale);
+            } else if (last.getBool(NavKeys.ARRIVED)) {
                 header(c, modeName, "");
                 big(c, "Вы на месте", 130);
                 speedLine(c, 200);
@@ -249,6 +251,43 @@ final class NavView extends View {
             String then = "затем " + Maneuver.glyph(nextTurn) + " " + Maneuver.text(nextTurn, 0)
                     + (nd >= 0 ? " через " + Fmt.distance(nd) : "");
             line(c, then, tx, Math.min(y, MAP_TOP - 6), 18, DIM, false, tx);
+        }
+    }
+
+    /**
+     * Public transport trip: the top line as in guidance (place, distance, time), then two short
+     * lines from the phone («К остановке «X» · 250 м» / «Автобус 65 → Y»); the rest is map.
+     */
+    private void drawTransit(Canvas c, boolean stale) {
+        NavMessage m = last;
+        text.setTypeface(bold);
+        text.setTextSize(18);
+        text.setColor(DIM);
+        c.drawText("ТРАНСПОРТ", 16, 22, text);
+        int ld = m.getInt(NavKeys.LEFT_DIST, -1);
+        int lt = m.getInt(NavKeys.LEFT_TIME, -1);
+        String tail = stale ? "нет данных" : join(ld >= 0 ? "до цели " + Fmt.distance(ld) : null, lt >= 0 ? "~" + Fmt.duration(lt) : null);
+        String place = m.get(NavKeys.DEST_NAME);
+        String l2 = place != null && place.length() > 0 ? "→ " + place + (tail != null ? " · " + tail : "") : tail != null ? tail : "";
+        text.setTypeface(normal);
+        text.setTextSize(20);
+        text.setColor(stale ? DIM : GREEN);
+        while (place != null && place.length() > 4 && text.measureText(l2) > 448) {
+            place = place.substring(0, place.length() - 2);
+            l2 = "→ " + place + "… · " + (tail != null ? tail : "");
+        }
+        c.drawText(l2, 16, 50, text);
+        int color = stale ? DIM : GREEN;
+        String t1 = m.get(NavKeys.TRANSIT_1, "");
+        String t2 = m.get(NavKeys.TRANSIT_2, "");
+        text.setTypeface(bold);
+        text.setTextSize(fit(t1, 30, 448, bold));
+        text.setColor(color);
+        c.drawText(t1, 16, 88, text);
+        if (t2.length() > 0) {
+            text.setTypeface(normal);
+            text.setTextSize(fit(t2, 24, 448, normal));
+            c.drawText(t2, 16, 120, text);
         }
     }
 

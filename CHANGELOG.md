@@ -1,5 +1,22 @@
 # Changelog
 
+## Navigation 0.7.0 + Nav bridge 0.6.0 (2026-12-28)
+Public transport, first version (direct lines; built for Baku):
+- «Транспорт» in the voice route now offers up to three direct lines (bus, trolleybus, minibus,
+  metro, tram, train) from OSM route relations, fastest first, plus «Google Карты на телефоне».
+  Each OSM relation is one direction with its own platforms, so the boarding stop is on the
+  correct side of the road. Times are rough estimates (no published timetable for Baku); an OSM
+  `interval` is shown as «раз в ~N мин». Options slower than walking are not offered.
+- Trip guidance: walk to the stop (foot line) → wait → ride with «ещё N ост.» → «Выходите на
+  следующей» spoken one stop before → walk to the destination → «Вы на месте». On the glasses
+  only two short lines at the top; the rest stays map with the whole trip line.
+- Lines are downloaded once per 0.5° area (Overpass) and kept on the phone only (files/transit);
+  the bridge screen shows their size and has «Удалить данные транспорта». Nothing is stored on
+  the glasses beyond the current trip.
+- Works with «Откуда»: a trip from another start runs along the trip line on the glasses only
+  (OsmAnd is stopped during transport trips).
+- Glasses wait up to 3 min for the first download of an area's lines.
+
 ## Nav bridge 0.5.28 (2026-12-28)
 - Trip from another start: every shared line (first, queued after a profile change, renewed)
   now starts at the virtual position; the 2079 km line of the Baku run started at the phone's

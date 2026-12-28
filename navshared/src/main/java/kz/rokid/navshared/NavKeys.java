@@ -58,6 +58,15 @@ public final class NavKeys {
     public static final String DEST_LAT = "dla";
     /** Start of a route from another place («Откуда»): in find (search around it) and go. */
     public static final String FROM_LAT = "fla";
+    /** Transport trip on the glasses: two short lines instead of the turn arrow (in "nav"). */
+    public static final String TRANSIT_1 = "t1";
+    public static final String TRANSIT_2 = "t2";
+    /** Index of a transport choice (TYPE_TRANSIT_GO). */
+    public static final String INDEX = "ix";
+
+    public static String optionLabel(int i) {
+        return "ol" + i;
+    }
     public static final String FROM_LON = "flo";
     public static final String FROM_NAME = "fnm";
     public static final String DEST_LON = "dlo";
