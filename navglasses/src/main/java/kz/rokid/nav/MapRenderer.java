@@ -86,6 +86,8 @@ final class MapRenderer {
     /** Overview label of the start point: «я», or «старт» in a preview of a far start. */
     String startLabel = "я";
     /** Preview: px per metre chosen by the view (0 = the zoom setting). */
+    /** A preview stage draws its own cell, not the one around him. */
+    MapStore.Region regionOverride;
     float scaleOverride;
     /** Preview: stops to mark (lat, lon pairs) and their names. */
     double[] stopPts = new double[0];
@@ -107,7 +109,7 @@ final class MapRenderer {
     void draw(Canvas c, MapStore store, int view, double lat, double lon, int course, boolean drive,
               float top, boolean streetNames, boolean houseNumbers, int zoom, boolean showScale, double tiltDeg,
               int headingSource) {
-        MapStore.Region region = store.region;
+        MapStore.Region region = regionOverride != null ? regionOverride : store.region;
         this.view = view;
         this.top = top;
         this.bottomY = kz.rokid.navshared.MapLayout.bottom(viewBottom);

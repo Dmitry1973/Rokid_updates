@@ -104,6 +104,9 @@ public final class NavKeys {
     public static final String NOTE = "nt";
     /** Number of entries (TYPE_PLACES). */
     public static final String COUNT = "n";
+    /** Preview map request: the main roads (true) / a cell already sent once (true). */
+    public static final String OVERVIEW = "ovr";
+    public static final String AGAIN = "agn";
     /** Success flag (TYPE_GO_RESULT). */
     public static final String OK = "ok";
 

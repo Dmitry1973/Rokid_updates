@@ -109,6 +109,12 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         rebuildMenu();
         setContentView(view);
         link = new PhoneLink(this);
+        view.phoneSender = new NavView.PhoneSender() {
+            @Override
+            public void send(NavMessage m) {
+                link.send(m);
+            }
+        };
         speaker = new Speaker(this, link);
         voiceInput = new VoiceInput(this, link);
         voice = new VoiceRoute(link, voiceInput, speaker, this);
@@ -448,16 +454,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     @Override
     public void voicePreview(double startLat, double startLon, String text, String stages, String why) {
-        view.previewLat = startLat;
-        view.previewLon = startLon;
-        view.previewText = text;
-        view.previewWhy = why != null && why.length() > 0 ? why : "Просмотр: вы далеко от начала";
-        view.previewStages = kz.rokid.navshared.PreviewStages.decode(stages);
-        view.previewStage = 0;
-        view.previewStageAt = 0;
-        view.store.overview = null; // the main roads of this route come with it
-        view.previewOn = true;
-        view.overviewUntil = 0;
+        view.startPreview(startLat, startLon, text, stages, why);
         view.invalidate();
     }
 
@@ -530,17 +527,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             // he looks along the route himself: next / previous turn or stop; nothing moves alone
             if (now - lastMenuMove < 250) return;
             lastMenuMove = now;
-            int n = view.previewStages.size();
-            if (n == 0) return;
-            int k = Math.max(0, Math.min(n, view.previewStage + dir)); // 0 = whole route, 1..n = stages
-            if (k == view.previewStage) return;
-            view.previewStage = k;
-            if (k > 0) {
-                kz.rokid.navshared.PreviewStages.Stage st = view.previewStages.get(k - 1);
-                view.previewStageAt = now;
-                link.send(new NavMessage(NavMessage.TYPE_PREVIEW_AT).put(NavKeys.LAT, kz.rokid.navshared.Geo.e6(st.lat))
-                        .put(NavKeys.LON, kz.rokid.navshared.Geo.e6(st.lon)));
-            }
+            NavMessage at = view.stepPreview(dir, now);
+            if (at != null) link.send(at);
             view.invalidate();
             return;
         }

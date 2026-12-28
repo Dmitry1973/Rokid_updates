@@ -317,19 +317,83 @@ final class NavView extends View {
      * buildings, names) as in ordinary navigation. Never the line alone: until the map is
      * there it says so. Returns true when a map was drawn.
      */
+    /**
+     * A preview opens (go result from the phone). Its roads and maps may come before or after
+     * this runs (the link thread stores them, this runs on the main thread), so nothing that
+     * arrived is cleared here: a new "ov:" map replaces the old roads itself.
+     */
+    void startPreview(double startLat, double startLon, String text, String stages, String why) {
+        previewLat = startLat;
+        previewLon = startLon;
+        previewText = text;
+        previewWhy = why != null && why.length() > 0 ? why : "Просмотр: вы далеко от начала";
+        previewStages = kz.rokid.navshared.PreviewStages.decode(stages);
+        previewStage = 0;
+        previewStageAt = 0;
+        previewOn = true;
+        overviewUntil = 0;
+        previewOpenedAt = System.currentTimeMillis();
+    }
+
+    private long retryAt;
+
+    /** Sends to the phone (set by the activity). */
+    interface PhoneSender {
+        void send(NavMessage m);
+    }
+
+    PhoneSender phoneSender;
+
+    /**
+     * A missing map is asked for again (a transfer can be lost): the stage cell after 6 s, the
+     * main roads after 8 s; then every 10 s. Null when nothing is missing.
+     */
+    NavMessage previewRetry(long now) {
+        if (!previewOn || now - retryAt < 10000) return null;
+        int k = Math.min(previewStage, previewStages.size());
+        if (k == 0) {
+            if (store.overview != null || now - previewOpenedAt < 8000) return null;
+            retryAt = now;
+            return new NavMessage(NavMessage.TYPE_PREVIEW_AT).put(NavKeys.LAT, Geo.e6(previewLat)).put(NavKeys.LON, Geo.e6(previewLon))
+                    .put(NavKeys.OVERVIEW, true);
+        }
+        kz.rokid.navshared.PreviewStages.Stage st = previewStages.get(k - 1);
+        if (store.regionNear(st.lat, st.lon, 450) != null || now - previewStageAt < 6000) return null;
+        retryAt = now;
+        return new NavMessage(NavMessage.TYPE_PREVIEW_AT).put(NavKeys.LAT, Geo.e6(st.lat)).put(NavKeys.LON, Geo.e6(st.lon))
+                .put(NavKeys.AGAIN, true);
+    }
+
+    private long previewOpenedAt;
+
+    /** Wheel or swipe in the preview: the next/previous stage; returns the map request for it. */
+    NavMessage stepPreview(int dir, long now) {
+        int n = previewStages.size();
+        if (n == 0) return null;
+        int k = Math.max(0, Math.min(n, previewStage + dir)); // 0 = whole route, 1..n = stages
+        if (k == previewStage) return null;
+        previewStage = k;
+        if (k == 0) return null;
+        kz.rokid.navshared.PreviewStages.Stage st = previewStages.get(k - 1);
+        previewStageAt = now;
+        return new NavMessage(NavMessage.TYPE_PREVIEW_AT).put(NavKeys.LAT, Geo.e6(st.lat)).put(NavKeys.LON, Geo.e6(st.lon));
+    }
+
     private boolean drawPreviewMap(Canvas c, long now) {
         int k = previewStage;
         if (k == 0 || previewStages.isEmpty()) {
-            if (store.overview == null) return false;
+            // the line, start and finish at once; the main roads join when they arrive
             renderer.startLabel = "старт";
             renderer.drawOverview(c, store, previewLat, previewLon, MAP_TOP, -1);
             renderer.startLabel = "я";
-            return true;
+            return store.overview != null;
         }
         kz.rokid.navshared.PreviewStages.Stage st = previewStages.get(Math.min(k, previewStages.size()) - 1);
-        MapStore.Region r = store.region;
-        // the phone sends the map of the 400 m cell around the stage; an older cell is not it
-        if (r == null || Geo.distance(r.lat0, r.lon0, st.lat, st.lon) > 450) return false;
+        // the phone sends the cells of all stages ahead; the one around this stage
+        MapStore.Region r = store.regionNear(st.lat, st.lon, 450);
+        boolean have = r != null;
+        if (r == null) r = new MapStore.Region(st.lat, st.lon, new java.util.ArrayList<MapStore.Shape>());
+        renderer.regionOverride = r;
         // stops of this trip as dots with names; zoom out until the stage, a named street and a
         // stop close by (the change pair) are all in view: a stage is never an empty screen
         int ns = 0;
@@ -360,16 +424,16 @@ final class NavView extends View {
         if (street < 900) need = Math.max(need, street + 40);
         float base = MapRenderer.zoomScale(mode == MODE_DRIVE, mode == MODE_DRIVE ? zoomDrive : zoomWalk);
         renderer.scaleOverride = (float) Math.max(0.25, Math.min(base, 170 / need));
-        int view = mapView == MapRenderer.VIEW_OFF ? MapRenderer.VIEW_TOP : mapView;
-        double tiltDeg = tilt >= MapRenderer.TILTS.length ? MapRenderer.TILTS[1] : MapRenderer.TILTS[tilt];
+        // from above with street names, whatever view he drives with: a stage is for reading the map
         renderer.startLabel = "здесь";
-        renderer.draw(c, store, view, st.lat, st.lon, st.heading, mode == MODE_DRIVE, MAP_TOP, true, houseNumbers,
-                mode == MODE_DRIVE ? zoomDrive : zoomWalk, false, tiltDeg, kz.rokid.navshared.HeadingFusion.SRC_COURSE);
+        renderer.draw(c, store, MapRenderer.VIEW_TOP, st.lat, st.lon, st.heading, mode == MODE_DRIVE, MAP_TOP, true, houseNumbers,
+                mode == MODE_DRIVE ? zoomDrive : zoomWalk, false, 0, kz.rokid.navshared.HeadingFusion.SRC_COURSE);
         renderer.startLabel = "я";
         renderer.scaleOverride = 0;
         renderer.stopPts = new double[0];
         renderer.stopNames = new String[0];
-        return true;
+        renderer.regionOverride = null;
+        return have;
     }
 
     /** Why it is a preview, the stage (or the whole route), its hint, and how to step. */
@@ -377,16 +441,14 @@ final class NavView extends View {
         long now = System.currentTimeMillis();
         int n = previewStages.size();
         int k = Math.min(previewStage, n);
+        // the header ends before the battery icons; the step number opens the second line
+        float right = 464 - (batteryW > 0 ? batteryW + 14 : 0);
         text.setTypeface(bold);
-        text.setTextSize(fit(previewWhy, 20, 448 - 70, bold));
+        text.setTextSize(fit(previewWhy, 20, right - 16, bold));
         text.setColor(GREEN);
         c.drawText(previewWhy, 16, 24, text);
-        text.setTypeface(normal);
-        text.setTextSize(18);
-        text.setColor(DIM);
-        String pos = k == 0 ? "весь" : k + "/" + n;
-        c.drawText(pos, 464 - text.measureText(pos), 24, text);
-        String body = k == 0 ? previewText : previewStages.get(k - 1).label;
+        String pos = k == 0 ? "Весь маршрут. " : "Шаг " + k + " из " + n + ". ";
+        String body = pos + (k == 0 ? previewText : previewStages.get(k - 1).label);
         text.setColor(GREEN);
         float y = 54;
         for (String l : breakLines(body, 20, 448, normal)) {
@@ -403,6 +465,8 @@ final class NavView extends View {
             boolean slow = previewStageAt > 0 && now - previewStageAt > 10000;
             line(c, k == 0 ? "Загружаю главные дороги…" : slow ? "Карта не загрузилась, повторяю…" : "Загружаю карту этого места…",
                     MAP_TOP + 60, 24, GREEN, true);
+            NavMessage again = previewRetry(now);
+            if (again != null && phoneSender != null) phoneSender.send(again);
             postInvalidateDelayed(1000);
         }
     }

@@ -102,6 +102,57 @@ public final class PreviewStages {
         return out;
     }
 
+    /**
+     * Stages from known turns (OsmAnd's own, from a shared GPX, or a router's steps): start, each
+     * turn with the street he turns into, the finish. Turns closer than {@code minGapM} to the
+     * one before are merged away; at most {@link #MAX_TURNS}, spread over the route.
+     */
+    public static List<Stage> forTurns(double[] ll, List<OsmAndGpx.Turn> turns, String startName, String destName, boolean drive) {
+        List<Stage> out = new ArrayList<Stage>();
+        if (ll == null || ll.length < 4) return out;
+        int n = ll.length / 2;
+        double[] cum = new double[n];
+        for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Geo.distance(ll[2 * i - 2], ll[2 * i - 1], ll[2 * i], ll[2 * i + 1]);
+        double total = cum[n - 1];
+        out.add(new Stage(ll[0], ll[1], headingAt(ll, cum, 0, 40), "Старт: " + startName + " · всего " + Fmt.distance((int) Math.round(total))));
+        double minGap = drive ? 150 : 40;
+        double lastAt = -1e9;
+        List<Stage> ts = new ArrayList<Stage>();
+        for (OsmAndGpx.Turn t : turns) {
+            int i = t.index;
+            if (i <= 0 || i >= n - 1 || cum[i] - lastAt < minGap) continue;
+            String where = t.street.length() > 0 ? " на " + t.street : "";
+            ts.add(new Stage(ll[2 * i], ll[2 * i + 1], headingAt(ll, cum, i, 40), t.what + where + " · "
+                    + Fmt.distance((int) Math.round(cum[i])) + " от старта, осталось " + Fmt.distance((int) Math.round(total - cum[i]))));
+            lastAt = cum[i];
+        }
+        if (ts.size() > MAX_TURNS) {
+            List<Stage> keep = new ArrayList<Stage>();
+            for (int k = 0; k < MAX_TURNS; k++) keep.add(ts.get((int) ((long) k * ts.size() / MAX_TURNS)));
+            ts = keep;
+        }
+        out.addAll(ts);
+        int f0 = n - 1;
+        while (f0 > 0 && total - cum[f0] < 150) f0--;
+        out.add(new Stage(ll[2 * f0], ll[2 * f0 + 1], bearing(ll[2 * f0], ll[2 * f0 + 1], ll[2 * n - 2], ll[2 * n - 1]),
+                "Финиш: " + destName + " · впереди " + Fmt.distance((int) Math.round(total - cum[f0]))));
+        return out;
+    }
+
+    /** Index of the line point nearest to (lat, lon). */
+    public static int nearestIndex(double[] ll, double lat, double lon) {
+        int best = 0;
+        double bd = Double.MAX_VALUE;
+        for (int i = 0; i + 1 < ll.length; i += 2) {
+            double d = Geo.distance(ll[i], ll[i + 1], lat, lon);
+            if (d < bd) {
+                bd = d;
+                best = i / 2;
+            }
+        }
+        return best;
+    }
+
     /** Transit: walk start, boarding, change (if any), exit, finish. */
     public static List<Stage> forTransit(TransitPlanner.Option o, double sLat, double sLon, String startName,
                                          double dLat, double dLon, String destName) {
