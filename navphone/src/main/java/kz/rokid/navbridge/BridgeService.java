@@ -658,7 +658,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 o.put(NavKeys.COUNT, opts.size());
                 if (net == null) o.put(NavKeys.NOTE, "Нет данных о транспорте (нужен интернет)");
                 else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty() ? "Здесь в OSM нет линий транспорта"
-                        : "Прямых маршрутов нет (пешком быстрее или далеко от остановок)");
+                        : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
                 else o.put(NavKeys.NOTE, "Время примерное: расписания нет");
                 android.util.Log.i("NavTransit", "options for «" + tdName + "»: " + opts.size()
                         + (net == null ? " (no data)" : " from " + net.size() + " lines"));
@@ -691,14 +691,31 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 kz.rokid.navshared.TransitRoute r = o.route;
                 double[] w1 = routeFetcher.fetch("foot", sLat, sLon, r.lat(o.from), r.lon(o.from), -1);
-                double[] ride = r.line(o.from, o.to);
-                double[] w2 = routeFetcher.fetch("foot", r.lat(o.to), r.lon(o.to), dLat, dLon, -1);
                 if (w1 == null) w1 = new double[] {sLat, sLon, r.lat(o.from), r.lon(o.from)};
-                if (w2 == null) w2 = new double[] {r.lat(o.to), r.lon(o.to), dLat, dLon};
-                double[] line = new double[w1.length + ride.length + w2.length];
-                System.arraycopy(w1, 0, line, 0, w1.length);
-                System.arraycopy(ride, 0, line, w1.length, ride.length);
-                System.arraycopy(w2, 0, line, w1.length + ride.length, w2.length);
+                List<double[]> parts = new java.util.ArrayList<double[]>();
+                parts.add(w1);
+                parts.add(r.line(o.from, o.to));
+                kz.rokid.navshared.TransitRoute last = r;
+                int lastStop = o.to;
+                if (o.change()) {
+                    kz.rokid.navshared.TransitRoute r2 = o.route2;
+                    // the change walk is short (≤ 300 m): a straight line is enough
+                    parts.add(new double[] {r.lat(o.to), r.lon(o.to), r2.lat(o.from2), r2.lon(o.from2)});
+                    parts.add(r2.line(o.from2, o.to2));
+                    last = r2;
+                    lastStop = o.to2;
+                }
+                double[] w2 = routeFetcher.fetch("foot", last.lat(lastStop), last.lon(lastStop), dLat, dLon, -1);
+                if (w2 == null) w2 = new double[] {last.lat(lastStop), last.lon(lastStop), dLat, dLon};
+                parts.add(w2);
+                int len = 0;
+                for (double[] p : parts) len += p.length;
+                double[] line = new double[len];
+                int at = 0;
+                for (double[] p : parts) {
+                    System.arraycopy(p, 0, line, at, p.length);
+                    at += p.length;
+                }
                 route = line;
                 routeAt = System.currentTimeMillis();
                 routeDestLat = dLat;
@@ -707,9 +724,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 routeAgreeSent = true;
                 tripDoneAt = 0;
                 trip = new kz.rokid.navshared.TransitTrip(o, dLat, dLon, dName);
-                android.util.Log.i("NavTransit", "trip: " + r.title() + " → " + r.to + ", " + o.stops() + " stops, from «"
-                        + r.name(o.from) + "» to «" + r.name(o.to) + "», walk " + o.walk1 + "+" + o.walk2 + " m");
-                goResult(req, true, r.title() + ": от «" + r.name(o.from) + "», " + o.stops() + " ост. до «" + r.name(o.to) + "»");
+                android.util.Log.i("NavTransit", "trip: " + o.label() + ", from «" + r.name(o.from) + "» to «" + r.name(o.to) + "»"
+                        + (o.change() ? ", then «" + o.route2.name(o.from2) + "» to «" + o.route2.name(o.to2) + "»" : "")
+                        + ", walk " + o.walk1 + "+" + o.walkX + "+" + o.walk2 + " m");
+                goResult(req, true, r.title() + ": от «" + r.name(o.from) + "», " + o.stops() + " ост. до «" + r.name(o.to) + "»"
+                        + (o.change() ? ", пересадка на " + o.route2.title() + " до «" + o.route2.name(o.to2) + "»" : ""));
                 sendNow();
             }
         });
@@ -951,7 +970,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 float v = virtSpeed;
                 kz.rokid.navshared.TransitTrip tt = trip;
                 if (tt != null) v = tt.phase == kz.rokid.navshared.TransitTrip.RIDE
-                        ? (tt.option.route.metro() ? 25f : 12f) : RUN_FOOT;
+                        ? (tt.line().metro() ? 25f : 12f) : RUN_FOOT;
                 if (virtAlong < len) {
                     virtAlong = Math.min(len, virtAlong + v * dt);
                     speed = v;

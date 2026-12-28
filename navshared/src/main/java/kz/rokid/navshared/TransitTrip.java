@@ -1,10 +1,10 @@
 package kz.rokid.navshared;
 
 /**
- * A trip by one line, step by step: walk to the boarding stop → wait → ride (stops left,
- * "get off at the next one" one stop before) → walk to the destination. Pure logic, fed with
- * positions; the bridge sends {@link #line1}/{@link #line2} to the glasses and speaks
- * {@link #takeSay()}.
+ * A trip by one line or two (one change), step by step: walk to the boarding stop → wait →
+ * ride (stops left, "get off at the next one" one stop before) → [walk to the second line →
+ * wait → ride] → walk to the destination. Pure logic, fed with positions; the bridge sends
+ * {@link #line1}/{@link #line2} to the glasses and speaks {@link #takeSay()}.
  */
 public final class TransitTrip {
 
@@ -18,9 +18,13 @@ public final class TransitTrip {
     public final TransitPlanner.Option option;
     public final double destLat, destLon;
     public final String destName;
-    private final double[] rideLine;
-    private final double rideLen;
+    private final TransitRoute[] lines;
+    private final int[] from, to;
+    private final double[][] rideLine;
+    private final double[] rideLen;
     public int phase = WALK1;
+    /** Current line: 0, or 1 after the change. */
+    public int leg;
     public String line1 = "", line2 = "";
     /** Rough time and distance left, for the top line. */
     public int leftM = -1, leftS = -1;
@@ -32,27 +36,69 @@ public final class TransitTrip {
         this.destLat = destLat;
         this.destLon = destLon;
         this.destName = destName == null ? "" : destName;
-        rideLine = option.route.line(option.from, option.to);
-        rideLen = Polyline.length(rideLine);
+        int n = option.change() ? 2 : 1;
+        lines = new TransitRoute[n];
+        from = new int[n];
+        to = new int[n];
+        lines[0] = option.route;
+        from[0] = option.from;
+        to[0] = option.to;
+        if (n == 2) {
+            lines[1] = option.route2;
+            from[1] = option.from2;
+            to[1] = option.to2;
+        }
+        rideLine = new double[n][];
+        rideLen = new double[n];
+        for (int i = 0; i < n; i++) {
+            rideLine[i] = lines[i].line(from[i], to[i]);
+            rideLen[i] = Polyline.length(rideLine[i]);
+        }
+    }
+
+    /** The line being used now (or next). */
+    public TransitRoute line() {
+        return lines[leg];
     }
 
     public String board() {
-        return stopName(option.from);
+        return stopName(lines[leg], from[leg]);
     }
 
     public String exit() {
-        return stopName(option.to);
+        return stopName(lines[leg], to[leg]);
     }
 
-    private String stopName(int i) {
-        String n = option.route.name(i);
+    public int stops() {
+        return to[leg] - from[leg];
+    }
+
+    private static String stopName(TransitRoute r, int i) {
+        String n = r.name(i);
         return n == null || n.isEmpty() ? "остановка " + (i + 1) : n;
     }
 
     /** "Автобус 65 → Хатаи". */
     public String lineTitle() {
-        TransitRoute r = option.route;
+        TransitRoute r = lines[leg];
         return r.title() + (r.to.isEmpty() ? "" : " → " + r.to);
+    }
+
+    private static double speed(TransitRoute r) {
+        return r.metro() ? 10 : 5;
+    }
+
+    /** Ride from the boarding stop of leg {@code i} onwards, walks included, in metres and seconds. */
+    private double restM(int i) {
+        double m = 0;
+        for (int k = i; k < lines.length; k++) m += rideLen[k];
+        return m + (lines.length == 2 && i == 0 ? option.walkX : 0) + option.walk2;
+    }
+
+    private double restS(int i) {
+        double s = 0;
+        for (int k = i; k < lines.length; k++) s += rideLen[k] / speed(lines[k]);
+        return s + ((lines.length == 2 && i == 0 ? option.walkX : 0) + option.walk2) / 1.25;
     }
 
     /** What to say now (once), or null. */
@@ -63,12 +109,12 @@ public final class TransitTrip {
     }
 
     public void update(double lat, double lon) {
-        TransitRoute r = option.route;
-        double dBoard = Geo.distance(lat, lon, r.lat(option.from), r.lon(option.from));
-        double dExit = Geo.distance(lat, lon, r.lat(option.to), r.lon(option.to));
+        TransitRoute r = lines[leg];
+        double dBoard = Geo.distance(lat, lon, r.lat(from[leg]), r.lon(from[leg]));
+        double dExit = Geo.distance(lat, lon, r.lat(to[leg]), r.lon(to[leg]));
         double dDest = Geo.distance(lat, lon, destLat, destLon);
-        double along = Polyline.project(rideLine, lat, lon);
-        double[] p = Polyline.pointAt(rideLine, along);
+        double along = Polyline.project(rideLine[leg], lat, lon);
+        double[] p = Polyline.pointAt(rideLine[leg], along);
         boolean onLine = Geo.distance(lat, lon, p[0], p[1]) < ON_LINE_M;
         // on board: moving along the line past the boarding stop (from WALK1 only when the
         // stop was clearly passed in a vehicle, so a walk along the same street does not count)
@@ -77,11 +123,21 @@ public final class TransitTrip {
         }
         if (phase == WALK1 && dBoard < AT_STOP_M) {
             phase = WAIT;
-            say = "Остановка " + board() + ". Ждите " + r.title().toLowerCase(java.util.Locale.ROOT);
+            say = "Остановка " + board() + ". Ждите: " + r.title().toLowerCase(java.util.Locale.ROOT);
         }
         if (phase == RIDE) {
-            int left = TransitPlanner.stopsLeft(r, option.from, option.to, lat, lon);
-            if (left <= 0 || dExit < AT_STOP_M && along > rideLen - 60) {
+            int left = TransitPlanner.stopsLeft(r, from[leg], to[leg], lat, lon);
+            if (left <= 0 || dExit < AT_STOP_M && along > rideLen[leg] - 60) {
+                if (leg + 1 < lines.length) {
+                    leg++;
+                    phase = WALK1;
+                    warned = false;
+                    String s = "Выходите. Пересадка: " + lines[leg].title().toLowerCase(java.util.Locale.ROOT);
+                    say = null;
+                    update(lat, lon); // the change walk may be zero metres: at the stop already
+                    say = say == null ? s : s + ". " + say;
+                    return;
+                }
                 phase = WALK2;
                 say = "Выходите. Дальше пешком";
             } else if (left == 1 && !warned) {
@@ -93,28 +149,27 @@ public final class TransitTrip {
             phase = DONE;
             say = "Вы на месте";
         }
-        double speed = r.metro() ? 10 : 5;
         switch (phase) {
             case WALK1:
-                line1 = "К остановке «" + board() + "» · " + Fmt.distance((int) Math.round(dBoard));
+                line1 = (leg > 0 ? "Пересадка: к «" : "К остановке «") + board() + "» · " + Fmt.distance((int) Math.round(dBoard));
                 line2 = lineTitle();
-                leftM = (int) Math.round(dBoard + rideLen + Geo.distance(r.lat(option.to), r.lon(option.to), destLat, destLon));
-                leftS = (int) Math.round(dBoard / 1.25 + rideLen / speed + option.walk2 / 1.25);
+                leftM = (int) Math.round(dBoard + restM(leg));
+                leftS = (int) Math.round(dBoard / 1.25 + restS(leg));
                 break;
             case WAIT:
                 line1 = "Ждите: " + lineTitle();
-                line2 = "ехать " + option.stops() + " ост. · выход «" + exit() + "»"
+                line2 = "ехать " + stops() + " ост. · выход «" + exit() + "»"
                         + (r.intervalMin > 0 ? " · раз в ~" + r.intervalMin + " мин" : "");
-                leftM = (int) Math.round(rideLen + option.walk2);
-                leftS = (int) Math.round(rideLen / speed + option.walk2 / 1.25);
+                leftM = (int) Math.round(restM(leg));
+                leftS = (int) Math.round(restS(leg));
                 break;
             case RIDE: {
-                int left = Math.max(1, TransitPlanner.stopsLeft(r, option.from, option.to, lat, lon));
+                int left = Math.max(1, TransitPlanner.stopsLeft(r, from[leg], to[leg], lat, lon));
                 line1 = left == 1 ? "Выходите на следующей" : r.title() + " · ещё " + left + " ост.";
-                line2 = "Выход: «" + exit() + "»";
-                double rest = Math.max(0, rideLen - along);
-                leftM = (int) Math.round(rest + option.walk2);
-                leftS = (int) Math.round(rest / speed + option.walk2 / 1.25);
+                line2 = "Выход: «" + exit() + "»" + (leg + 1 < lines.length ? " · пересадка" : "");
+                double rest = Math.max(0, rideLen[leg] - along);
+                leftM = (int) Math.round(rest + restM(leg) - rideLen[leg]);
+                leftS = (int) Math.round(rest / speed(r) + restS(leg) - rideLen[leg] / speed(r));
                 break;
             }
             case WALK2:

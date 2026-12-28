@@ -230,10 +230,10 @@ final class VoiceRoute implements VoiceInput.Listener {
         String nt = m.get(NavKeys.NOTE, "");
         android.util.Log.i("NavVoice", "transit options: " + n + (nt.length() > 0 ? ", " + nt : ""));
         if (n == 0) {
-            title = nt.length() > 0 ? nt : "Прямых маршрутов нет";
+            title = nt.length() > 0 ? nt : "Маршрутов транспортом нет";
             status = "нажмите: Google Карты на телефоне";
             changed();
-            speaker.say("Прямых маршрутов нет.", null);
+            speaker.say("Маршрутов транспортом нет.", null);
             return;
         }
         title = nt.length() > 0 ? nt : "На чём ехать?";

@@ -635,4 +635,58 @@ public class NavSharedTest {
         assertEquals(TransitTrip.DONE, t.phase);
         assertEquals("Вы на месте", t.takeSay());
     }
+
+    /** Saved Overpass answer for central Baku (cable thread, 12-2026; © OpenStreetMap contributors, ODbL). */
+    private static java.util.List<TransitRoute> baku() throws Exception {
+        java.io.File f = new java.io.File("/mnt/project-files/baku_routes_overpass.json");
+        org.junit.Assume.assumeTrue(f.exists());
+        String json = new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8");
+        java.util.List<TransitRoute> net = TransitOsm.parse(json);
+        // through the compact stored form, as on the phone
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(bo);
+        TransitOsm.write(net, gz);
+        gz.close();
+        System.out.println("Baku: " + net.size() + " lines, stored " + bo.size() / 1024 + " KB gzipped");
+        return TransitOsm.read(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bo.toByteArray())));
+    }
+
+    @Test
+    public void bakuAirportToIbisNeedsOneChangeViaH1() throws Exception {
+        java.util.List<TransitRoute> net = baku();
+        assertTrue(net.size() > 380);
+        double sLat = 40.4728, sLon = 50.0491, dLat = 40.3827, dLon = 49.8749; // GYD → Ibis
+        long t0 = System.currentTimeMillis();
+        java.util.List<TransitPlanner.Option> o = TransitPlanner.plan(net, sLat, sLon, dLat, dLon, 3);
+        System.out.println("plan " + (System.currentTimeMillis() - t0) + " ms");
+        boolean busChange = false;
+        for (TransitPlanner.Option x : o) {
+            System.out.println(x.label() + " | " + x.route.name(x.from) + " → " + x.route.name(x.to)
+                    + (x.change() ? " | " + x.route2.name(x.from2) + " → " + x.route2.name(x.to2) : "")
+                    + " | walk " + x.walk1 + "/" + x.walkX + "/" + x.walk2);
+            assertTrue(x.change()); // no direct line
+            assertEquals("H1", x.route.ref);
+            if (!x.route2.metro() && java.util.Arrays.asList("46", "32", "30", "49", "120E").contains(x.route2.ref)) busChange = true;
+        }
+        assertTrue(busChange);
+        // ride it through: walk, H1, change, bus, walk
+        TransitPlanner.Option bus = null;
+        for (TransitPlanner.Option x : o) if (!x.route2.metro()) bus = x;
+        TransitTrip t = new TransitTrip(bus, dLat, dLon, "Ibis");
+        t.update(sLat, sLon);
+        assertEquals(TransitTrip.WALK1, t.phase);
+        t.update(bus.route.lat(bus.from), bus.route.lon(bus.from));
+        assertEquals(TransitTrip.WAIT, t.phase);
+        t.takeSay();
+        for (int i = bus.from + 1; i <= bus.to; i++) t.update(bus.route.lat(i), bus.route.lon(i));
+        assertEquals(1, t.leg);
+        String say = t.takeSay();
+        assertTrue(say, say.startsWith("Выходите. Пересадка"));
+        t.update(bus.route2.lat(bus.from2), bus.route2.lon(bus.from2));
+        assertEquals(TransitTrip.WAIT, t.phase);
+        for (int i = bus.from2 + 1; i <= bus.to2; i++) t.update(bus.route2.lat(i), bus.route2.lon(i));
+        assertEquals(TransitTrip.WALK2, t.phase);
+        t.update(dLat, dLon);
+        assertEquals(TransitTrip.DONE, t.phase);
+    }
 }

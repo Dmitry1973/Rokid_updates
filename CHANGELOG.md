@@ -1,5 +1,19 @@
 # Changelog
 
+## Navigation 0.7.1 + Nav bridge 0.6.1 (2026-12-28)
+- Public transport: trips with one change (≤ 300 m walk between the lines) after direct ones;
+  a change trip much faster than every direct line is always offered. One option per first
+  line and kind of second line (H1 → metro, H1 → bus). Trip guidance covers the change
+  («Выходите. Пересадка: автобус 49», «Пересадка: к «X» · 120 м»).
+- Nothing in reach within 900 m: a second try with 1.5 km (a geocoded airport is its middle,
+  ~1 km from the terminals).
+- Long gaps between stops (> 2 km, express/suburban road) count at 11 m/s.
+- Area cells overlap by 0.1° (GYD at 50.05° lies just past the 50.0° edge); a line in two cells
+  counts once (OSM relation id).
+- Lines stored compact and gzipped (central Baku: 393 lines, 67 KB; the Overpass download is
+  ~4.7 MB, best on Wi-Fi). Overpass parsing moved to navshared (TransitOsm) and is tested on a
+  saved Baku answer: GYD → Ibis gives H1 → 28 May → bus 49 to «Xətai m/st» (and H1 → metro).
+
 ## Navigation 0.7.0 + Nav bridge 0.6.0 (2026-12-28)
 Public transport, first version (direct lines; built for Baku):
 - «Транспорт» in the voice route now offers up to three direct lines (bus, trolleybus, minibus,

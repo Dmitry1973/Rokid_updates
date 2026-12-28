@@ -8,6 +8,8 @@ public final class TransitRoute {
     public final int intervalMin; // from OSM "interval", -1 if unknown; never a timetable
     public final double[] stops;  // lat0, lon0, lat1, lon1, …
     public final String[] names;
+    /** OSM relation id (the same line comes from two neighbouring areas); 0 if unknown. */
+    public long id;
 
     public TransitRoute(String ref, String mode, String to, int intervalMin, double[] stops, String[] names) {
         this.ref = ref;
