@@ -75,11 +75,17 @@ final class TransitData {
         }, "transit-baku").start();
     }
 
+    /** A point inside the shipped Baku cells. */
+    static boolean covered(double lat, double lon) {
+        return isBundled(key(lat, lon));
+    }
+
     static boolean isBundled(String k) {
         return BUNDLED_KEY.equals(k) || BUNDLED_EAST.equals(k);
     }
 
-    private static List<TransitRoute> bundled;
+    private static volatile List<TransitRoute> bundled;
+    private static volatile boolean reading;
 
     /** The lines shipped in the APK (both Baku cells), read once. Never null. */
     private static synchronized List<TransitRoute> readBundled(Context c) {
@@ -111,10 +117,22 @@ final class TransitData {
 
     /** "данные OSM от …" for the screen. */
     static String dataInfo(Context c) {
+        if (bundled == null && !reading) {
+            reading = true;
+            final Context a = c.getApplicationContext();
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    readBundled(a);
+                }
+            }, "transit-bundled").start();
+        }
         File ok = okMark(c, BUNDLED_KEY);
         String upd = ok.exists() ? ", обновлены " + new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US)
                 .format(new java.util.Date(ok.lastModified())) : "";
-        return "Линии Баку встроены (данные OSM от " + BUNDLED_DATE + upd + "). © участники OpenStreetMap, ODbL";
+        if (bundled == null) return "Линии Баку: проверяю встроенные данные…";
+        if (bundled.isEmpty()) return "Встроенные линии Баку не прочитались. Остались только скачанные";
+        return "Линии Баку встроены: " + bundled.size() + " (данные OSM от " + BUNDLED_DATE + upd + "). © участники OpenStreetMap, ODbL";
     }
 
     static File dir(Context c) {
@@ -176,10 +194,20 @@ final class TransitData {
         if (r != null) return r;
         File f = new File(dir(c), "transit_" + k + ".txt.gz");
         boolean have = f.exists() && okMark(c, k).exists();
-        if (f.exists() && !have && f.delete()) Log.i(TAG, "old cell file " + k + " dropped (before 0.6.5, maybe partial)");
+        if (f.exists() && !have && isBundled(k) && !readBundled(c).isEmpty() && f.delete()) {
+            // only once the shipped lines were read: until then the old file is all he has
+            Log.i(TAG, "old cell file " + k + " dropped (before 0.6.5, maybe partial)");
+        }
         if (isBundled(k)) {
             // the shipped lines are the base; a complete newer download adds lines or replaces them by id
             List<TransitRoute> base = readBundled(c);
+            if (base.isEmpty() && f.exists() && !have) {
+                List<TransitRoute> old = readFile(f); // the shipped data failed: the old file still helps
+                if (old != null) {
+                    cache.put(k, old);
+                    return old;
+                }
+            }
             if (!have) {
                 cache.put(k, base);
                 status = "линии транспорта (встроены): " + base.size();

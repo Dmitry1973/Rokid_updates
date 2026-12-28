@@ -31,7 +31,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         boolean ownTransit();
 
         /** A far start: the route only as a still preview (start point, text); closes with a tap. */
-        void voicePreview(double startLat, double startLon, String text);
+        void voicePreview(double startLat, double startLon, String text, String stages, String why);
     }
 
     private int goAttempt;
@@ -343,8 +343,9 @@ final class VoiceRoute implements VoiceInput.Listener {
         if (m.getBool(NavKeys.OK) && m.getBool(NavKeys.PREVIEW)) {
             // far start: nothing is guided; the route shows as a still picture until a tap
             close();
-            speaker.say("Только просмотр", null);
-            host.voicePreview(kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LAT, 0)), kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LON, 0)), m.get(NavKeys.TEXT, ""));
+            speaker.say("Просмотр. Листайте колесом или свайпом по шагам маршрута", null);
+            host.voicePreview(kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LAT, 0)), kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LON, 0)), m.get(NavKeys.TEXT, ""),
+                    m.get(NavKeys.STAGES, ""), m.get(NavKeys.PREVIEW_WHY, ""));
             return;
         }
         state = RESULT;

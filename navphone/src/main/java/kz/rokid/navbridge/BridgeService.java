@@ -66,6 +66,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** OsmAnd data channels for the status screen. */
     static volatile String statusOsmAndData = "—";
     static volatile boolean running;
+    /** Any route on the glasses or in OsmAnd: the bridge screen shows «Сбросить маршрут». */
+    static volatile boolean hasRoute;
+    static final String ACTION_RESET_ROUTE = "kz.rokid.navbridge.RESET_ROUTE";
     static volatile boolean glassesConnected;
     static volatile String statusMap = "—";
 
@@ -247,6 +250,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 startAreaDownload(intent);
             } else if (ACTION_AREA_CANCEL.equals(a)) {
                 AreaDownloader.cancel();
+            } else if (ACTION_RESET_ROUTE.equals(a)) {
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        resetRoute("phone button");
+                    }
+                });
             } else if (ACTION_AREA_DELETE.equals(a)) {
                 deleteArea(intent.getStringExtra(EXTRA_AREA_ID));
             } else if (ACTION_GO.equals(a)) {
@@ -445,6 +455,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
         endPreview(); // a new request replaces a preview on the glasses
+        final int gen = ++routeGen; // answers for older requests are dropped
+        resetDestLat = Double.NaN;
         if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
             // own trips only when the glasses ask for them (menu switch); else Google Maps as before
             if (coords && m.getBool(NavKeys.OWN_TRANSIT)) transitOptions(req, m, lat, lon, name);
@@ -478,6 +490,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     real == null ? 0 : real.getTime(), System.currentTimeMillis());
             android.util.Log.i("NavRoute", "named start «" + pendingStartName + "»: " + (d == 0 ? "here" : d == 1 ? "far" : "no GPS fix"));
             if (d != kz.rokid.navshared.RunRule.HERE) {
+                // the old route must not come back after the preview closes (12-28 12:44)
+                resetRoute("new preview request", false);
                 startPreview(req, pendingStartLat, pendingStartLon, pendingStartName, lat, lon, name, profile,
                         d == kz.rokid.navshared.RunRule.NO_FIX);
                 return;
@@ -502,6 +516,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
+                if (gen != routeGen) {
+                    android.util.Log.i("NavRoute", "go " + req + " dropped: a newer request or a reset came");
+                    return;
+                }
                 boolean ok = coords ? osmand.navigate(name, lat, lon, profile)
                         : osmand.navigateSearch(query, profile, here.getLatitude(), here.getLongitude());
                 if (!ok) {
@@ -645,8 +663,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         new Thread(new Runnable() {
             @Override
             public void run() {
-                List<kz.rokid.navshared.TransitRoute> net = TransitData.around(getApplicationContext(), fsLat, fsLon, dLat, dLon);
                 NavMessage o = new NavMessage(NavMessage.TYPE_TRANSIT_OPTIONS).put(NavKeys.REQUEST, req);
+                if (!TransitData.covered(fsLat, fsLon) && !TransitData.covered(dLat, dLon)) {
+                    // own lines exist only for Baku (OSM has practically no routes in Aktau)
+                    String city = PlaceFinder.cityAt(dLat, dLon);
+                    transitOpts = new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>();
+                    o.put(NavKeys.COUNT, 0).put(NavKeys.NOTE, "Для " + (city.length() > 0 ? city : "этого места")
+                            + " маршрутов автобусов нет. Можно Google Карты");
+                    android.util.Log.i("NavTransit", "no own lines for «" + city + "», Google Maps offered");
+                    statusGuidance = "транспорт: своих линий здесь нет";
+                    glasses.send(o);
+                    return;
+                }
+                List<kz.rokid.navshared.TransitRoute> net = TransitData.around(getApplicationContext(), fsLat, fsLon, dLat, dLon);
                 List<kz.rokid.navshared.TransitPlanner.Option> opts = net == null
                         ? new java.util.ArrayList<kz.rokid.navshared.TransitPlanner.Option>()
                         : kz.rokid.navshared.TransitPlanner.plan(net, fsLat, fsLon, dLat, dLon, 3);
@@ -714,10 +743,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
                 if (preview) {
                     // far start: the trip as a still picture, nothing is guided
-                    showPreview(req, line, sLat, sLon, dLat, dLon, "Только просмотр. " + o.label().split(" · ~")[0]
+                    showPreview(req, line, sLat, sLon, dLat, dLon, o.label().split(" · ~")[0]
                             + ": от «" + r.name(o.from) + "» до «" + r.name(o.to) + "»"
                             + (o.change() ? ", дальше " + o.route2.title() + " до «" + o.route2.name(o.to2) + "»" : "")
-                            + ", ~" + o.minutes + " мин. Нажмите, чтобы закрыть");
+                            + ", ~" + o.minutes + " мин",
+                            kz.rokid.navshared.PreviewStages.forTransit(o, sLat, sLon, tsName.length() > 0 ? tsName : "начало", dLat, dLon, dName),
+                            "Просмотр: вы далеко от начала");
                     return;
                 }
                 route = line;
@@ -851,6 +882,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                               final double dLat, final double dLon, final String dName, String profile, final boolean noFix) {
         final String rp = NavKeys.PROFILE_CAR.equals(profile) ? "car" : NavKeys.PROFILE_BIKE.equals(profile) ? "bike" : "foot";
         statusGuidance = "просмотр маршрута";
+        final int gen = routeGen;
         mapHandler.post(new Runnable() {
             @Override
             public void run() {
@@ -862,17 +894,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     return;
                 }
                 double sp = "car".equals(rp) ? 11 : "bike".equals(rp) ? 4 : 1.3;
-                String text = (noFix ? "Нет GPS, поэтому только просмотр. " : "Вы далеко от начала: только просмотр. ")
-                        + "От «" + sName + "» до «" + dName + "»: " + Fmt.distance((int) Math.round(len))
-                        + ", ~" + Fmt.duration((int) Math.round(len / sp)) + ". Нажмите, чтобы закрыть";
-                showPreview(req, r, sLat, sLon, dLat, dLon, text);
+                if (gen != routeGen) return;
+                String text = "От «" + sName + "» до «" + dName + "»: " + Fmt.distance((int) Math.round(len))
+                        + ", ~" + Fmt.duration((int) Math.round(len / sp));
+                java.util.List<kz.rokid.navshared.PreviewStages.Stage> st =
+                        kz.rokid.navshared.PreviewStages.forLine(r, sName, dName, "car".equals(rp));
+                showPreview(req, r, sLat, sLon, dLat, dLon, text, st, noFix ? "Просмотр: нет GPS" : "Просмотр: вы далеко от начала");
             }
         });
     }
 
     /** Sends a preview line and its text; map thread. */
-    private void showPreview(String req, double[] line, double sLat, double sLon, double dLat, double dLon, String text) {
+    private void showPreview(String req, double[] line, double sLat, double sLon, double dLat, double dLon, String text,
+                             java.util.List<kz.rokid.navshared.PreviewStages.Stage> stages, String why) {
         previewActive = true;
+        hasRoute = true;
+        previewAtLat = sLat;
+        previewAtLon = sLon;
+        sentCell = null; // the map around the start, not around him
+        ovLat = Double.NaN; // main roads of this route for the overview
+        sendOverviewRoads(line, dLat, dLon);
         route = line;
         routeAt = System.currentTimeMillis();
         routeDestLat = dLat;
@@ -881,8 +922,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         routeAgreeSent = true;
         glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, true).put(NavKeys.TEXT, text)
                 .put(NavKeys.REQUEST, req).put(NavKeys.PREVIEW, true)
+                .put(NavKeys.STAGES, kz.rokid.navshared.PreviewStages.encode(stages)).put(NavKeys.PREVIEW_WHY, why)
                 .put(NavKeys.LAT, Geo.e6(sLat)).put(NavKeys.LON, Geo.e6(sLon)));
         statusGuidance = "очки: просмотр";
+        mapWork();
         android.util.Log.i("NavRoute", "preview shown: " + text);
     }
 
@@ -893,6 +936,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             @Override
             public void run() {
                 previewActive = false;
+                previewAtLat = Double.NaN;
+                sentCell = null; // back to the map around him
                 route = null;
                 routeDestLat = Double.NaN;
                 routeDestLon = Double.NaN;
@@ -902,6 +947,68 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 mapWork();
             }
         });
+    }
+
+    private volatile double previewAtLat = Double.NaN, previewAtLon = Double.NaN;
+    /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
+    private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
+    private volatile long resetAt, resetStopAt;
+
+    private void resetRoute(String why) {
+        resetRoute(why, true);
+    }
+
+    /**
+     * «Сбросить маршрут» (glasses menu or phone button), also before a preview: ends the route on
+     * the glasses, our shared line and GPX, OsmAnd's navigation (even one he started in OsmAnd)
+     * and the remembered destination. Nothing brings it back: reconnects, mode changes and late
+     * answers check routeGen, and OsmAnd's old destination is ignored. Main thread.
+     */
+    private void resetRoute(String why, boolean tell) {
+        routeGen++;
+        resetAt = System.currentTimeMillis();
+        if (!Double.isNaN(destLat)) {
+            resetDestLat = destLat;
+            resetDestLon = destLon;
+        } else if (!Double.isNaN(sharedLat)) {
+            resetDestLat = sharedLat;
+            resetDestLon = sharedLon;
+        }
+        if (pendingReroute != null) {
+            handler.removeCallbacks(pendingReroute);
+            pendingReroute = null;
+        }
+        pendingStartAt = 0;
+        trip = null;
+        boolean stopped = OsmAndLink.STATE_OK.equals(osmand.state()) && osmand.stopNavigation();
+        destLat = Double.NaN;
+        destLon = Double.NaN;
+        goName = null;
+        goLat = Double.NaN;
+        goLon = Double.NaN;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("goName").remove("goLat").remove("goLon").apply();
+        android.util.Log.i("NavRoute", "route reset (" + why + "), OsmAnd navigation stopped " + stopped);
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                sharedAt = 0;
+                dropShared("reset");
+                previewActive = false;
+                previewAtLat = Double.NaN;
+                route = null;
+                routeDestLat = Double.NaN;
+                routeDestLon = Double.NaN;
+                routeSent = false;
+                ovLat = Double.NaN;
+                sentCell = null;
+                glasses.send(new NavMessage(NavMessage.TYPE_ROUTE));
+                guidance.clear();
+                hasRoute = false;
+                sendNow();
+                mapWork();
+            }
+        });
+        if (tell) statusGuidance = "маршрут сброшен";
     }
 
     private void goResult(String req, boolean ok, String text) {
@@ -962,7 +1069,16 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
                 osmLeft = info.containsKey("leftDistance") ? info.getInt("leftDistance") : -1;
                 Parcelable dest = info.getParcelable("destinationLocation");
-                if (dest instanceof ALatLon) {
+                if (dest instanceof ALatLon && !Double.isNaN(resetDestLat)
+                        && Geo.distance(resetDestLat, resetDestLon, ((ALatLon) dest).getLatitude(), ((ALatLon) dest).getLongitude()) < 50) {
+                    // the route he reset: OsmAnd may still report it for a moment; never back
+                    destLat = Double.NaN;
+                    destLon = Double.NaN;
+                    if (now - resetAt > 5000 && now - resetStopAt > 10000 && OsmAndLink.STATE_OK.equals(osmand.state())) {
+                        resetStopAt = now;
+                        osmand.stopNavigation();
+                    }
+                } else if (dest instanceof ALatLon) {
                     destLat = ((ALatLon) dest).getLatitude();
                     destLon = ((ALatLon) dest).getLongitude();
                 } else {
@@ -1067,9 +1183,24 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             final Location here = bestLocation();
             statusGuidance = "ищу место: " + q;
             PlaceFinder.context = getApplicationContext();
+            final Runnable stillSearching = new Runnable() {
+                @Override
+                public void run() {
+                    speech.say("Ещё ищу", "find" + System.currentTimeMillis());
+                }
+            };
+            handler.postDelayed(stillSearching, 8000);
             mapHandler.post(new Runnable() {
                 @Override
                 public void run() {
+                    try {
+                        findNow();
+                    } finally {
+                        handler.removeCallbacks(stillSearching);
+                    }
+                }
+
+                private void findNow() {
                     if (aroundStart) {
                         // «Куда» after «Откуда»: search around the chosen start
                         pendingStartAt = 0;
@@ -1088,6 +1219,22 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             });
         } else if (NavMessage.TYPE_END_PREVIEW.equals(type)) {
             endPreview();
+        } else if (NavMessage.TYPE_RESET_ROUTE.equals(type)) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    resetRoute("glasses menu");
+                }
+            });
+        } else if (NavMessage.TYPE_PREVIEW_AT.equals(type)) {
+            previewAtLat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
+            previewAtLon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
+            mapHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mapWork();
+                }
+            });
         } else if (NavMessage.TYPE_TRANSIT_GO.equals(type)) {
             handler.post(new Runnable() {
                 @Override
@@ -1301,17 +1448,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     private void mapWork() {
+        hasRoute = previewActive || trip != null || !Double.isNaN(destLat) || route != null || !Double.isNaN(sharedLat);
         if (!glassesConnected || Double.isNaN(posLat)) {
             statusMap = glassesConnected ? "жду координаты" : "—";
             return;
         }
         double lat = posLat;
         double lon = posLon;
+        if (previewActive && !Double.isNaN(previewAtLat)) {
+            // the preview looks at a far point: its map (offline tiles for Baku), not his
+            lat = previewAtLat;
+            lon = previewAtLon;
+        }
         String cell = MapFetcher.cellId(lat, lon);
         long now0 = System.currentTimeMillis();
-        if (!cell.equals(sentCell) && now0 - mapFailAt > 60000) {
+        if (!cell.equals(sentCell) && (now0 - mapFailAt > 60000 || previewActive && now0 - mapFailAt > 8000)) {
             MapFetcher.Region r = mapFetcher.load(cell);
-            if (r == null) mapFailAt = now0;
+            if (r == null) {
+                mapFailAt = now0; // a preview retries after 8 s; the glasses say the map is missing
+                android.util.Log.i("NavMap", "map for " + (previewActive ? "preview" : "position") + " cell " + cell + " failed: " + mapFetcher.status);
+            }
             if (r != null && glassesConnected) {
                 boolean ok = glasses.send(new NavMessage(NavMessage.TYPE_MAP_BEGIN).put(NavKeys.MAP_ID, r.id)
                         .put(NavKeys.LAT, Geo.e6(r.lat0)).put(NavKeys.LON, Geo.e6(r.lon0)));
@@ -1533,7 +1689,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         latMin -= pad; latMax += pad; lonMin -= pad; lonMax += pad;
         double lat0 = (latMin + latMax) / 2;
         double lon0 = (lonMin + lonMax) / 2;
-        java.util.List<MapFeature> roads = MapFetcher.mainRoads(latMin, lonMin, latMax, lonMax, lat0, lon0);
+        // shipped Baku roads first (no network; Overpass failed twice on 12-28), else Overpass
+        java.util.List<MapFeature> roads = BakuRoads.cut(getApplicationContext(), latMin, lonMin, latMax, lonMax, lat0, lon0);
+        if (roads == null) roads = MapFetcher.mainRoads(latMin, lonMin, latMax, lonMax, lat0, lon0);
         android.util.Log.i("NavRoute", "overview roads: " + (roads == null ? "failed" : roads.size()));
         if (roads == null) {
             ovFailAt = now;

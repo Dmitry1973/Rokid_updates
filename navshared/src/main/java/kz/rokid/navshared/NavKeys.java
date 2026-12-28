@@ -142,4 +142,8 @@ public final class NavKeys {
     public static boolean isTravelProfile(String key) {
         return key != null && key.length() > 0 && !"default".equals(key);
     }
+    /** Preview stages (PreviewStages.encode), on GO_RESULT with PREVIEW. */
+    public static final String STAGES = "ps";
+    /** Preview label: why it is only a preview. */
+    public static final String PREVIEW_WHY = "pw";
 }

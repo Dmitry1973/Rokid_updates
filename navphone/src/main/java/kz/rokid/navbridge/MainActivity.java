@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TextView status;
     private Button startStop;
+    private Button resetRouteButton;
     private Button battery;
     private Button overlay;
     private EditText areaPlace;
@@ -87,6 +88,18 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(startStop);
+        resetRouteButton = new Button(this);
+        resetRouteButton.setText("Сбросить маршрут");
+        resetRouteButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                // ends the route on the glasses, our line and OsmAnd's navigation; it does not come back
+                startService(new Intent(MainActivity.this, BridgeService.class).setAction(BridgeService.ACTION_RESET_ROUTE));
+                resetRouteButton.setVisibility(View.GONE);
+            }
+        });
+        resetRouteButton.setVisibility(View.GONE);
+        root.addView(resetRouteButton);
 
         final android.widget.CheckBox auto = new android.widget.CheckBox(this);
         auto.setText("Запускать мост сам (после перезагрузки, обновления и при подключении очков)");
@@ -434,6 +447,7 @@ public class MainActivity extends Activity {
     private void renderStatus() {
         renderAreas();
         startStop.setText(BridgeService.running ? "Остановить мост" : "Запустить мост");
+        resetRouteButton.setVisibility(BridgeService.running && BridgeService.hasRoute ? View.VISIBLE : View.GONE);
         StringBuilder sb = new StringBuilder();
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
         boolean btOn = adapter != null && adapter.isEnabled();

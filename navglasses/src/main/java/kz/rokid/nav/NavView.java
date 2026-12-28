@@ -46,6 +46,11 @@ final class NavView extends View {
     boolean previewOn;
     double previewLat, previewLon;
     String previewText = "";
+    String previewWhy = "";
+    java.util.List<kz.rokid.navshared.PreviewStages.Stage> previewStages = new java.util.ArrayList<kz.rokid.navshared.PreviewStages.Stage>();
+    /** 0 = whole route, 1..n = stage n-1 (wheel / swipe). */
+    int previewStage;
+    long previewStageAt;
     /** Kept for the whole process: coming back to the app shows map and route at once. */
     private static final MapStore SHARED_STORE = new MapStore();
     final MapStore store = SHARED_STORE;
@@ -111,9 +116,7 @@ final class NavView extends View {
         boolean preview = previewOn && !menu && (voice == null || !voice.isOpen());
         if (preview) {
             renderer.viewBottom = getHeight() / s;
-            renderer.startLabel = "старт";
-            renderer.drawOverview(c, store, previewLat, previewLon, MAP_TOP, -1);
-            renderer.startLabel = "я";
+            previewMapOk = drawPreviewMap(c, now);
         } else if (!menu && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             int heading = fusion.heading(rotateMode, now);
@@ -190,11 +193,11 @@ final class NavView extends View {
                 } else if ("wait".equals(osm)) {
                     big(c, "Жду OsmAnd…", 84);
                 } else {
-                    big(c, "Маршрута нет", 84);
-                    line(c, "Постройте маршрут в OsmAnd", 120, 22, DIM, false);
-                    line(c, "и нажмите «Старт»", 148, 22, DIM, false);
+                    big(c, "Маршрута нет", 100);
+                    line(c, "Постройте маршрут в OsmAnd", 130, 22, DIM, false);
+                    line(c, "и нажмите «Старт»", 156, 22, DIM, false);
                 }
-                speedLine(c, 182);
+                speedLine(c, 188);
             } else {
                 drawGuidance(c, modeName, stale);
             }
@@ -307,20 +310,67 @@ final class NavView extends View {
         }
     }
 
-    /** «ПРОСМОТР» and the route's text above the overview (wrapped, up to the map top). */
+    private boolean previewMapOk;
+
+    /**
+     * The preview map: the whole route over main roads, or the map around one stage (streets,
+     * buildings, names) as in ordinary navigation. Never the line alone: until the map is
+     * there it says so. Returns true when a map was drawn.
+     */
+    private boolean drawPreviewMap(Canvas c, long now) {
+        int k = previewStage;
+        if (k == 0 || previewStages.isEmpty()) {
+            if (store.overview == null) return false;
+            renderer.startLabel = "старт";
+            renderer.drawOverview(c, store, previewLat, previewLon, MAP_TOP, -1);
+            renderer.startLabel = "я";
+            return true;
+        }
+        kz.rokid.navshared.PreviewStages.Stage st = previewStages.get(Math.min(k, previewStages.size()) - 1);
+        MapStore.Region r = store.region;
+        // the phone sends the map of the 400 m cell around the stage; an older cell is not it
+        if (r == null || Geo.distance(r.lat0, r.lon0, st.lat, st.lon) > 450) return false;
+        int view = mapView == MapRenderer.VIEW_OFF ? MapRenderer.VIEW_TOP : mapView;
+        double tiltDeg = tilt >= MapRenderer.TILTS.length ? MapRenderer.TILTS[1] : MapRenderer.TILTS[tilt];
+        renderer.startLabel = "здесь";
+        renderer.draw(c, store, view, st.lat, st.lon, st.heading, mode == MODE_DRIVE, MAP_TOP, true, houseNumbers,
+                mode == MODE_DRIVE ? zoomDrive : zoomWalk, false, tiltDeg, kz.rokid.navshared.HeadingFusion.SRC_COURSE);
+        renderer.startLabel = "я";
+        return true;
+    }
+
+    /** Why it is a preview, the stage (or the whole route), its hint, and how to step. */
     private void drawPreviewText(Canvas c) {
+        long now = System.currentTimeMillis();
+        int n = previewStages.size();
+        int k = Math.min(previewStage, n);
         text.setTypeface(bold);
-        text.setTextSize(20);
+        text.setTextSize(fit(previewWhy, 20, 448 - 70, bold));
         text.setColor(GREEN);
-        c.drawText("ПРОСМОТР · ничего не ведётся", 16, 24, text);
+        c.drawText(previewWhy, 16, 24, text);
         text.setTypeface(normal);
+        text.setTextSize(18);
+        text.setColor(DIM);
+        String pos = k == 0 ? "весь" : k + "/" + n;
+        c.drawText(pos, 464 - text.measureText(pos), 24, text);
+        String body = k == 0 ? previewText : previewStages.get(k - 1).label;
         text.setColor(GREEN);
         float y = 54;
-        for (String l : breakLines(previewText, 20, 448, normal)) {
-            if (y > MAP_TOP - 6) break;
+        for (String l : breakLines(body, 20, 448, normal)) {
+            if (y > MAP_TOP - 34) break;
+            text.setTypeface(normal);
             text.setTextSize(20);
             c.drawText(l, 16, y, text);
             y += 26;
+        }
+        String hint = n > 0 ? "колесо/свайп: " + (k < n ? "дальше" : "назад") + " · нажатие: закрыть" : "нажатие: закрыть";
+        line(c, hint, MAP_TOP - 10, 18, DIM, false);
+        if (!previewMapOk) {
+            // never the bare line: say what is missing; the phone retries by itself
+            boolean slow = previewStageAt > 0 && now - previewStageAt > 10000;
+            line(c, k == 0 ? "Загружаю главные дороги…" : slow ? "Карта не загрузилась, повторяю…" : "Загружаю карту этого места…",
+                    MAP_TOP + 60, 24, GREEN, true);
+            postInvalidateDelayed(1000);
         }
     }
 

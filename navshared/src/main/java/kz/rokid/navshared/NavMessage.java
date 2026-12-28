@@ -62,6 +62,10 @@ public final class NavMessage {
 
     /** Glasses to phone: the still preview of a far start was closed (tap). */
     public static final String TYPE_END_PREVIEW = "re";
+    /** Glasses → phone: the preview looks at this point (LAT/LON); send its map. */
+    public static final String TYPE_PREVIEW_AT = "pa";
+    /** Glasses → phone (or the phone's own button): drop the route everywhere, nothing brings it back. */
+    public static final String TYPE_RESET_ROUTE = "rr";
 
     public static final int VERSION = 3;
 

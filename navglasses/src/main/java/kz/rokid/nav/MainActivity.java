@@ -26,18 +26,19 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         android.hardware.SensorEventListener {
 
     private static final int ITEM_BACK = 0;
-    private static final int ITEM_OVERVIEW = 1;
-    private static final int ITEM_VOICE = 2;
-    private static final int ITEM_MODE = 3;
-    private static final int ITEM_MAP = 4;
-    private static final int ITEM_TILT = 5;
-    private static final int ITEM_ROTATE = 6;
-    private static final int ITEM_STREETS = 7;
-    private static final int ITEM_NUMBERS = 8;
-    private static final int ITEM_ALIGN = 9;
-    private static final int ITEM_SHARED = 10;
-    private static final int ITEM_TRANSIT = 11;
-    private static final int ITEM_EXIT = 12;
+    private static final int ITEM_RESET = 1;
+    private static final int ITEM_OVERVIEW = 2;
+    private static final int ITEM_VOICE = 3;
+    private static final int ITEM_MODE = 4;
+    private static final int ITEM_MAP = 5;
+    private static final int ITEM_TILT = 6;
+    private static final int ITEM_ROTATE = 7;
+    private static final int ITEM_STREETS = 8;
+    private static final int ITEM_NUMBERS = 9;
+    private static final int ITEM_ALIGN = 10;
+    private static final int ITEM_SHARED = 11;
+    private static final int ITEM_TRANSIT = 12;
+    private static final int ITEM_EXIT = 13;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -273,6 +274,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private void rebuildMenu() {
         view.menuItems.clear();
         view.menuItems.add("‹ К карте");
+        view.menuItems.add("Сбросить маршрут");
         view.menuItems.add("Весь маршрут");
         view.menuItems.add("Маршрут голосом");
         String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : view.bike ? "велосипед" : "пешком";
@@ -325,6 +327,18 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             case ITEM_VOICE:
                 view.menuOpen = false;
                 startVoice();
+                return;
+            case ITEM_RESET:
+                // ends the route here, our line, OsmAnd's navigation and the GPX on the phone;
+                // nothing brings it back (the phone ignores its old destination)
+                view.menuOpen = false;
+                boolean any = view.previewOn || view.store.route != null || (view.last != null && view.last.getBool(NavKeys.ACTIVE));
+                view.previewOn = false;
+                view.store.route = null;
+                view.overviewUntil = 0;
+                link.send(new NavMessage(NavMessage.TYPE_RESET_ROUTE));
+                view.toast(any ? "маршрут сброшен" : "маршрута не было; OsmAnd тоже остановлен");
+                view.invalidate();
                 return;
             case ITEM_MODE:
                 // как в OsmAnd -> пешком -> на машине -> как в OsmAnd
@@ -433,10 +447,15 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     }
 
     @Override
-    public void voicePreview(double startLat, double startLon, String text) {
+    public void voicePreview(double startLat, double startLon, String text, String stages, String why) {
         view.previewLat = startLat;
         view.previewLon = startLon;
         view.previewText = text;
+        view.previewWhy = why != null && why.length() > 0 ? why : "Просмотр: вы далеко от начала";
+        view.previewStages = kz.rokid.navshared.PreviewStages.decode(stages);
+        view.previewStage = 0;
+        view.previewStageAt = 0;
+        view.store.overview = null; // the main roads of this route come with it
         view.previewOn = true;
         view.overviewUntil = 0;
         view.invalidate();
@@ -505,6 +524,24 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             if (now - lastMenuMove < 250) return;
             lastMenuMove = now;
             voice.onWheel(dir);
+            return;
+        }
+        if (view.previewOn && !view.menuOpen) {
+            // he looks along the route himself: next / previous turn or stop; nothing moves alone
+            if (now - lastMenuMove < 250) return;
+            lastMenuMove = now;
+            int n = view.previewStages.size();
+            if (n == 0) return;
+            int k = Math.max(0, Math.min(n, view.previewStage + dir)); // 0 = whole route, 1..n = stages
+            if (k == view.previewStage) return;
+            view.previewStage = k;
+            if (k > 0) {
+                kz.rokid.navshared.PreviewStages.Stage st = view.previewStages.get(k - 1);
+                view.previewStageAt = now;
+                link.send(new NavMessage(NavMessage.TYPE_PREVIEW_AT).put(NavKeys.LAT, kz.rokid.navshared.Geo.e6(st.lat))
+                        .put(NavKeys.LON, kz.rokid.navshared.Geo.e6(st.lon)));
+            }
+            view.invalidate();
             return;
         }
         if (!view.menuOpen) {

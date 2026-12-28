@@ -751,4 +751,37 @@ public class NavSharedTest {
         assertEquals(RunRule.NO_FIX, RunRule.decide(gyd, gydLon, Double.NaN, Double.NaN, 0, now));
         assertEquals(RunRule.NO_FIX, RunRule.decide(gyd, gydLon, 40.4645, 50.0525, now - 10 * 60000, now));
     }
+
+    @Test
+    public void houseFirstAddressInAnyOrder() {
+        for (String q : new String[] {"дом 76 микрорайон 12 Актау", "Актау дом 76 12 микрорайон",
+                "12 микрорайон дом 76", "микрорайон 12 дом 76 актау", "двенадцатый микрорайон дом семьдесят шесть"}) {
+            String[] md = AddressWords.microdistrict(AddressWords.normalize(q));
+            assertNotNull(q, md);
+            assertEquals(q, "12", md[0]);
+            assertEquals(q, "76", md[1]);
+        }
+        String[] md = AddressWords.microdistrict(AddressWords.normalize("7-10"));
+        assertEquals("7", md[0]);
+        assertEquals("10", md[1]);
+    }
+
+    @Test
+    public void previewStagesFindRealTurnsOnly() {
+        // 500 m north, right turn, 500 m east, gentle curve points in between
+        java.util.List<Double> p = new java.util.ArrayList<Double>();
+        for (int i = 0; i <= 50; i++) { p.add(40.40 + i * 10 / Geo.M_PER_DEG_LAT); p.add(49.85); }
+        double lat = 40.40 + 500 / Geo.M_PER_DEG_LAT;
+        double cos = Math.cos(Math.toRadians(lat));
+        for (int i = 1; i <= 50; i++) { p.add(lat); p.add(49.85 + i * 10 / (Geo.M_PER_DEG_LAT * cos)); }
+        double[] ll = new double[p.size()];
+        for (int i = 0; i < ll.length; i++) ll[i] = p.get(i);
+        java.util.List<PreviewStages.Stage> st = PreviewStages.forLine(ll, "А", "Б", false);
+        assertEquals(3, st.size());
+        assertTrue(st.get(1).label, st.get(1).label.startsWith("Направо"));
+        assertTrue(Math.abs(st.get(1).heading - 90) < 3);
+        java.util.List<PreviewStages.Stage> back = PreviewStages.decode(PreviewStages.encode(st));
+        assertEquals(3, back.size());
+        assertEquals(st.get(2).label, back.get(2).label);
+    }
 }

@@ -1,0 +1,153 @@
+package kz.rokid.navshared;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Stops along a previewed route that he steps through himself (ring wheel / temple swipe):
+ * the start, each real turn of the line (or for transit: boarding, change, exit), the finish.
+ * Encoded into one message value: "latE6~lonE6~heading~label" joined by '|'.
+ */
+public final class PreviewStages {
+
+    public static final class Stage {
+        public final double lat, lon;
+        /** Direction of the route right after the point, degrees from north. */
+        public final int heading;
+        public final String label;
+
+        public Stage(double lat, double lon, int heading, String label) {
+            this.lat = lat;
+            this.lon = lon;
+            this.heading = heading;
+            this.label = label;
+        }
+    }
+
+    private PreviewStages() {
+    }
+
+    /** At most this many turns (a long drive has hundreds of bends). */
+    public static final int MAX_TURNS = 24;
+
+    /**
+     * Start, turns of at least 35° (measured over ~40 m before and after, so bends of a curved
+     * road don't count), at least {@code minGapM} apart, then the finish.
+     */
+    public static List<Stage> forLine(double[] ll, String startName, String destName, boolean drive) {
+        List<Stage> out = new ArrayList<Stage>();
+        if (ll == null || ll.length < 4) return out;
+        int n = ll.length / 2;
+        double[] cum = new double[n];
+        for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Geo.distance(ll[2 * i - 2], ll[2 * i - 1], ll[2 * i], ll[2 * i + 1]);
+        double total = cum[n - 1];
+        out.add(new Stage(ll[0], ll[1], headingAt(ll, cum, 0, 40), "Старт: " + startName + " · всего " + Fmt.distance((int) Math.round(total))));
+        double minGap = drive ? 300 : 120;
+        double lastAt = 0;
+        List<Stage> turns = new ArrayList<Stage>();
+        for (int i = 1; i < n - 1; i++) {
+            if (cum[i] - lastAt < minGap || total - cum[i] < minGap / 2) continue;
+            int hIn = headingBefore(ll, cum, i, 40);
+            int hOut = headingAt(ll, cum, i, 40);
+            int d = ((hOut - hIn) % 360 + 540) % 360 - 180; // -180..180, + = right
+            if (Math.abs(d) < 35) continue;
+            // the sharpest point of this bend within 80 m is the turn itself
+            for (int j = i + 1; j < n - 1 && cum[j] - cum[i] < 80; j++) {
+                int hi = headingBefore(ll, cum, j, 40), ho = headingAt(ll, cum, j, 40);
+                int dj = ((ho - hi) % 360 + 540) % 360 - 180;
+                if (Math.abs(dj) > Math.abs(d)) {
+                    d = dj;
+                    hOut = ho;
+                    i = j;
+                }
+            }
+            String what = Math.abs(d) > 150 ? "Разворот" : d > 0 ? (d < 60 ? "Плавно направо" : "Направо") : (d > -60 ? "Плавно налево" : "Налево");
+            turns.add(new Stage(ll[2 * i], ll[2 * i + 1], hOut, what + " · " + Fmt.distance((int) Math.round(cum[i])) + " от старта, осталось "
+                    + Fmt.distance((int) Math.round(total - cum[i]))));
+            lastAt = cum[i];
+        }
+        if (turns.size() > MAX_TURNS) { // keep them spread over the route
+            List<Stage> keep = new ArrayList<Stage>();
+            for (int k = 0; k < MAX_TURNS; k++) keep.add(turns.get((int) ((long) k * turns.size() / MAX_TURNS)));
+            turns = keep;
+        }
+        out.addAll(turns);
+        out.add(new Stage(ll[2 * n - 2], ll[2 * n - 1], headingBefore(ll, cum, n - 1, 40), "Финиш: " + destName));
+        return out;
+    }
+
+    /** Transit: walk start, boarding, change (if any), exit, finish. */
+    public static List<Stage> forTransit(TransitPlanner.Option o, double sLat, double sLon, String startName,
+                                         double dLat, double dLon, String destName) {
+        List<Stage> out = new ArrayList<Stage>();
+        TransitRoute r = o.route;
+        out.add(new Stage(sLat, sLon, bearing(sLat, sLon, r.lat(o.from), r.lon(o.from)),
+                "Старт: " + startName + " · пешком " + Fmt.distance(o.walk1) + " до «" + r.name(o.from) + "»"));
+        out.add(new Stage(r.lat(o.from), r.lon(o.from), bearing(r.lat(o.from), r.lon(o.from), r.lat(o.from + 1), r.lon(o.from + 1)),
+                "Сесть: " + r.title() + (r.to.isEmpty() ? "" : " → " + r.to) + " · «" + r.name(o.from) + "»"));
+        if (o.change()) {
+            TransitRoute r2 = o.route2;
+            out.add(new Stage(r.lat(o.to), r.lon(o.to), bearing(r.lat(o.to), r.lon(o.to), r2.lat(o.from2), r2.lon(o.from2)),
+                    "Выйти «" + r.name(o.to) + "» (" + (o.to - o.from) + " ост.), пересадка " + Fmt.distance(o.walkX)));
+            out.add(new Stage(r2.lat(o.from2), r2.lon(o.from2), bearing(r2.lat(o.from2), r2.lon(o.from2),
+                    r2.lat(Math.min(o.from2 + 1, r2.size() - 1)), r2.lon(Math.min(o.from2 + 1, r2.size() - 1))),
+                    "Сесть: " + r2.title() + (r2.to.isEmpty() ? "" : " → " + r2.to) + " · «" + r2.name(o.from2) + "»"));
+            out.add(new Stage(r2.lat(o.to2), r2.lon(o.to2), bearing(r2.lat(o.to2), r2.lon(o.to2), dLat, dLon),
+                    "Выйти «" + r2.name(o.to2) + "» (" + (o.to2 - o.from2) + " ост.), пешком " + Fmt.distance(o.walk2)));
+        } else {
+            out.add(new Stage(r.lat(o.to), r.lon(o.to), bearing(r.lat(o.to), r.lon(o.to), dLat, dLon),
+                    "Выйти «" + r.name(o.to) + "» (" + (o.to - o.from) + " ост.), пешком " + Fmt.distance(o.walk2)));
+        }
+        out.add(new Stage(dLat, dLon, out.get(out.size() - 1).heading, "Финиш: " + destName));
+        return out;
+    }
+
+    public static String encode(List<Stage> st) {
+        StringBuilder b = new StringBuilder();
+        for (Stage s : st) {
+            if (b.length() > 0) b.append('|');
+            b.append(Geo.e6(s.lat)).append('~').append(Geo.e6(s.lon)).append('~').append(s.heading).append('~')
+                    .append(s.label.replace('|', '/').replace('~', '-'));
+        }
+        return b.toString();
+    }
+
+    public static List<Stage> decode(String v) {
+        List<Stage> out = new ArrayList<Stage>();
+        if (v == null || v.length() == 0) return out;
+        for (String p : v.split("\\|")) {
+            String[] f = p.split("~", 4);
+            if (f.length < 4) continue;
+            try {
+                out.add(new Stage(Geo.fromE6(Integer.parseInt(f[0])), Geo.fromE6(Integer.parseInt(f[1])), Integer.parseInt(f[2]), f[3]));
+            } catch (NumberFormatException ignored) {
+                // skip a broken stage
+            }
+        }
+        return out;
+    }
+
+    static int bearing(double lat1, double lon1, double lat2, double lon2) {
+        double dx = Geo.east(lat1, lon1, lon2);
+        double dy = Geo.north(lat1, lat2);
+        if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return 0;
+        return (int) Math.round((Math.toDegrees(Math.atan2(dx, dy)) + 360) % 360);
+    }
+
+    /** Direction from point i to the point about {@code m} metres further along. */
+    private static int headingAt(double[] ll, double[] cum, int i, double m) {
+        int n = cum.length;
+        int j = i + 1;
+        while (j < n - 1 && cum[j] - cum[i] < m) j++;
+        if (j >= n) j = n - 1;
+        return bearing(ll[2 * i], ll[2 * i + 1], ll[2 * j], ll[2 * j + 1]);
+    }
+
+    /** Direction from about {@code m} metres before point i to it. */
+    private static int headingBefore(double[] ll, double[] cum, int i, double m) {
+        int j = i - 1;
+        while (j > 0 && cum[i] - cum[j] < m) j--;
+        if (j < 0) j = 0;
+        return bearing(ll[2 * j], ll[2 * j + 1], ll[2 * i], ll[2 * i + 1]);
+    }
+}

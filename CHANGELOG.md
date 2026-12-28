@@ -1,5 +1,28 @@
 # Changelog
 
+## Navigation 0.7.7 + Nav bridge 0.6.7 (2026-12-28)
+
+- Preview of a far start is a map, never a bare line: the whole route over main roads (shipped
+  for Baku in res/raw/baku_roads, no Overpass), then he steps himself (ring wheel / temple swipe)
+  through the start, each real turn or, for transit, boarding, change and exit; each stage shows
+  the map around it (offline Baku tiles) with street names and a hint. Until the map is there the
+  glasses say so and the phone retries. Header «Просмотр: вы далеко от начала» / «нет GPS».
+- «Сбросить маршрут»: glasses menu (second item) and a bridge button whenever a route exists.
+  Ends the glasses route, the shared line and GPX, OsmAnd navigation and the remembered
+  destination; OsmAnd reporting the old destination is ignored; late answers check routeGen
+  (which is now really bumped by every request). A far-start preview drops the old route first.
+- Fixed: the shipped Baku lines could not be read (aapt stores a .gz raw resource unpacked under
+  another name): now res/raw/transit_baku.bin. tools/check-apk-raw.sh opens every raw resource
+  of a finished APK through the resource table. An old cell file is dropped only after the
+  shipped lines were read; the screen claims them only after a successful read.
+- Search: «дом N микрорайон M» in any order with a city; a house asked for but not found is
+  said; name without the type word and city, Latin words first; «и без» after «гостиница» = «ибис»;
+  at most 6 Nominatim queries, the wider box only for the best 3, «Ещё ищу» after 8 s; a name in
+  a district that has none offers the nearest in the city with its district and distance.
+- Transit outside Baku: «Для <город> маршрутов автобусов нет. Можно Google Карты».
+- Glasses: «Маршрута нет» no longer touches the mode line.
+- Rollback pair: 0.6.11 / 0.5.28 as versionCode 57 / 58.
+
 ## Nav bridge 0.6.6 (2026-12-28)
 
 - Offline map of all Baku ships inside the bridge (res/raw/baku_map, 4.1 MB): the twelve raions
