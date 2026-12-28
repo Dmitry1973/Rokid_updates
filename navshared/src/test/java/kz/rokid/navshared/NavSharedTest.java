@@ -833,6 +833,53 @@ public class NavSharedTest {
     }
 
     @Test
+    public void transitousPlanGivesTimetableOptions() throws Exception {
+        // Kaliningrad North station → Zelenogradsk: walk, bus 141, walk (polyline: 2 points)
+        String line = "_p~iF~ps|U_ulLnnqC";
+        assertEquals(4, Transitous.decode(line, 5).length);
+        String json = "{\"itineraries\":["
+                + "{\"duration\":2700,\"legs\":["
+                + "{\"mode\":\"WALK\",\"distance\":120,\"from\":{\"lat\":54.7202,\"lon\":20.4985,\"name\":\"\"},\"to\":{\"lat\":54.7210,\"lon\":20.4990,\"name\":\"Северный вокзал\"}},"
+                + "{\"mode\":\"BUS\",\"routeShortName\":\"141\",\"headsign\":\"Зеленоградск\","
+                + "\"from\":{\"lat\":54.7210,\"lon\":20.4990,\"name\":\"Северный вокзал\",\"departure\":\"2026-12-28T15:45:00Z\",\"tz\":\"Europe/Kaliningrad\"},"
+                + "\"to\":{\"lat\":54.9600,\"lon\":20.4750,\"name\":\"Зеленоградск\"},"
+                + "\"intermediateStops\":[{\"lat\":54.80,\"lon\":20.49,\"name\":\"Колосовка\"}]},"
+                + "{\"mode\":\"WALK\",\"distance\":300,\"from\":{\"lat\":54.96,\"lon\":20.475,\"name\":\"\"},\"to\":{\"lat\":54.962,\"lon\":20.479,\"name\":\"\"}}]},"
+                + "{\"duration\":1800,\"legs\":[{\"mode\":\"CAR\",\"from\":{\"lat\":1,\"lon\":1,\"name\":\"\"},\"to\":{\"lat\":2,\"lon\":2,\"name\":\"\"}}]}"
+                + "]}";
+        java.util.List<TransitPlanner.Option> o = Transitous.parse(json, 3);
+        assertEquals(1, o.size()); // the car trip is not a transit option
+        TransitPlanner.Option a = o.get(0);
+        assertEquals("Автобус 141", a.route.title());
+        assertEquals(3, a.route.size());
+        assertEquals("Колосовка", a.route.name(1));
+        assertEquals(120, a.walk1);
+        assertEquals(300, a.walk2);
+        assertEquals(45, a.minutes);
+        assertEquals("17:45", a.depart); // Kaliningrad is UTC+2
+        assertTrue(a.label().contains("отпр. 17:45"));
+        assertFalse(a.change());
+    }
+
+    @Test
+    public void cyrillicNamesGetLatinSpellings() {
+        assertEquals(java.util.Arrays.asList("ibis"), AddressWords.latinForms("ибис"));
+        assertTrue(AddressWords.latinForms("генджлик молл").contains("genclik mall"));
+        assertTrue(AddressWords.latinForms("генджлик молл").contains("genjlik mall"));
+        assertTrue(AddressWords.latinForms("holiday inn").isEmpty());
+    }
+
+    @Test
+    public void busyServersAreNotAskedAtAll() {
+        ServerPicker p = new ServerPicker("a", "b");
+        p.result("a", 429, 0);
+        assertEquals(java.util.Arrays.asList("b"), p.available(1000));
+        p.result("b", -1, 0);
+        assertTrue(p.allBusy(1000));
+        assertFalse(p.allBusy(ServerPicker.PAUSE_MS + 1));
+    }
+
+    @Test
     public void osmAndPlanFromElsewhereIsNotFollowed() {
         // phone in Almaty, OsmAnd's plan in Baku: 22,344 m left, ~2,200 km straight → a plan
         assertFalse(OsmAndPlanRule.startsHere(43.2510, 76.9600, 40.3827, 49.8749, 22344));

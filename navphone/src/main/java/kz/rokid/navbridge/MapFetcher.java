@@ -289,6 +289,19 @@ final class MapFetcher {
         return true;
     }
 
+    /** Lets a caller stop its downloads between requests (a closed preview). */
+    interface Abort {
+        boolean stop();
+    }
+
+    /** The abort check of the current thread's work; null = never stops. */
+    static final ThreadLocal<Abort> ABORT = new ThreadLocal<Abort>();
+
+    static boolean aborted() {
+        Abort a = ABORT.get();
+        return a != null && a.stop();
+    }
+
     private String query(double latMin, double lonMin, double latMax, double lonMax) {
         String bbox = String.format(Locale.US, "%.6f,%.6f,%.6f,%.6f", latMin, lonMin, latMax, lonMax);
         String q = "[out:json][timeout:90];("
@@ -298,7 +311,18 @@ final class MapFetcher {
         StringBuilder err = new StringBuilder();
         for (int attempt = 0; attempt < 2; attempt++) { // the area download retries whole rounds itself
             err.setLength(0);
-            for (String server : PICKER.order(System.currentTimeMillis())) {
+            java.util.List<String> av = PICKER.available(System.currentTimeMillis());
+            if (av.isEmpty()) {
+                // every server refused lately: no request at all until one has rested
+                lastError = "серверы карты заняты";
+                status = "серверы карты заняты, попробую позже";
+                return null;
+            }
+            for (String server : av) {
+                if (aborted()) {
+                    lastError = "отменено";
+                    return null;
+                }
                 HttpURLConnection c = null;
                 try {
                     c = (HttpURLConnection) new URL(server).openConnection();
@@ -334,7 +358,9 @@ final class MapFetcher {
                     if (c != null) c.disconnect();
                 }
             }
+            if (aborted()) break;
             sleep(5000);
+            if (aborted()) break;
         }
         lastError = err.toString();
         return null;
@@ -382,7 +408,13 @@ final class MapFetcher {
 
     static String query(String q, int readTimeoutMs) {
         StringBuilder err = new StringBuilder();
-        for (String server : PICKER.order(System.currentTimeMillis())) {
+        java.util.List<String> av = PICKER.available(System.currentTimeMillis());
+        if (av.isEmpty()) {
+            lastError = "серверы заняты";
+            android.util.Log.i("NavMap", "overpass: all servers busy, nothing asked");
+            return null;
+        }
+        for (String server : av) {
             String host = server.replaceAll("^https?://([^/]+).*$", "$1");
             long t0 = System.currentTimeMillis();
             HttpURLConnection c = null;

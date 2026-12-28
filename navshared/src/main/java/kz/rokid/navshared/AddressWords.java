@@ -222,4 +222,44 @@ public final class AddressWords {
         if (f.isEmpty()) f.add(w);
         return f;
     }
+
+    private static final String[][] LATIN = {
+            {"дж", "j"}, {"щ", "shch"}, {"ш", "sh"}, {"ч", "ch"}, {"ж", "zh"}, {"х", "kh"}, {"ц", "ts"},
+            {"ю", "yu"}, {"я", "ya"}, {"ё", "yo"}, {"й", "y"}, {"ы", "y"}, {"э", "e"}, {"ъ", ""}, {"ь", ""},
+            {"а", "a"}, {"б", "b"}, {"в", "v"}, {"г", "g"}, {"д", "d"}, {"е", "e"}, {"з", "z"}, {"и", "i"},
+            {"к", "k"}, {"л", "l"}, {"м", "m"}, {"н", "n"}, {"о", "o"}, {"п", "p"}, {"р", "r"}, {"с", "s"},
+            {"т", "t"}, {"у", "u"}, {"ф", "f"}};
+
+    /** Words that are written in Latin letters in place names («молл» is «mall»). */
+    private static final String[][] LATIN_WORDS = {{"молл", "mall"}, {"плаза", "plaza"}, {"сити", "city"},
+            {"парк", "park"}, {"тауэр", "tower"}, {"хаус", "house"}};
+
+    /**
+     * Latin spellings of a name said or typed in Cyrillic, for names that OSM keeps only in Latin
+     * letters («ибис» → «ibis»). The second form spells «дж» as «c» and «ч» as «c», as
+     * Azerbaijani and Turkish do («генджлик молл» → «genclik mall»). Empty if nothing changes.
+     */
+    public static java.util.List<String> latinForms(String s) {
+        java.util.List<String> out = new java.util.ArrayList<String>();
+        String low = s.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е');
+        if (!low.matches(".*[а-я].*")) return out;
+        StringBuilder w = new StringBuilder();
+        for (String word : low.split(" ")) {
+            String t = word;
+            for (String[] lw : LATIN_WORDS) if (t.equals(lw[0])) t = lw[1];
+            w.append(w.length() > 0 ? " " : "").append(t);
+        }
+        String a = w.toString();
+        String b = a.replace("дж", "c").replace("ч", "c").replace("ш", "s");
+        out.add(translit(a));
+        String tb = translit(b);
+        if (!out.contains(tb)) out.add(tb);
+        return out;
+    }
+
+    private static String translit(String s) {
+        String r = s;
+        for (String[] p : LATIN) r = r.replace(p[0], p[1]);
+        return r;
+    }
 }

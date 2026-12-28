@@ -1,5 +1,40 @@
 # Changelog
 
+## Nav bridge 0.6.15 (2026-12-28; glasses stay 0.7.14)
+
+- Public transport by timetable from [Transitous](https://transitous.org) (MOTIS `/api/v5/plan`)
+  in any city it covers: trips with one ride or one change, departure time in the list, stops
+  and the line's real shape. One request per transit search, User-Agent with the app version and
+  this repository as contact; the glasses note and the bridge screen credit Transitous and link
+  its sources page. Our OSM lines (shipped Baku lines offline, Overpass elsewhere) are the
+  fallback when Transitous has no trip or can't be reached.
+- Rollback: bridge vc 89 (glasses rollback vc 85 still above 0.7.14).
+
+## Navigation 0.7.14 + Nav bridge 0.6.14 (2026-12-28)
+
+- Map servers that refused (429/503/504, refused, no answer) are not asked at all while they
+  rest; all busy = no request. Messages say «серверы данных заняты, попробуйте через пару
+  минут» instead of «нужен интернет» in that case.
+- A closed or replaced preview stops its tile downloads between requests.
+- Place searches run on their own thread; a newer search or a closed dialog stops the running
+  one and drops its answer.
+- Typed dialogs: the «again» item closes the dialog (new words come from the phone); nothing
+  there opens the microphone.
+- Cyrillic names are also searched in Latin spelling («ибис» → «ibis», «генджлик молл» →
+  «genclik mall»).
+- Rollback pair: vc 85 / 86.
+
+## Navigation 0.7.13 + Nav bridge 0.6.13 (2026-12-28)
+
+- A dialog started from text typed on the phone never opens the microphone; answers by swipe,
+  ring or press only.
+- After a reset, the route is ignored only while OsmAnd still reports it (a plan). Once OsmAnd
+  drops it or reports another place, a new start of the same place shows again. No repeated
+  stopNavigation after a reset.
+- A pressed or spoken mode is bound to its own route; a route started in OsmAnd to another
+  place uses OsmAnd's profile again (glasses header).
+- Rollback pair: vc 81 / 82.
+
 ## Navigation 0.7.12 + Nav bridge 0.6.12 (2026-12-28)
 
 - A route only planned in OsmAnd from another place (its length left is shorter than the

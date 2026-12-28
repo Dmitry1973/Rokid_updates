@@ -33,6 +33,14 @@ final class PlaceFinder {
 
     static final int MAX = 3;
     private static final String TAG = "NavVoice";
+    /** Search number: a newer search (or a closed dialog) bumps it and the running one stops. */
+    static final java.util.concurrent.atomic.AtomicInteger GEN = new java.util.concurrent.atomic.AtomicInteger();
+    /** Number of the search running on the find thread. */
+    static volatile int running;
+
+    static boolean cancelled() {
+        return running != GEN.get();
+    }
 
     static final class Place {
         String name;
@@ -151,6 +159,15 @@ final class PlaceFinder {
                 if (!latin.equals(bare)) variants.add(latin + (city != null ? " " + city : ""));
                 variants.add(bare);
             }
+            // names kept in OSM only in Latin letters («ibis baku», «Gənclik Mall»): their Latin
+            // spelling right after the Cyrillic name
+            String forLatin = bare.length() > 0 ? bare : forms.get(0);
+            if (!query.matches(".*\\d.*")) {
+                for (String lf : AddressWords.latinForms(forLatin)) {
+                    if (city != null) variants.add(lf + " " + city);
+                    variants.add(lf);
+                }
+            }
             if (city != null) {
                 for (String f : all) variants.add(f + " " + city);
             }
@@ -169,6 +186,7 @@ final class PlaceFinder {
                 if (!found.isEmpty()) break;
                 int tried = 0;
                 for (String v : variants) {
+                    if (cancelled()) break;
                     if (si > 0 && ++tried > 3) break; // the wider box only for the best three
                     List<Place> r = nominatim(v, lat, lon, span, havePos);
                     if (r != null) netOk = true;
@@ -529,6 +547,7 @@ final class PlaceFinder {
 
     /** Nominatim search; span = half size of the bounding box in degrees, 0 = anywhere. */
     private static List<Place> nominatim(String query, double lat, double lon, double span, boolean havePos) {
+        if (cancelled()) return null; // a newer search came: no more requests for this one
         StringBuilder url = new StringBuilder("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5")
                 .append("&addressdetails=1&accept-language=ru");
         HttpURLConnection c = null;
