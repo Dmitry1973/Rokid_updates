@@ -29,6 +29,9 @@ final class VoiceRoute implements VoiceInput.Listener {
 
         /** Own public transport trips (menu «Транспорт»); false = Google Maps as up to 0.6.11. */
         boolean ownTransit();
+
+        /** A far start: the route only as a still preview (start point, text); closes with a tap. */
+        void voicePreview(double startLat, double startLon, String text);
     }
 
     private int goAttempt;
@@ -337,6 +340,13 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         android.util.Log.i("NavVoice", "go " + goAttempt + " result " + m.getBool(NavKeys.OK) + (timedOut ? " (late)" : ""));
         timedOut = false;
+        if (m.getBool(NavKeys.OK) && m.getBool(NavKeys.PREVIEW)) {
+            // far start: nothing is guided; the route shows as a still picture until a tap
+            close();
+            speaker.say("Только просмотр", null);
+            host.voicePreview(kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LAT, 0)), kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LON, 0)), m.get(NavKeys.TEXT, ""));
+            return;
+        }
         state = RESULT;
         items.clear();
         boolean ok = m.getBool(NavKeys.OK);

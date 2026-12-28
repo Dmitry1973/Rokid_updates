@@ -39,7 +39,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     static final String ACTION_STOP = "kz.rokid.navbridge.STOP";
     static final String ACTION_GO = "kz.rokid.navbridge.GO";
-    static final String ACTION_END_TRIP = "kz.rokid.navbridge.END_TRIP";
     /** Sent by the visible phone screen: re-enter the foreground with microphone access. */
     static final String ACTION_FOREGROUND = "kz.rokid.navbridge.FOREGROUND";
     static final String EXTRA_QUERY = "q";
@@ -251,9 +250,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 deleteArea(intent.getStringExtra(EXTRA_AREA_ID));
             } else if (ACTION_GO.equals(a)) {
                 go(intent.getStringExtra(EXTRA_QUERY), intent.getStringExtra(EXTRA_PROFILE));
-            } else if (ACTION_END_TRIP.equals(a)) {
-                if (trip != null) endTrip("ended on the phone");
-                endVirtual("ended on the phone");
             } else if (ACTION_FOREGROUND.equals(a)) {
                 enterForeground(true);
             }
@@ -405,7 +401,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
         if (trip != null) endTrip("route typed on the phone");
-        if (virt) endVirtual("route typed on the phone", false);
+        endPreview();
         String pkg = osmand.installedPackage();
         if (pkg == null) {
             statusGuidance = "OsmAnd не установлен";
@@ -447,6 +443,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final double lon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
+        endPreview(); // a new request replaces a preview on the glasses
         if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
             // own trips only when the glasses ask for them (menu switch); else Google Maps as before
             if (coords && m.getBool(NavKeys.OWN_TRANSIT)) transitOptions(req, m, lat, lon, name);
@@ -462,36 +459,28 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             goResult(req, false, "Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»");
             return;
         }
-        boolean fromElsewhere = coords && pendingStartAt > 0
-                && System.currentTimeMillis() - pendingStartAt < 15 * 60000;
+        boolean named = coords && pendingStartAt > 0 && System.currentTimeMillis() - pendingStartAt < 15 * 60000;
         if (coords && m.has(NavKeys.FROM_LAT)) {
             // «Откуда» chosen on the glasses
             pendingStartLat = Geo.fromE6(m.getInt(NavKeys.FROM_LAT, 0));
             pendingStartLon = Geo.fromE6(m.getInt(NavKeys.FROM_LON, 0));
             pendingStartName = m.get(NavKeys.FROM_NAME, "");
-            Location real = lastLocation;
-            fromElsewhere = real == null
-                    || Geo.distance(real.getLatitude(), real.getLongitude(), pendingStartLat, pendingStartLon) > 150;
-        }
-        if (coords) {
-            // a new destination: renewals queued for the old one must not run, and the old
-            // shared destination must not be used for anything any more
-            routeGen++;
-            if (pendingReroute != null) handler.removeCallbacks(pendingReroute);
-            pendingReroute = null;
-            sharedLat = Double.NaN;
-            sharedLon = Double.NaN;
-        }
-        boolean preview = false;
-        if (fromElsewhere) {
-            preview = !beginVirtual(pendingStartLat, pendingStartLon, pendingStartName, profile);
-        } else if (virt) {
-            endVirtual("new route from the real position", false); // the new route replaces it
+            named = true;
         }
         pendingStartAt = 0;
-        if (preview) {
-            startPreview(req, lat, lon, profile);
-            return;
+        if (named) {
+            // Dmitry 12-28: no runs. Near the real position = an ordinary route from GPS; far
+            // (or no fix) = a still preview on the glasses only, OsmAnd gets nothing
+            Location real = lastLocation;
+            int d = kz.rokid.navshared.RunRule.decide(pendingStartLat, pendingStartLon,
+                    real == null ? Double.NaN : real.getLatitude(), real == null ? Double.NaN : real.getLongitude(),
+                    real == null ? 0 : real.getTime(), System.currentTimeMillis());
+            android.util.Log.i("NavRoute", "named start «" + pendingStartName + "»: " + (d == 0 ? "here" : d == 1 ? "far" : "no GPS fix"));
+            if (d != kz.rokid.navshared.RunRule.HERE) {
+                startPreview(req, pendingStartLat, pendingStartLon, pendingStartName, lat, lon, name, profile,
+                        d == kz.rokid.navshared.RunRule.NO_FIX);
+                return;
+            }
         }
         final Location here = bestLocation();
         if (!coords && here == null) {
@@ -517,10 +506,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 if (!ok) {
                     goResult(req, false, "OsmAnd не принял запрос");
                     return;
-                }
-                if (virt && coords) {
-                    virtOsmLat = lat;
-                    virtOsmLon = lon;
                 }
                 checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, 0);
                 if (coords && shared) {
@@ -560,7 +545,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     boolean locked = km != null && km.isKeyguardLocked();
                     goResult(req, false, locked
                             ? "Разблокируйте телефон и повторите: OsmAnd не начал маршрут"
-                            : virt ? "OsmAnd не построил маршрут от выбранного начала"
                             : "OsmAnd не построил маршрут за 25 с. Повторите или постройте в OsmAnd");
                 }
             }
@@ -600,7 +584,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         try {
             startActivity(i);
             if (trip != null) endTrip("Google Maps");
-            if (virt) endVirtual("public transport", false); // endRouteForTransit stops OsmAnd
             endRouteForTransit();
             goResult(req, true, "Маршрут в Google Картах на телефоне");
         } catch (Exception e) {
@@ -640,11 +623,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             sLat = here.getLatitude();
             sLon = here.getLongitude();
         }
-        elsewhere = real == null || Geo.distance(real.getLatitude(), real.getLongitude(), sLat, sLon) > 150;
+        pendingStartAt = 0;
+        // a named start near the real position is "here"; far (or no fix) = a still preview
+        int d = kz.rokid.navshared.RunRule.decide(sLat, sLon, real == null ? Double.NaN : real.getLatitude(),
+                real == null ? Double.NaN : real.getLongitude(), real == null ? 0 : real.getTime(), System.currentTimeMillis());
+        elsewhere = d != kz.rokid.navshared.RunRule.HERE;
+        if (!elsewhere && real != null) {
+            sLat = real.getLatitude();
+            sLon = real.getLongitude();
+        }
         tsLat = sLat;
         tsLon = sLon;
         tsName = sName == null ? "" : sName;
-        tsElsewhere = elsewhere; // a new run starts at this start (also from a running one)
+        tsElsewhere = elsewhere; // the chosen line is then only previewed
         tdLat = dLat;
         tdLon = dLon;
         tdName = name == null ? "" : name;
@@ -683,11 +674,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             return;
         }
         final kz.rokid.navshared.TransitPlanner.Option o = opts.get(i);
-        if (trip != null) endTrip("another trip");
-        endRouteForTransit(); // OsmAnd's own route must not guide this trip
-        if (tsElsewhere) {
-            // "from X": run along the trip from the start, glasses only (OsmAnd is not routing)
-            beginTransitRun(tsLat, tsLon, tsName.length() > 0 ? tsName : "старт");
+        final boolean preview = tsElsewhere;
+        if (!preview) {
+            if (trip != null) endTrip("another trip");
+            endRouteForTransit(); // OsmAnd's own route must not guide this trip
         }
         final double sLat = tsLat, sLon = tsLon, dLat = tdLat, dLon = tdLon;
         final String dName = tdName;
@@ -721,6 +711,14 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     System.arraycopy(p, 0, line, at, p.length);
                     at += p.length;
                 }
+                if (preview) {
+                    // far start: the trip as a still picture, nothing is guided
+                    showPreview(req, line, sLat, sLon, dLat, dLon, "Только просмотр. " + o.label().split(" · ~")[0]
+                            + ": от «" + r.name(o.from) + "» до «" + r.name(o.to) + "»"
+                            + (o.change() ? ", дальше " + o.route2.title() + " до «" + o.route2.name(o.to2) + "»" : "")
+                            + ", ~" + o.minutes + " мин. Нажмите, чтобы закрыть");
+                    return;
+                }
                 route = line;
                 routeAt = System.currentTimeMillis();
                 routeDestLat = dLat;
@@ -737,25 +735,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 sendNow();
             }
         });
-    }
-
-    /** A transport trip from another start: the virtual position runs along our line only. */
-    private void beginTransitRun(double lat, double lon, String name) {
-        virt = true;
-        virtNoOsm = true;
-        virtName = name;
-        virtLat = lat;
-        virtLon = lon;
-        virtLine = null;
-        virtAlong = 0;
-        virtArrivedAt = 0;
-        virtAt = System.currentTimeMillis();
-        virtTickAt = virtAt;
-        virtSpeed = RUN_FOOT;
-        setPosition(lat, lon, virtAt, -1);
-        android.util.Log.i("NavTransit", "trip run from «" + name + "» begins");
-        handler.removeCallbacks(virtTick);
-        handler.postDelayed(virtTick, 1000);
     }
 
     /** Two short lines for the glasses, spoken prompts once; the trip ends a minute after arrival. */
@@ -779,7 +758,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     @Override
                     public void run() {
                         endTrip("arrived");
-                        if (virt) endVirtual("transport trip arrived");
                     }
                 });
             }
@@ -823,22 +801,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         });
     }
 
-    // ---- a trip from another start ("от … до …"): virtual position for OsmAnd and glasses --
+    // ---- a named start far away ("от … до …", «Откуда»): a still preview, never a run ------
 
     private volatile long pendingStartAt;
     private volatile double pendingStartLat, pendingStartLon;
     private volatile String pendingStartName;
-    private volatile long osmFarAt;
-    private volatile boolean virt;
-    private volatile String virtName = "";
-    private volatile double virtLat, virtLon;
-    private double[] virtLine;
-    private double virtAlong;
-    private long virtAt, virtTickAt, virtArrivedAt;
-    private float virtSpeed;
-    private static final long VIRT_HOLD_MS = 20000;
-    /** Run speeds along the line, about three times real speed (to look the route through). */
-    private static final float RUN_FOOT = 4f, RUN_BIKE = 10f, RUN_CAR = 25f;
+    /** A preview is on the glasses: our line only; the map work leaves it alone until closed. */
+    private volatile boolean previewActive;
 
     /**
      * "от X до Y" (optionally with a city: "баку из аэропорта до гостиницы ибис"): X becomes the
@@ -873,170 +842,68 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         return b;
     }
 
-    /** Puts OsmAnd and the glasses at the start; after the route is set, runs along its line. */
-    /** False if OsmAnd refused the position (its «Система» permission for the bridge is off). */
-    private boolean beginVirtual(double lat, double lon, String name, String profile) {
-        virt = true;
-        virtName = name == null ? "" : name;
-        virtLat = lat;
-        virtLon = lon;
-        virtLine = null;
-        virtAlong = 0;
-        virtArrivedAt = 0;
-        virtAt = System.currentTimeMillis();
-        virtTickAt = virtAt;
-        virtSpeed = NavKeys.PROFILE_CAR.equals(profile) ? RUN_CAR : NavKeys.PROFILE_BIKE.equals(profile) ? RUN_BIKE : RUN_FOOT;
-        virtNoOsm = false;
-        boolean osmOk = OsmAndLink.STATE_OK.equals(osmand.state()) && osmand.setLocation(lat, lon, 0, -1, VIRT_HOLD_MS);
-        android.util.Log.i("NavRoute", "setLocation accepted by OsmAnd: " + osmOk);
-        if (!osmOk) virtNoOsm = true; // preview on the glasses only; OsmAnd stays where it is
-        setPosition(lat, lon, virtAt, -1);
-        android.util.Log.i("NavRoute", "trip from «" + virtName + "» begins");
-        handler.removeCallbacks(virtTick);
-        handler.postDelayed(virtTick, 1000);
-        return osmOk;
-    }
-
-    /** OsmAnd refused the start: no OsmAnd route; our own line runs on the glasses alone. */
-    private volatile boolean virtNoOsm;
-
-    private void startPreview(final String req, final double dLat, final double dLon, String profile) {
+    /**
+     * A named start far away (or no GPS fix): the route from it as a still picture on the glasses
+     * («Просмотр»: overview, length, time). OsmAnd gets nothing; the position stays the real one.
+     */
+    private void startPreview(final String req, final double sLat, final double sLon, final String sName,
+                              final double dLat, final double dLon, final String dName, String profile, final boolean noFix) {
         final String rp = NavKeys.PROFILE_CAR.equals(profile) ? "car" : NavKeys.PROFILE_BIKE.equals(profile) ? "bike" : "foot";
-        statusGuidance = "просмотр без OsmAnd";
+        statusGuidance = "просмотр маршрута";
         mapHandler.post(new Runnable() {
             @Override
             public void run() {
-                double[] r = withStart(routeFetcher.fetch(rp, virtLat, virtLon, dLat, dLon, -1, -1, 0, -1, 0), virtLat, virtLon);
-                android.util.Log.i("NavRoute", "preview line " + rp + ": " + (r == null ? "failed" : Math.round(routeFetcher.lastLength) + " m"));
+                double[] r = withStart(routeFetcher.fetch(rp, sLat, sLon, dLat, dLon, -1, -1, 0, -1, 0), sLat, sLon);
+                double len = routeFetcher.lastLength;
+                android.util.Log.i("NavRoute", "preview line " + rp + ": " + (r == null ? "failed" : Math.round(len) + " m"));
                 if (r == null) {
-                    endVirtual("preview line failed");
-                    goResult(req, false, "Нет линии маршрута (нужен интернет). Просмотр не начат");
+                    goResult(req, false, "Нет линии маршрута (нужен интернет). Просмотр не показан");
                     return;
                 }
-                route = r;
-                routeAt = System.currentTimeMillis();
-                routeDestLat = dLat;
-                routeDestLon = dLon;
-                routeSent = sendRoute(r, dLat, dLon, true);
-                routeAgreeSent = true;
-                goResult(req, true, "Только просмотр на очках: OsmAnd не дал задать начало. "
-                        + "Для прогона с OsmAnd: OsmAnd → Меню → Плагины → «Мост навигации» → включить «Система»");
+                double sp = "car".equals(rp) ? 11 : "bike".equals(rp) ? 4 : 1.3;
+                String text = (noFix ? "Нет GPS, поэтому только просмотр. " : "Вы далеко от начала: только просмотр. ")
+                        + "От «" + sName + "» до «" + dName + "»: " + Fmt.distance((int) Math.round(len))
+                        + ", ~" + Fmt.duration((int) Math.round(len / sp)) + ". Нажмите, чтобы закрыть";
+                showPreview(req, r, sLat, sLon, dLat, dLon, text);
             }
         });
     }
 
-    void endVirtual(String why) {
-        endVirtual(why, true);
+    /** Sends a preview line and its text; map thread. */
+    private void showPreview(String req, double[] line, double sLat, double sLon, double dLat, double dLon, String text) {
+        previewActive = true;
+        route = line;
+        routeAt = System.currentTimeMillis();
+        routeDestLat = dLat;
+        routeDestLon = dLon;
+        routeSent = sendRoute(line, dLat, dLon, true);
+        routeAgreeSent = true;
+        glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, true).put(NavKeys.TEXT, text)
+                .put(NavKeys.REQUEST, req).put(NavKeys.PREVIEW, true)
+                .put(NavKeys.LAT, Geo.e6(sLat)).put(NavKeys.LON, Geo.e6(sLon)));
+        statusGuidance = "очки: просмотр";
+        android.util.Log.i("NavRoute", "preview shown: " + text);
     }
 
-    /** When the run ended; OsmAnd may keep the run's position up to VIRT_HOLD_MS after it. */
-    private volatile long virtEndedAt;
-    /** Destination of the OsmAnd route the run started (NaN = none): only that one is stopped. */
-    private volatile double virtOsmLat = Double.NaN, virtOsmLon = Double.NaN;
-
-    /**
-     * Ends the run. {@code stopOsm}: also stop the OsmAnd route the run started (else OsmAnd
-     * re-routes from the real position, 12-28: Aktau → Ibis 386 km), remove its track and clear
-     * the glasses; a route he started himself in OsmAnd (another destination) is left alone.
-     */
-    void endVirtual(String why, boolean stopOsm) {
-        if (!virt) return;
-        virt = false;
-        virtEndedAt = System.currentTimeMillis();
-        double oLat = virtOsmLat, oLon = virtOsmLon;
-        virtOsmLat = Double.NaN;
-        virtOsmLon = Double.NaN;
-        boolean ours = !Double.isNaN(oLat) && !Double.isNaN(destLat) && Geo.distance(oLat, oLon, destLat, destLon) < 300;
-        if (stopOsm && ours) {
-            android.util.Log.i("NavRoute", "run ended: stopping the OsmAnd route it started");
-            endRouteForTransit(); // stops OsmAnd navigation, drops the shared track and the glasses route
-        }
-        if (trip != null) {
-            trip = null; // a trip from a far start makes no sense from here
-            virtNoOsm = true; // so the trip line is cleared below
-        }
-        handler.removeCallbacks(virtTick);
-        if (virtNoOsm) {
-            virtNoOsm = false;
-            route = null;
-            routeDestLat = Double.NaN;
-            routeDestLon = Double.NaN;
-            glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // the preview line goes too
-        }
-        android.util.Log.i("NavRoute", "trip from «" + virtName + "» ended: " + why
-                + " (OsmAnd takes the GPS again within " + VIRT_HOLD_MS / 1000 + " s)");
-        Location real = lastLocation;
-        if (real != null) {
-            setPosition(real.getLatitude(), real.getLongitude(), System.currentTimeMillis(), -1);
-            // give OsmAnd the real position back at once instead of after its 20 s hold
-            if (OsmAndLink.STATE_OK.equals(osmand.state())) osmand.setLocation(real.getLatitude(), real.getLongitude(), 0, -1, 1000);
-        }
-        if (mapHandler != null) {
-            mapHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    mapWork(); // the map of the real place now, not on the next 5 s tick
-                }
-            });
-        }
-    }
-
-    boolean isVirtual() {
-        return virt;
-    }
-
-    String virtualName() {
-        return virtName;
-    }
-
-    private final Runnable virtTick = new Runnable() {
-        @Override
-        public void run() {
-            if (!virt) return;
-            long now = System.currentTimeMillis();
-            double dt = Math.min(3, (now - virtTickAt) / 1000.0);
-            virtTickAt = now;
-            double[] line = route;
-            float speed = 0;
-            float brg = -1;
-            double lat = virtLat, lon = virtLon;
-            // start moving once a line is there and OsmAnd had a few seconds to build its route
-            if (line != null && line.length >= 4 && now - virtAt > 12000) {
-                if (line != virtLine) {
-                    virtAlong = virtLine == null ? 0 : kz.rokid.navshared.Polyline.project(line, virtLat, virtLon);
-                    virtLine = line;
-                }
-                double len = kz.rokid.navshared.Polyline.length(line);
-                float v = virtSpeed;
-                kz.rokid.navshared.TransitTrip tt = trip;
-                if (tt != null) v = tt.phase == kz.rokid.navshared.TransitTrip.RIDE
-                        ? (tt.line().metro() ? 25f : 12f) : RUN_FOOT;
-                if (virtAlong < len) {
-                    virtAlong = Math.min(len, virtAlong + v * dt);
-                    speed = v;
-                } else if (virtArrivedAt == 0) {
-                    virtArrivedAt = now;
-                    android.util.Log.i("NavRoute", "trip run reached the end of the line");
-                }
-                double[] p = kz.rokid.navshared.Polyline.pointAt(line, virtAlong);
-                lat = p[0];
-                lon = p[1];
-                brg = (float) p[2];
-                virtLat = lat;
-                virtLon = lon;
+    /** The glasses closed the preview: back to the real route (if OsmAnd has one). */
+    private void endPreview() {
+        if (!previewActive) return;
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                previewActive = false;
+                route = null;
+                routeDestLat = Double.NaN;
+                routeDestLon = Double.NaN;
+                routeSent = false;
+                glasses.send(new NavMessage(NavMessage.TYPE_ROUTE)); // the preview line goes
+                android.util.Log.i("NavRoute", "preview closed");
+                mapWork();
             }
-            if (!virtNoOsm) osmand.setLocation(lat, lon, speed, brg, VIRT_HOLD_MS);
-            else guidance.clear(); // OsmAnd's turns belong to the real place, not to the preview
-            setPosition(lat, lon, now, brg >= 0 && speed > 0 ? Math.round(brg) % 360 : -1);
-            guidance.onSpeed(now, speed);
-            statusGuidance = "прогон от «" + virtName + "»" + (virtArrivedAt > 0 ? ": конец линии" : speed > 0
-                    ? ": " + Math.round(virtAlong) + " м" : ": ждём маршрут");
-            handler.postDelayed(this, 1000);
-        }
-    };
+        });
+    }
 
     private void goResult(String req, boolean ok, String text) {
-        if (!ok && virt) endVirtual("route start failed"); // never leave the glasses at the far start
         statusGuidance = "очки: " + text;
         glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text)
                 .put(NavKeys.REQUEST, req));
@@ -1102,24 +969,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     destLon = Double.NaN;
                 }
                 Parcelable last = info.getParcelable("lastKnownLocation");
-                if (last instanceof ALatLon && !virt) {
-                    double oLat = ((ALatLon) last).getLatitude();
-                    double oLon = ((ALatLon) last).getLongitude();
-                    Location real = lastLocation;
-                    boolean far = real != null && now - real.getTime() < 120000
-                            && now - virtEndedAt > VIRT_HOLD_MS + 5000 // OsmAnd still holds the run's position
-                            && Geo.distance(oLat, oLon, real.getLatitude(), real.getLongitude()) > 2000;
-                    if (far) {
-                        // OsmAnd is somewhere else (its own simulation): follow OsmAnd, not the GPS
-                        if (now - osmFarAt > 10000) {
-                            android.util.Log.i("NavRoute", "OsmAnd position " + Math.round(Geo.distance(oLat, oLon,
-                                    real.getLatitude(), real.getLongitude())) + " m from GPS: following OsmAnd");
-                        }
-                        osmFarAt = now;
-                        setPosition(oLat, oLon, now, -1);
-                    } else if (Double.isNaN(posLat) || now - posAt > 5000) {
-                        setPosition(oLat, oLon, now, -1);
-                    }
+                if (last instanceof ALatLon && (Double.isNaN(posLat) || now - posAt > 5000)) {
+                    // only when the phone has no GPS of its own for a while; never overrides it
+                    setPosition(((ALatLon) last).getLatitude(), ((ALatLon) last).getLongitude(), now, -1);
                 }
                 Bundle turn = info.getBundle("turnInfo");
                 if (turn != null) {
@@ -1138,9 +990,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                         int after = turn.getInt("after_nextturn_distance", -1);
                         if (after > dist && dist >= 0) nextDist = after - dist;
                     }
-                    if (virt && virtNoOsm) {
-                        // preview without OsmAnd: its turns and distances belong to the real place
-                    } else guidance.onAppInfo(now, dist, tt[0], tt[1], street,
+                    guidance.onAppInfo(now, dist, tt[0], tt[1], street,
                             info.getInt("leftDistance"), info.getInt("leftTime"), nextTurn, nextDist);
                     statusGuidance = dist >= 0
                             ? Fmt.distance(dist) + " " + Maneuver.text(tt[0], tt[1])
@@ -1168,7 +1018,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         long now = System.currentTimeMillis();
         lastCallbackAt = now;
         if (guidance.hasFreshAppInfo(now)) return; // polled data is more complete
-        if (virt && virtNoOsm) return; // preview: OsmAnd's turns are for the real place
         String street = info.containsKey("streetName") ? info.getString("streetName", "") : null;
         Integer leftDist = info.containsKey("leftDistance") ? Integer.valueOf(info.getInt("leftDistance")) : null;
         Integer leftTime = info.containsKey("leftTime") ? Integer.valueOf(info.getInt("leftTime")) : null;
@@ -1183,7 +1032,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     @Override
     public void onVoice(ArrayList<String> commands, ArrayList<String> played) {
-        if (virt && virtNoOsm) return;
         guidance.onVoice(System.currentTimeMillis(), commands, played);
         sendNow();
     }
@@ -1237,6 +1085,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                             here == null ? 0 : here.getLongitude()));
                 }
             });
+        } else if (NavMessage.TYPE_END_PREVIEW.equals(type)) {
+            endPreview();
         } else if (NavMessage.TYPE_TRANSIT_GO.equals(type)) {
             handler.post(new Runnable() {
                 @Override
@@ -1386,13 +1236,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     private Location bestLocation() {
-        if ((virt || System.currentTimeMillis() - osmFarAt < 5000) && !Double.isNaN(posLat)) {
-            Location v = new Location("virtual");
-            v.setLatitude(posLat);
-            v.setLongitude(posLon);
-            v.setTime(System.currentTimeMillis());
-            return v;
-        }
         if (lastLocation != null && System.currentTimeMillis() - lastLocation.getTime() < 120000) return lastLocation;
         if (lm == null) return lastLocation;
         Location best = lastLocation;
@@ -1414,8 +1257,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onLocationChanged(Location location) {
         lastLocation = location;
         long now = System.currentTimeMillis();
-        // a trip from another start, or OsmAnd simulating elsewhere: the real GPS must not pull back
-        if (virt || now - osmFarAt < 5000) return;
         if (location.hasSpeed()) guidance.onSpeed(now, location.getSpeed());
         int brg = location.hasBearing() && location.hasSpeed() && location.getSpeed() > 0.8f
                 ? Math.round(location.getBearing()) % 360 : -1;
@@ -1491,8 +1332,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             if (route != null) backgroundFor(route, routeDestLat, routeDestLon);
             return;
         }
-        if (virt && virtNoOsm) {
-            // preview without OsmAnd: our line only, OsmAnd's destination does not count
+        if (previewActive) {
+            // still preview of a far start: our line only, OsmAnd's destination does not count
             if (route != null && !routeSent) {
                 routeSent = sendRoute(route, routeDestLat, routeDestLon, true);
                 routeAgreeSent = true;
@@ -1728,12 +1569,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (Double.isNaN(dLat)) return;
         double fLat = !Double.isNaN(posLat) ? posLat : from != null ? from.getLatitude() : Double.NaN;
         double fLon = !Double.isNaN(posLat) ? posLon : from != null ? from.getLongitude() : Double.NaN;
-        if (virt) {
-            // a trip from another start: every line (first, queued, renewed) starts at the
-            // virtual position, never at the phone's GPS
-            fLat = virtLat;
-            fLon = virtLon;
-        }
         if (Double.isNaN(fLat)) return;
         int want = -1, tDist = -1, tSide = 0, t2Dist = -1, t2Side = 0;
         if (fresh) {
@@ -1759,7 +1594,6 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     + tSide + " at " + tDist + " m" : "not seen, taking the shortest"));
         }
         double[] r = routeFetcher.fetch(rp, fLat, fLon, dLat, dLon, want, tDist, tSide, t2Dist, t2Side);
-        if (virt) r = withStart(r, fLat, fLon); // a run starts at the chosen point, not at the road
         android.util.Log.i("NavRoute", "shared route " + rp + (r == null ? " fetch failed: OsmAnd keeps its own"
                 : " " + Math.round(routeFetcher.lastLength) + " m"));
         if (gen != routeGen) {

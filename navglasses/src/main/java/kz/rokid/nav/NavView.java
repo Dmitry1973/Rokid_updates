@@ -42,6 +42,10 @@ final class NavView extends View {
     NavMessage last;
     long lastAt;
     boolean menuOpen;
+    /** Still preview of a route from a far start (nothing guided); closes with a tap. */
+    boolean previewOn;
+    double previewLat, previewLon;
+    String previewText = "";
     /** Kept for the whole process: coming back to the app shows map and route at once. */
     private static final MapStore SHARED_STORE = new MapStore();
     final MapStore store = SHARED_STORE;
@@ -104,7 +108,13 @@ final class NavView extends View {
 
         String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : bike ? "НА ВЕЛОСИПЕДЕ" : "ПЕШКОМ")
                 + (modeAuto ? " · OsmAnd" : "");
-        if (!menu && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
+        boolean preview = previewOn && !menu && (voice == null || !voice.isOpen());
+        if (preview) {
+            renderer.viewBottom = getHeight() / s;
+            renderer.startLabel = "старт";
+            renderer.drawOverview(c, store, previewLat, previewLon, MAP_TOP, -1);
+            renderer.startLabel = "я";
+        } else if (!menu && (voice == null || !voice.isOpen()) && linked && last != null && mapView != MapRenderer.VIEW_OFF && last.has(NavKeys.LAT)
                 && !last.getBool(NavKeys.ARRIVED)) {
             int heading = fusion.heading(rotateMode, now);
             if (store.newDestAt > overviewSeenAt) { // new destination: show the whole route first
@@ -140,6 +150,8 @@ final class NavView extends View {
             drawVoice(c);
         } else if (menu) {
             drawMenu(c);
+        } else if (preview) {
+            drawPreviewText(c);
         } else if (linked && last == null) {
             header(c, modeName, "");
             big(c, "Телефон найден", 120);
@@ -160,29 +172,29 @@ final class NavView extends View {
                 drawTransit(c, stale);
             } else if (last.getBool(NavKeys.ARRIVED)) {
                 header(c, modeName, "");
-                big(c, "Вы на месте", 130);
-                speedLine(c, 200);
+                big(c, "Вы на месте", 86);
+                speedLine(c, 150);
             } else if (!last.getBool(NavKeys.ACTIVE)) {
                 header(c, modeName, stale ? "нет данных" : "");
                 if ("none".equals(osm)) {
-                    big(c, "Нет OsmAnd", 120);
-                    line(c, "Установите OsmAnd+ на телефон", 175, 24, DIM, false);
+                    big(c, "Нет OsmAnd", 84);
+                    line(c, "Установите OsmAnd+ на телефон", 120, 22, DIM, false);
                 } else if ("off".equals(osm)) {
-                    big(c, "OsmAnd закрыт", 120);
-                    line(c, "Разрешите «Мост навигации»:", 175, 24, DIM, false);
-                    line(c, "OsmAnd → Меню → Плагины", 207, 24, DIM, false);
+                    big(c, "OsmAnd закрыт", 84);
+                    line(c, "Разрешите «Мост навигации»:", 120, 22, DIM, false);
+                    line(c, "OsmAnd → Меню → Плагины", 148, 22, DIM, false);
                 } else if ("noloc".equals(osm)) {
-                    big(c, "Нет доступа", 120);
-                    line(c, "OsmAnd → Меню → Плагины →", 175, 24, DIM, false);
-                    line(c, "«Мост навигации» → «Моя позиция»", 207, 24, DIM, false);
+                    big(c, "Нет доступа", 84);
+                    line(c, "OsmAnd → Меню → Плагины →", 120, 22, DIM, false);
+                    line(c, "«Мост навигации» → «Моя позиция»", 148, 22, DIM, false);
                 } else if ("wait".equals(osm)) {
-                    big(c, "Жду OsmAnd…", 120);
+                    big(c, "Жду OsmAnd…", 84);
                 } else {
-                    big(c, "Маршрута нет", 120);
-                    line(c, "Постройте маршрут в OsmAnd", 175, 24, DIM, false);
-                    line(c, "и нажмите «Старт»", 207, 24, DIM, false);
+                    big(c, "Маршрута нет", 84);
+                    line(c, "Постройте маршрут в OsmAnd", 120, 22, DIM, false);
+                    line(c, "и нажмите «Старт»", 148, 22, DIM, false);
                 }
-                speedLine(c, 270);
+                speedLine(c, 182);
             } else {
                 drawGuidance(c, modeName, stale);
             }
@@ -292,6 +304,23 @@ final class NavView extends View {
             text.setTypeface(normal);
             text.setTextSize(fit(t2, 24, 448, normal));
             c.drawText(t2, 16, 120, text);
+        }
+    }
+
+    /** «ПРОСМОТР» and the route's text above the overview (wrapped, up to the map top). */
+    private void drawPreviewText(Canvas c) {
+        text.setTypeface(bold);
+        text.setTextSize(20);
+        text.setColor(GREEN);
+        c.drawText("ПРОСМОТР · ничего не ведётся", 16, 24, text);
+        text.setTypeface(normal);
+        text.setColor(GREEN);
+        float y = 54;
+        for (String l : breakLines(previewText, 20, 448, normal)) {
+            if (y > MAP_TOP - 6) break;
+            text.setTextSize(20);
+            c.drawText(l, 16, y, text);
+            y += 26;
         }
     }
 

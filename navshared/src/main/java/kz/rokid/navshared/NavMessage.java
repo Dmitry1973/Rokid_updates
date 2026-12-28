@@ -60,6 +60,9 @@ public final class NavMessage {
     /** Glasses to phone: start transport choice "i" (-1 = Google Maps on the phone). */
     public static final String TYPE_TRANSIT_GO = "tg";
 
+    /** Glasses to phone: the still preview of a far start was closed (tap). */
+    public static final String TYPE_END_PREVIEW = "re";
+
     public static final int VERSION = 3;
 
     private final Map<String, String> fields = new LinkedHashMap<String, String>();

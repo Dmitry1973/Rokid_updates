@@ -1,5 +1,24 @@
 # Changelog
 
+## Navigation 0.7.6 + Nav bridge 0.6.5 (2026-12-28)
+
+- The trip run is gone: no virtual position, no OsmAnd setLocation, no «Закончить прогон».
+  Real GPS is never overridden and no trip state survives an update.
+- «Откуда» stays (default: my location). A named start within 2 km of a fresh GPS fix is
+  ordinary navigation; a far start (or no fix) is a preview on the glasses only: whole-route
+  overview, length, time and, for transit, the lines and changes, labelled «ПРОСМОТР»; OsmAnd
+  gets nothing; a tap closes it (navshared RunRule).
+- Baku transit lines ship inside the bridge (res/raw/transit_baku, 399 lines from two Overpass
+  answers of 2026-12-28, merged by relation id), so no download is needed. The button is now
+  «Обновить линии Баку»; a failed update keeps the old data. The screen shows the data date and
+  «© участники OpenStreetMap, ODbL». A missing cell no longer blocks planning with the others.
+- Overpass errors are logged per server (HTTP code, no answer, no internet) and shown.
+- Offline areas: failed blocks are retried by themselves (pauses 1, 2, 5, 10, 15 min) until the
+  area is complete or stopped; the screen shows how many km² are missing.
+- Overpass servers: overpass.private.coffee first, overpass-api.de last.
+- Glasses: with no route, the hint and speed lines moved above the map's top edge.
+- Rollback pair: 0.6.11 / 0.5.28 as versionCode 53 / 54.
+
 ## Navigation 0.7.5 + Nav bridge 0.6.4 (2026-12-28)
 - Ending a trip run (phone button, failed start, arrival) also stops the OsmAnd route the run
   started, removes its track and clears the glasses route; OsmAnd had re-routed from Aktau to

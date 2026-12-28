@@ -52,8 +52,9 @@ final class MapFetcher {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String[] SERVERS = {
-            "https://overpass-api.de/api/interpreter",
+            "https://overpass.private.coffee/api/interpreter", // allows any project
             "https://overpass.kumi.systems/api/interpreter",
+            "https://overpass-api.de/api/interpreter", // discourages read-only apps: last resort
     };
 
     /** A region for the glasses: origin and features in local meters around it. */
@@ -252,7 +253,9 @@ final class MapFetcher {
                 + "way[\"highway\"](" + bbox + ");"
                 + "way[\"building\"](" + bbox + ");"
                 + ");out tags geom;";
-        for (int attempt = 0; attempt < 3; attempt++) {
+        StringBuilder err = new StringBuilder();
+        for (int attempt = 0; attempt < 2; attempt++) { // the area download retries whole rounds itself
+            err.setLength(0);
             for (String server : SERVERS) {
                 HttpURLConnection c = null;
                 try {
@@ -267,17 +270,28 @@ final class MapFetcher {
                     os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
                     os.close();
                     int code = c.getResponseCode();
-                    if (code == 200) return readAll(c.getInputStream());
+                    if (code == 200) {
+                        lastError = "";
+                        return readAll(c.getInputStream());
+                    }
+                    if (err.length() > 0) err.append("; ");
+                    err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": HTTP ").append(code);
+                    android.util.Log.i("NavMap", "tiles: " + server + " HTTP " + code + ", attempt " + (attempt + 1));
                     status = "сервер карты ответил " + code;
                     if (code == 429 || code == 504) sleep(20000); // busy: back off
                 } catch (IOException e) {
+                    android.util.Log.i("NavMap", "tiles: " + server + " " + e + ", attempt " + (attempt + 1));
                     status = "нет интернета для карты";
+                    if (err.length() > 0) err.append("; ");
+                    err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": ").append(e instanceof java.net.SocketTimeoutException
+                            ? "нет ответа" : e instanceof java.net.UnknownHostException ? "нет интернета" : e.getClass().getSimpleName());
                 } finally {
                     if (c != null) c.disconnect();
                 }
             }
             sleep(5000);
         }
+        lastError = err.toString();
         return null;
     }
 
@@ -313,8 +327,14 @@ final class MapFetcher {
         return query(q, 25000);
     }
 
+    /** What the last {@link #query} got from each server (for the screen and the log). */
+    static volatile String lastError = "";
+
     static String query(String q, int readTimeoutMs) {
+        StringBuilder err = new StringBuilder();
         for (String server : SERVERS) {
+            String host = server.replaceAll("^https?://([^/]+).*$", "$1");
+            long t0 = System.currentTimeMillis();
             HttpURLConnection c = null;
             try {
                 c = (HttpURLConnection) new URL(server).openConnection();
@@ -327,13 +347,26 @@ final class MapFetcher {
                 OutputStream os = c.getOutputStream();
                 os.write(("data=" + URLEncoder.encode(q, "UTF-8")).getBytes(UTF8));
                 os.close();
-                if (c.getResponseCode() == 200) return readAll(c.getInputStream());
-            } catch (IOException ignored) {
+                int code = c.getResponseCode();
+                if (code == 200) {
+                    lastError = "";
+                    return readAll(c.getInputStream());
+                }
+                String e = host + ": HTTP " + code + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
+                android.util.Log.i("NavMap", "overpass " + e);
+                err.append(err.length() > 0 ? "; " : "").append(e);
+            } catch (IOException ex) {
                 // next server
+                String e = host + ": " + (ex instanceof java.net.SocketTimeoutException ? "нет ответа"
+                        : ex instanceof java.net.UnknownHostException ? "нет интернета" : ex.getClass().getSimpleName())
+                        + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
+                android.util.Log.i("NavMap", "overpass " + e + " (" + ex + ")");
+                err.append(err.length() > 0 ? "; " : "").append(e);
             } finally {
                 if (c != null) c.disconnect();
             }
         }
+        lastError = err.toString();
         return null;
     }
 

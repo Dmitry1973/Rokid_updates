@@ -72,42 +72,54 @@ final class AreaDownloader {
         // register first (incomplete) so its tiles are pinned while downloading
         store.put(new AreaStore.Area(areaId, name, lat, lon, radiusKm, created, ids, false));
 
-        // group missing tiles into BLOCK×BLOCK requests
-        Set<String> done = new HashSet<String>();
+        // group missing tiles into BLOCK×BLOCK requests; failed blocks are retried by themselves
+        // with growing pauses until the area is complete or the user stops it
         int total = ids.size();
-        int ok = 0;
-        int failed = 0;
-        for (long[] t : tiles) {
-            if (cancel) break;
-            String id = MapFetcher.tileId(t[0], t[1]);
-            if (done.contains(id)) continue;
-            if (fetcher.hasTile(id)) {
-                done.add(id);
-                ok++;
-                continue;
-            }
-            // block anchored at this tile; it may stick out of the area a little, which is fine
-            long a = t[0];
-            long b = t[1];
-            status = "«" + name + "»: " + done.size() + " из " + total + " км²…";
-            boolean got = fetcher.downloadTiles(a, b, MapFetcher.BLOCK, null);
-            for (long i = a; i < a + MapFetcher.BLOCK; i++) {
-                for (long j = b; j < b + MapFetcher.BLOCK; j++) {
-                    String bid = MapFetcher.tileId(i, j);
-                    if (ids.contains(bid) && !done.contains(bid)) {
-                        done.add(bid);
-                        if (got) ok++;
-                        else failed++;
+        Set<String> want = new HashSet<String>(ids);
+        long[] pauses = {60000, 120000, 300000, 600000, 900000};
+        int round = 0;
+        int missing = total;
+        while (!cancel) {
+            Set<String> done = new HashSet<String>();
+            missing = 0;
+            for (String id : ids) if (!fetcher.hasTile(id)) missing++;
+            if (missing == 0) break;
+            int failed = 0;
+            for (long[] t : tiles) {
+                if (cancel) break;
+                String id = MapFetcher.tileId(t[0], t[1]);
+                if (done.contains(id) || fetcher.hasTile(id)) continue;
+                long a = t[0];
+                long b = t[1];
+                status = "«" + name + "»: " + (total - missing) + " из " + total + " км², не хватает " + missing
+                        + (round > 0 ? " (докачка, попытка " + (round + 1) + ")" : "") + "…";
+                boolean got = fetcher.downloadTiles(a, b, MapFetcher.BLOCK, null);
+                for (long i = a; i < a + MapFetcher.BLOCK; i++) {
+                    for (long j = b; j < b + MapFetcher.BLOCK; j++) {
+                        String bid = MapFetcher.tileId(i, j);
+                        if (want.contains(bid) && done.add(bid)) {
+                            if (got) missing--;
+                            else failed++;
+                        }
                     }
                 }
+                MapFetcher.sleep(1500); // be gentle with the public Overpass servers
             }
-            MapFetcher.sleep(1500); // be gentle with the public Overpass server
+            if (cancel || failed == 0) continue; // re-count at the top
+            long pause = pauses[Math.min(round, pauses.length - 1)];
+            round++;
+            String err = MapFetcher.lastError.length() > 0 ? MapFetcher.lastError : "серверы не ответили";
+            android.util.Log.i("NavMap", "area " + name + ": " + failed + " km² missing after round " + round + " (" + err + "), retry in " + pause / 1000 + " s");
+            for (long w = 0; w < pause && !cancel; w += 5000) {
+                status = "«" + name + "»: есть " + (total - failed) + " из " + total + " км², не хватает " + failed
+                        + ". " + err + ". Повторю сам через " + Math.max(1, (pause - w + 59999) / 60000) + " мин";
+                MapFetcher.sleep(5000);
+            }
         }
-        boolean complete = !cancel && failed == 0;
+        boolean complete = !cancel && missing == 0;
         store.put(new AreaStore.Area(areaId, name, lat, lon, radiusKm, created, ids, complete));
-        if (cancel) status = "«" + name + "»: остановлено, " + ok + " из " + total + " км² (можно докачать)";
-        else if (failed > 0) status = "«" + name + "»: " + ok + " из " + total + " км², " + failed + " не скачалось (повторите)";
-        else status = "«" + name + "» сохранён: " + total + " км²";
+        if (complete) status = "«" + name + "» сохранён: " + total + " км²";
+        else status = "«" + name + "»: остановлено, есть " + (total - missing) + " из " + total + " км² (можно докачать)";
         busy = false;
     }
 }

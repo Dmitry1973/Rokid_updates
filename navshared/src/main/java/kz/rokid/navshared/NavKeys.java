@@ -65,6 +65,8 @@ public final class NavKeys {
     public static final String INDEX = "ix";
     /** In "go" with the transit profile: plan own trips; absent = Google Maps (as before 0.7). */
     public static final String OWN_TRANSIT = "ot";
+    /** In "gr": the route is only a still preview of a far start (with its start in "la"/"lo"). */
+    public static final String PREVIEW = "pv";
 
     public static String optionLabel(int i) {
         return "ol" + i;

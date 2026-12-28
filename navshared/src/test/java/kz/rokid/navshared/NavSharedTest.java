@@ -736,4 +736,19 @@ public class NavSharedTest {
         float me = MapLayout.meRow(top, MapLayout.bottom(640));
         assertTrue("near y 500: " + me, me > 490 && me < 510); // was 585 of 640, not visible
     }
+
+    @Test
+    public void namedStartNearIsHereFarOrNoFixIsOnlyAPreview() {
+        long now = 1000000000L;
+        double gyd = 40.4728, gydLon = 50.0491;
+        // sitting at the airport (terminal ~1 km from the geocoded point): an ordinary route from GPS
+        assertEquals(RunRule.HERE, RunRule.decide(gyd, gydLon, 40.4645, 50.0525, now - 3000, now));
+        // at home in Aktau: far, preview only
+        assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, 43.65, 51.17, now - 3000, now));
+        // just over 2 km: far
+        assertEquals(RunRule.FAR, RunRule.decide(gyd, gydLon, gyd + 2100 / 111320.0, gydLon, now - 3000, now));
+        // no fix, or a stale one: never guessed as "here"
+        assertEquals(RunRule.NO_FIX, RunRule.decide(gyd, gydLon, Double.NaN, Double.NaN, 0, now));
+        assertEquals(RunRule.NO_FIX, RunRule.decide(gyd, gydLon, 40.4645, 50.0525, now - 10 * 60000, now));
+    }
 }

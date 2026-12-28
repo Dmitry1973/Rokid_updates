@@ -83,6 +83,8 @@ final class MapRenderer {
     private float meY;
     /** Lowest visible row of the map in layout pixels (set by the view from its real height). */
     float viewBottom = 640;
+    /** Overview label of the start point: «я», or «старт» in a preview of a far start. */
+    String startLabel = "я";
 
     MapRenderer() {
         line.setStyle(Paint.Style.STROKE);
@@ -563,7 +565,7 @@ final class MapRenderer {
         drawFlag(c, fx, fy);
         text.setColor(GREEN);
         text.setTextSize(19);
-        c.drawText("я", mx + 12, Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
+        c.drawText(startLabel, mx + 12, Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
         // label on a black patch above the flag, on the side away from where the line arrives
         float lw = text.measureText("цель");
         float ax = fx, ay = fy;

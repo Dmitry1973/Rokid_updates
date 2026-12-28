@@ -101,25 +101,16 @@ public class MainActivity extends Activity {
         });
         root.addView(auto);
 
-        Button endTrip = new Button(this);
-        endTrip.setText("Закончить прогон «от … до …» (вернуть GPS)");
-        endTrip.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startService(new Intent(MainActivity.this, BridgeService.class).setAction(BridgeService.ACTION_END_TRIP));
-            }
-        });
-        root.addView(endTrip);
 
         // public transport lines (OSM) live on the phone only; show their size, allow deleting
         transitInfo = label("");
         root.addView(transitInfo);
         transitGet = new Button(this);
-        transitGet.setText("Скачать линии Баку (автобусы, метро; ~10 МБ трафика)");
+        transitGet.setText("Обновить линии Баку из OSM (~10 МБ трафика, лучше по Wi-Fi)");
         transitGet.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                TransitData.downloadBaku(MainActivity.this);
+                TransitData.updateBaku(MainActivity.this);
                 renderTransit();
             }
         });
@@ -232,10 +223,11 @@ public class MainActivity extends Activity {
         long b = TransitData.bytes(this);
         String st = TransitData.status;
         transitGet.setEnabled(!TransitData.busy);
-        transitGet.setText(TransitData.busy ? "Скачиваю линии Баку…" : "Скачать линии Баку (автобусы, метро; ~10 МБ трафика)");
+        transitGet.setText(TransitData.busy ? "Обновляю линии Баку…" : "Обновить линии Баку из OSM (~10 МБ трафика, лучше по Wi-Fi)");
         delTransitButton.setVisibility(b > 0 && !TransitData.busy ? View.VISIBLE : View.GONE);
         transitInfo.setText("Транспорт (линии OSM, только на телефоне): "
                 + (b == 0 ? "нет данных" : b < 1024 * 1024 ? (b + 1023) / 1024 + " КБ" : String.format(java.util.Locale.US, "%.1f МБ", b / 1048576.0))
+                + "\n" + TransitData.dataInfo(this)
                 + (st.length() > 0 ? "\n" + st : ""));
     }
 

@@ -296,6 +296,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     /** OK opens the menu; in the menu it changes the selected setting (the menu stays open). */
     private void onOk() {
         long now = System.currentTimeMillis();
+        if (view.previewOn && !view.menuOpen && !voice.isOpen()) {
+            closePreview();
+            return;
+        }
         if (now < view.overviewUntil && !view.menuOpen && !voice.isOpen()) {
             view.overviewUntil = 0;
             view.invalidate();
@@ -426,6 +430,23 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     @Override
     public boolean ownTransit() {
         return prefs.getBoolean("ownTransit", true);
+    }
+
+    @Override
+    public void voicePreview(double startLat, double startLon, String text) {
+        view.previewLat = startLat;
+        view.previewLon = startLon;
+        view.previewText = text;
+        view.previewOn = true;
+        view.overviewUntil = 0;
+        view.invalidate();
+    }
+
+    /** A tap closes the preview; the map returns to the real position and route. */
+    private void closePreview() {
+        view.previewOn = false;
+        link.send(new NavMessage(NavMessage.TYPE_END_PREVIEW));
+        view.invalidate();
     }
 
     @Override
