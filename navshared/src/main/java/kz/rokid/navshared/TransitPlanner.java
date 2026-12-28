@@ -61,7 +61,7 @@ public final class TransitPlanner {
         /** One short line for the choice list. */
         public String label() {
             if (route2 != null) {
-                return route.title() + " → " + route2.title() + " · пересадка «" + route.name(to) + "» · ~" + minutes + " мин";
+                return route.title() + " → " + route2.title() + " · пересадка «" + route.name(to) + "» · ~" + minutes + "\u00a0мин";
             }
             return route.title() + (route.to.isEmpty() ? "" : " → " + route.to) + " · ~" + minutes + " мин · пешком "
                     + Fmt.distance(walk1 + walk2);

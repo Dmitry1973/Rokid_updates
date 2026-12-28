@@ -315,6 +315,7 @@ final class MapFetcher {
                     PICKER.result(server, code, System.currentTimeMillis());
                     if (code == 200) {
                         lastError = "";
+                        android.util.Log.i("NavMap", "tiles from " + server.replaceAll("^https?://([^/]+).*$", "$1"));
                         return readAll(c.getInputStream());
                     }
                     if (err.length() > 0) err.append("; ");
@@ -400,7 +401,10 @@ final class MapFetcher {
                 PICKER.result(server, code, System.currentTimeMillis());
                 if (code == 200) {
                     lastError = "";
-                    return readAll(c.getInputStream());
+                    String body = readAll(c.getInputStream());
+                    android.util.Log.i("NavMap", "overpass " + host + ": 200, " + body.length() / 1024 + " KB in "
+                            + (System.currentTimeMillis() - t0) + " ms");
+                    return body;
                 }
                 String e = host + ": HTTP " + code + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
                 android.util.Log.i("NavMap", "overpass " + e);

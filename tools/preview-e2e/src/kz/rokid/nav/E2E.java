@@ -52,7 +52,9 @@ public class E2E {
         v.mode = drive ? NavView.MODE_DRIVE : NavView.MODE_WALK;
         v.linked = true;
         v.last = new NavMessage("st");
+        BridgeSide.home(link, 40.4093, 49.8671); // his own cell first
         receive(v, link);
+        MapStore.Region home = v.store.region;
         check(v.previewOn, "preview opened");
         check(v.store.overview != null && !v.store.overview.shapes.isEmpty(), "main roads arrived (" + v.store.lastMapLog + ")");
         check(v.store.route != null && v.store.route.xy.length > 4, "route line arrived");
@@ -75,6 +77,7 @@ public class E2E {
         v.last = new NavMessage("st").put(NavKeys.LAT, Geo.e6(40.41)).put(NavKeys.LON, Geo.e6(49.87));
         BufferedImage after = draw(v);
         check(!v.previewOn && v.store.route == null && v.overviewUntil == 0, "closed: back to his own map, no overview left");
+        check(home != null && v.store.region == home, "his own cell kept through the preview (no resend after closing)");
         pics.add(after);
         for (int row = 0; row * 4 < pics.size(); row++) {
             int c = Math.min(4, pics.size() - row * 4);

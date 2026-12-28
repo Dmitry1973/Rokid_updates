@@ -801,7 +801,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         kz.rokid.navshared.TransitRoute r = o.route;
         return o.label().split(" · ~")[0] + ": от «" + r.name(o.from) + "» до «" + r.name(o.to) + "»"
                 + (o.change() ? ", дальше " + o.route2.title() + " до «" + o.route2.name(o.to2) + "»" : "")
-                + ", ~" + o.minutes + " мин";
+                + ", ~" + o.minutes + "\u00a0мин";
     }
 
     private static void walkPart(RouteFetcher rf, List<double[]> parts, List<double[]> dashed, double aLat, double aLon, double bLat, double bLon) {
@@ -988,7 +988,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         hasRoute = true;
         previewAtLat = sLat;
         previewAtLon = sLon;
-        sentCell = null; // the map around the start, not around him
+        // the cell around him stays on the glasses (kept apart there): not resent afterwards
         ovLat = Double.NaN; // main roads of this route for the overview
         // order matters (12-28 on the glasses: the overview stayed «загружаю главные дороги»):
         // the preview opens first, then its line, then the roads; older glasses cleared the roads
@@ -1016,7 +1016,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             serveWanted(pg); // the stage he looks at now goes first
             sendPreviewCell(pg, stages.get(i).lat, stages.get(i).lon, false, i < 3);
         }
-        android.util.Log.i("NavRoute", "preview shown: " + text);
+        if (pjobs.current(pg)) android.util.Log.i("NavRoute", "preview shown: " + text);
     }
 
     /** The glasses closed the preview: back to the real route (if OsmAnd has one). */
@@ -1029,7 +1029,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 previewActive = false;
                 previewAtLat = Double.NaN;
-                sentCell = null; // back to the map around him
+                // his own cell is still on the glasses: no resend, no empty map after closing
                 route = null;
                 routeDestLat = Double.NaN;
                 routeDestLon = Double.NaN;
@@ -1136,7 +1136,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 routeDestLon = Double.NaN;
                 routeSent = false;
                 ovLat = Double.NaN;
-                sentCell = null;
+                // sentCell kept: the glasses keep his own cell, a reset needs no 241 KB resend
                 glasses.send(new NavMessage(NavMessage.TYPE_ROUTE));
                 guidance.clear();
                 hasRoute = false;
@@ -1912,7 +1912,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 return;
             }
             java.util.List<MapFeature> fs = previewSlim(r.features);
-            sent = glassesConnected && sendMap(mapMessages(r.id, r.lat0, r.lon0, fs));
+            java.util.List<NavMessage> ms = mapMessages(r.id, r.lat0, r.lon0, fs);
+            ms.get(0).put(NavKeys.PREVIEW, true); // kept apart on the glasses: his own cell stays
+            sent = glassesConnected && sendMap(ms);
         } finally {
             pjobs.done(pg, cell, sent);
         }
@@ -2065,6 +2067,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (!Double.isNaN(ovLat) && Geo.distance(ovLat, ovLon, dLat, dLon) < 50) return;
         long now = System.currentTimeMillis();
         if (now - ovFailAt < 60000) return;
+        if (r != route && route != null) return; // an older line's roads (a background job of a replaced route)
         final int g0 = routeGen;
         double latMin = 90, latMax = -90, lonMin = 180, lonMax = -180;
         for (int i = 0; i + 1 < r.length; i += 2) {
@@ -2081,7 +2084,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         java.util.List<MapFeature> roads = BakuRoads.cut(getApplicationContext(), latMin, lonMin, latMax, lonMax, lat0, lon0);
         if (roads == null) roads = MapFetcher.mainRoads(latMin, lonMin, latMax, lonMax, lat0, lon0);
         android.util.Log.i("NavRoute", "overview roads: " + (roads == null ? "failed" : roads.size()));
-        if (g0 != routeGen) {
+        if (g0 != routeGen || r != route) {
             android.util.Log.i("NavRoute", "overview roads not sent: the route was replaced or reset meanwhile");
             return;
         }

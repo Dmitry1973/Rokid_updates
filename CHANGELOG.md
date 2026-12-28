@@ -1,5 +1,16 @@
 # Changelog
 
+## Navigation 0.7.11 + Nav bridge 0.6.11 (2026-12-28)
+
+- After a replace no old overview goes out (only the current line's roads are sent) and no late
+  "preview shown"; his own cell is no longer resent before each preview or after a reset.
+- Preview cells are marked as such; the glasses keep the cell around him apart, so closing a
+  preview shows his own map at once.
+- A note (e.g. after «Сбросить маршрут») has a black backing instead of overlapping
+  «Маршрута нет». Numbers and units are joined by a no-break space («22 км» never wraps).
+- The map server that answered is logged.
+- Rollback pair: vc 73 / 74.
+
 ## Navigation 0.7.10 + Nav bridge 0.6.10 (2026-12-28)
 
 - Preview work belongs to one preview (navshared PreviewJobs): a replaced, reset or closed

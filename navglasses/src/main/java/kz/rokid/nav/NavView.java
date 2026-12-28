@@ -142,6 +142,9 @@ final class NavView extends View {
         if (note != null && now - noteAt < 5000 && !menu && (voice == null || !voice.isOpen())) {
             java.util.List<String> nl = breakLines(note, 22, 448, normal);
             float ny = 84;
+            Paint nb = new Paint();
+            nb.setColor(Color.BLACK); // over whatever the screen shows there («Маршрута нет»)
+            c.drawRect(0, ny - 24, 480, ny - 24 + nl.size() * 28 + 8, nb);
             text.setColor(GREEN);
             for (String l : nl) {
                 c.drawText(l, 16, ny, text);

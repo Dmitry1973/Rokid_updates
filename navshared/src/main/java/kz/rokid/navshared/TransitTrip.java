@@ -159,7 +159,7 @@ public final class TransitTrip {
             case WAIT:
                 line1 = "Ждите: " + lineTitle();
                 line2 = "ехать " + stops() + " ост. · выход «" + exit() + "»"
-                        + (r.intervalMin > 0 ? " · раз в ~" + r.intervalMin + " мин" : "");
+                        + (r.intervalMin > 0 ? " · раз в ~" + r.intervalMin + "\u00a0мин" : "");
                 leftM = (int) Math.round(restM(leg));
                 leftS = (int) Math.round(restS(leg));
                 break;

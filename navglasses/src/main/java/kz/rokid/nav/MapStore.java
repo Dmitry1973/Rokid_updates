@@ -104,6 +104,7 @@ final class MapStore {
         final long at = System.currentTimeMillis();
         final List<Shape> shapes = new ArrayList<Shape>();
         int received;
+        boolean preview;
 
         Building(double lat, double lon) {
             this.lat = lat;
@@ -131,7 +132,9 @@ final class MapStore {
         if (NavMessage.TYPE_MAP_BEGIN.equals(t)) {
             String id = m.get(NavKeys.MAP_ID, "");
             synchronized (this) {
-                building.put(id, new Building(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0))));
+                Building nb = new Building(Geo.fromE6(m.getInt(NavKeys.LAT, 0)), Geo.fromE6(m.getInt(NavKeys.LON, 0)));
+                nb.preview = m.getBool(NavKeys.PREVIEW);
+                building.put(id, nb);
             }
             if (id.startsWith("ov:")) overview = null; // the old route's roads go
             return true;
@@ -169,9 +172,10 @@ final class MapStore {
                 synchronized (this) {
                     recent.remove(id);
                     recent.put(id, r);
-                    while (recent.size() > 12) recent.remove(recent.keySet().iterator().next());
+                    while (recent.size() > 16) recent.remove(recent.keySet().iterator().next());
                 }
-                region = r;
+                // a preview stage's cell never replaces the map around him (no empty map after closing)
+                if (!b.preview) region = r;
             }
             return true;
         }

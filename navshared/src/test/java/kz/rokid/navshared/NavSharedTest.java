@@ -39,21 +39,21 @@ public class NavSharedTest {
 
     @Test
     public void distanceRounding() {
-        assertEquals("120 м", Fmt.distance(123));
-        assertEquals("0 м", Fmt.distance(4));
-        assertEquals("350 м", Fmt.distance(361));
-        assertEquals("1 км", Fmt.distance(990));
-        assertEquals("1,2 км", Fmt.distance(1234));
-        assertEquals("3 км", Fmt.distance(2990));
-        assertEquals("12 км", Fmt.distance(12400));
+        assertEquals("120\u00a0м", Fmt.distance(123));
+        assertEquals("0\u00a0м", Fmt.distance(4));
+        assertEquals("350\u00a0м", Fmt.distance(361));
+        assertEquals("1\u00a0км", Fmt.distance(990));
+        assertEquals("1,2\u00a0км", Fmt.distance(1234));
+        assertEquals("3\u00a0км", Fmt.distance(2990));
+        assertEquals("12\u00a0км", Fmt.distance(12400));
         assertEquals("—", Fmt.distance(-1));
     }
 
     @Test
     public void durationFormat() {
-        assertEquals("1 мин", Fmt.duration(10));
-        assertEquals("14 мин", Fmt.duration(14 * 60));
-        assertEquals("1 ч 05 мин", Fmt.duration(65 * 60));
+        assertEquals("1\u00a0мин", Fmt.duration(10));
+        assertEquals("14\u00a0мин", Fmt.duration(14 * 60));
+        assertEquals("1\u00a0ч 05\u00a0мин", Fmt.duration(65 * 60));
     }
 
     @Test

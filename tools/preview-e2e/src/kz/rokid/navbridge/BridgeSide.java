@@ -80,9 +80,16 @@ public final class BridgeSide {
         if (r == null) return;
         sent.add(id);
         List<NavMessage> ms = BridgeService.mapMessages(r.id, r.lat0, r.lon0, BridgeService.previewSlim(r.features));
+        ms.get(0).put(NavKeys.PREVIEW, true);
         long bytes = 0;
         for (NavMessage m : ms) { out(link, m); bytes += m.encode().length() + 1; }
         System.out.println("  bridge: cell " + id + " " + r.features.size() + " features → " + (ms.size() - 2) + " sent, " + bytes / 1024 + " KB");
+    }
+
+    /** The map around him, as mapWork sends it (not a preview cell). */
+    public static void home(List<String> link, double lat, double lon) {
+        MapFetcher.Region r = mf.load(MapFetcher.cellId(lat, lon));
+        for (NavMessage m : BridgeService.mapMessages(r.id, r.lat0, r.lon0, r.features)) out(link, m);
     }
 
     public static void car(List<String> link, double[] line, String sName, String dName, double dLat, double dLon, boolean two) throws Exception {
