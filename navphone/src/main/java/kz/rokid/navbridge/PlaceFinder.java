@@ -23,7 +23,7 @@ import kz.rokid.navshared.NavMessage;
 
 /**
  * Looks up a spoken place near the phone, nearest first:
- * 1. Aktau-style "7 микрорайон дом 10": OSM buildings with that house number whose address
+ * 1. Microdistrict-style "7 микрорайон дом 20": OSM buildings with that house number whose address
  *    names the district, within 25 km (Overpass);
  * 2. Nominatim inside ~15 km, then ~150 km, then anywhere, with a few spellings of the words.
  * Far results stay possible, but the glasses ask for an explicit yes beyond 50 km.
@@ -198,7 +198,7 @@ final class PlaceFinder {
         String[] mdq = AddressWords.microdistrict(norm);
         if (mdq != null && note == null && !found.isEmpty()) {
             boolean house = false;
-            // the house counts only with its own district: «11 мкр, 76» is not «12 мкр, 76»
+            // the house counts only with its own district: «13 мкр, 38» is not «14 мкр, 38»
             String hq = ".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[1]) + "([^0-9]|$).*";
             String dq = ".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[0]) + "([^0-9]|$).*";
             for (Place p : found) {
@@ -207,7 +207,7 @@ final class PlaceFinder {
             }
             if (!house) note = "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте. Есть:";
         }
-        // «анвар 12 микрорайон»: a name inside a district; if the district has none, the
+        // «анвар 14 микрорайон»: a name inside a district; if the district has none, the
         // nearest by name in the city, with its district and distance
         String[] dn = districtAndName(norm);
         if (found.isEmpty() && havePos && dn != null) {
@@ -321,7 +321,7 @@ final class PlaceFinder {
         return (lat + " " + rest).trim();
     }
 
-    /** {district, name} for «анвар 12 микрорайон» (a name and a district, no house); else null. */
+    /** {district, name} for «анвар 14 микрорайон» (a name and a district, no house); else null. */
     static String[] districtAndName(String norm) {
         if (AddressWords.microdistrict(norm) != null) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern
@@ -382,7 +382,7 @@ final class PlaceFinder {
                 "addr:neighbourhood", "addr:district"}) {
             q.append("nwr[\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num).append("\"]")
                     .append(around).append(';');
-            // some Aktau houses carry the number in addr:unit only (12 мкр 74, 74/1)
+            // some houses carry the number in addr:unit only (38, 38/1)
             q.append("nwr[\"addr:unit\"][!\"addr:housenumber\"][\"").append(key).append("\"~\"").append(num)
                     .append("\"]").append(around).append(';');
         }
@@ -397,7 +397,7 @@ final class PlaceFinder {
             Log.i(TAG, "district " + d + ": Overpass limit " + DISTRICT_LIMIT + " reached, some houses may be missing");
         }
         List<Place> exact = new ArrayList<Place>();
-        List<Place> siblings = new ArrayList<Place>(); // 74/1 for 74 and the other way round
+        List<Place> siblings = new ArrayList<Place>(); // 38/1 for 38 and the other way round
         String hKey = houseKey(h);
         List<Place> houses = new ArrayList<Place>();
         List<Integer> houseNums = new ArrayList<Integer>();
@@ -451,7 +451,7 @@ final class PlaceFinder {
         Log.i(TAG, "district " + d + ": " + els.length() + " objects, exact " + exact.size() + ", same number "
                 + siblings.size() + ", houses " + houses.size() + ", centre " + (district != null));
         if (!exact.isEmpty()) {
-            // the exact house first, then e.g. 74/1 as a near one
+            // the exact house first, then e.g. 38/1 as a near one
             for (int k = 0; k < siblings.size() && exact.size() < MAX; k++) exact.add(siblings.get(k));
             note = exact.size() > 1 ? "Нашёл. Рядом тот же номер:" : null;
             return exact;
@@ -481,7 +481,7 @@ final class PlaceFinder {
 
     static final int DISTRICT_LIMIT = 1000;
 
-    /** House number for comparing: lower case, no spaces, "74 к 1" / "74-1" → "74/1". */
+    /** House number for comparing: lower case, no spaces, "38 к 1" / "38-1" → "38/1". */
     static String houseKey(String s) {
         String k = s.toLowerCase(Locale.ROOT).replace(" ", "");
         k = k.replaceAll("(корпус|корп|к|-|\\\\)", "/");
@@ -610,7 +610,7 @@ final class PlaceFinder {
         if (name.length() == 0) return true;
         String q = query.toLowerCase(Locale.ROOT);
         String stem = name.length() > 4 ? name.substring(0, 4) : name;
-        return !q.contains(stem); // asked for by name ("12 микрорайон") is fine
+        return !q.contains(stem); // asked for by name ("14 микрорайон") is fine
     }
 
     /** Russian word for common OSM place types (Nominatim "type"), or null. */

@@ -79,10 +79,10 @@ public final class AddressWords {
     private static final Pattern DISTRICT = Pattern.compile(
             "(?:^|\\s)(\\d+)\\s*микрорайон(?=\\s|$)|(?:^|\\s)микрорайон\\s+(\\d+)(?=\\s|$)");
 
-    /** {district, house} for "7 микрорайон дом 10", "микрорайон 7 дом 10" or "7-10"; else null. */
+    /** {district, house} for "7 микрорайон дом 20", "микрорайон 7 дом 20" or "7-20"; else null. */
     public static String[] microdistrict(String normalized) {
         // an explicit «дом N» wins, in any order and with other words (a city) around:
-        // «дом 76 микрорайон 12 актау», «актау дом 76 12 микрорайон»
+        // «дом 38 микрорайон 14 алматы», «алматы дом 38 14 микрорайон»
         Matcher h = HOUSE.matcher(normalized);
         if (h.find()) {
             String rest = (normalized.substring(0, h.start()) + " " + normalized.substring(h.end())).trim();
