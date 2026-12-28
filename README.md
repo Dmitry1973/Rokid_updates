@@ -5,9 +5,9 @@ glasses is in Russian; code and docs are in English.
 
 | App | What it does | Installs on | Download |
 |---|---|---|---|
-| 📷 [**Camera**](#-camera) | photo and video with smooth zoom, controlled by the ring | glasses | [ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk) |
-| ✈️ [**Horizon**](#%EF%B8%8F-horizon) | artificial horizon from the glasses' own sensors | glasses | [Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk) |
-| 🧭 [**Navigation**](#-navigation) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
+| 📷 [**Camera**](app/README.md) | photo and video with smooth zoom, controlled by the ring | glasses | [ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk) |
+| ✈️ [**Horizon**](horizon/README.md) | artificial horizon from the glasses' own sensors | glasses | [Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk) |
+| 🧭 [**Navigation**](navglasses/README.md) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
 
 The download links never change: they always give the newest published version.
 Now published: Camera 2.10.2, Horizon 1.5, Navigation 0.7.12 (phone app 0.6.12).

@@ -1,8 +1,8 @@
 # Navigation («Навигация» + «Мост навигации»)
 
 Shows OsmAnd's navigation from the phone on the Rokid Glasses RV101: next turn, distance, arrival
-time and a map in 3D or from above. **Test version**: it changes
-often, and the checks of 0.7.12 on the devices are not finished.
+time and a map in 3D or from above. **Test version**: it changes often, and
+the checks of 0.7.12 on the devices are not finished.
 
 | Install on | File | App name |
 |---|---|---|
