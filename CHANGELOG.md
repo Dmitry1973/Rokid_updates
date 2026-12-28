@@ -1,5 +1,23 @@
 # Changelog
 
+## Navigation 0.7.9 + Nav bridge 0.6.9 (2026-12-28)
+
+- Preview fixed on the glasses: the overview was cleared when the preview opened, and two phone
+  threads interleaved map transfers into one buffer. Maps now go by id (features tagged, counted,
+  re-requested when incomplete or missing), one transfer at a time, logged on both sides.
+- Stages from above with street names; every stage's map sent ahead; the line shows at once.
+- «Отправить на очки» in Android's share list: OsmAnd's own route (route details → «Поделиться»
+  → «Поделиться файлом») with its turns and street names, as a preview, or as the live line
+  while OsmAnd guides there (dropped after a reroute).
+- A far start shows the bridge's line in OsmAnd as a track (no navigation, position untouched),
+  removed on reset. Needs OsmAnd's «Tracks: edit» permission for the bridge; without it the
+  track goes through OsmAnd's URL API and stays until removed by hand.
+- Any place: car turns named by the router's steps; airport terminals from OSM; transit lines
+  and their streets downloaded for any city; overview roads scaled to the trip; a bare city
+  name is the city. Glasses menu and voice screens end above y 528, the menu scrolls.
+- tools/preview-e2e: real bridge and glasses code over the link format.
+- Rollback pair: vc 65 / 66.
+
 ## Navigation 0.7.8 + Nav bridge 0.6.8 (2026-12-28)
 
 - Transit lines follow their streets: the way members of the 397 shipped route relations
