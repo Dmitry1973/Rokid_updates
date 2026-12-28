@@ -1,5 +1,16 @@
 # Changelog
 
+## Navigation 0.7.13 + Nav bridge 0.6.13 (2026-12-28)
+
+- A dialog started from text typed on the phone never opens the microphone; answers by swipe,
+  ring or press only.
+- After a reset, the route is ignored only while OsmAnd still reports it (a plan). Once OsmAnd
+  drops it or reports another place, a new start of the same place shows again. No repeated
+  stopNavigation after a reset.
+- A pressed or spoken mode is bound to its own route; a route started in OsmAnd to another
+  place uses OsmAnd's profile again (glasses header).
+- Rollback pair: vc 81 / 82.
+
 ## Navigation 0.7.12 + Nav bridge 0.6.12 (2026-12-28)
 
 - A route only planned in OsmAnd from another place (its length left is shorter than the
