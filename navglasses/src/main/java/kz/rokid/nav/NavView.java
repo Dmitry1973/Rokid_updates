@@ -195,6 +195,8 @@ final class NavView extends View {
                     line(c, "«Мост навигации» → «Моя позиция»", 148, 22, DIM, false);
                 } else if ("wait".equals(osm)) {
                     big(c, "Жду OsmAnd…", 84);
+                } else if (note != null && now - noteAt < 5000) {
+                    // a note («маршрут сброшен») is up: one or the other, never both
                 } else {
                     big(c, "Маршрута нет", 100);
                     line(c, "Постройте маршрут в OsmAnd", 130, 22, DIM, false);

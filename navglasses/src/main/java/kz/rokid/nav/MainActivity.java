@@ -227,6 +227,18 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             speaker.onPhoneAudio(m);
             return;
         }
+        if (NavMessage.TYPE_TYPED.equals(type)) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (view.previewOn) closePreview();
+                    view.menuOpen = false;
+                    voice.typed(m.get(NavKeys.QUERY, ""), m.has(NavKeys.PROFILE) ? m.get(NavKeys.PROFILE, "") : null);
+                    view.invalidate();
+                }
+            });
+            return;
+        }
         if (NavMessage.TYPE_ASR_RESULT.equals(type) || NavMessage.TYPE_PLACES.equals(type)
                 || NavMessage.TYPE_GO_RESULT.equals(type) || NavMessage.TYPE_TRANSIT_OPTIONS.equals(type)) {
             handler.post(new Runnable() {

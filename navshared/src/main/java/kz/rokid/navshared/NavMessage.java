@@ -66,6 +66,11 @@ public final class NavMessage {
     public static final String TYPE_PREVIEW_AT = "pa";
     /** Glasses → phone (or the phone's own button): drop the route everywhere, nothing brings it back. */
     public static final String TYPE_RESET_ROUTE = "rr";
+    /**
+     * Phone to glasses: words typed in the bridge's field ("q"), with the pressed mode ("pf",
+     * optional). The glasses run them through the voice dialog as if spoken.
+     */
+    public static final String TYPE_TYPED = "ty";
 
     public static final int VERSION = 3;
 

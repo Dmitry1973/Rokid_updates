@@ -198,8 +198,14 @@ final class PlaceFinder {
         String[] mdq = AddressWords.microdistrict(norm);
         if (mdq != null && note == null && !found.isEmpty()) {
             boolean house = false;
-            for (Place p : found) if (p.name != null && p.name.matches(".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[1]) + "([^0-9]|$).*")) house = true;
-            if (!house) note = "Дома " + mdq[1] + " не нашёл. Есть:";
+            // the house counts only with its own district: «11 мкр, 76» is not «12 мкр, 76»
+            String hq = ".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[1]) + "([^0-9]|$).*";
+            String dq = ".*(^|[^0-9])" + java.util.regex.Pattern.quote(mdq[0]) + "([^0-9]|$).*";
+            for (Place p : found) {
+                String all = (p.name == null ? "" : p.name) + " " + (p.district == null ? "" : p.district);
+                if (all.matches(hq) && all.matches(dq)) house = true;
+            }
+            if (!house) note = "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте. Есть:";
         }
         // «анвар 12 микрорайон»: a name inside a district; if the district has none, the
         // nearest by name in the city, with its district and distance
@@ -251,6 +257,9 @@ final class PlaceFinder {
             }
         }
         worldVariants = null;
+        if (found.isEmpty() && netOk && mdq != null) {
+            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте");
+        }
         if (found.isEmpty() && !netOk) {
             return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
         }
@@ -429,6 +438,7 @@ final class PlaceFinder {
             p.name = own.length() > 0 ? own : where + ", " + house;
             p.city = tags.optString("addr:city", "");
             String key = houseKey(house);
+            p.district = d + " мкр"; // the house belongs to the district asked for
             if (key.equals(hKey)) {
                 exact.add(p);
             } else if (hn >= 0 && leadingInt(house) == hn) {

@@ -25,6 +25,7 @@ import java.util.List;
 
 import kz.rokid.navshared.Fmt;
 import kz.rokid.navshared.Geo;
+import kz.rokid.navshared.OsmAndPlanRule;
 import kz.rokid.navshared.Guidance;
 import kz.rokid.navshared.MapFeature;
 import kz.rokid.navshared.Maneuver;
@@ -199,6 +200,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onCreate() {
         super.onCreate();
         running = true;
+        publishShareTarget();
         loadShared();
         enterForeground(false);
         osmand = new OsmAndLink(this, handler, this);
@@ -415,11 +417,55 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         for (String t : areaStore.remove(id)) mapFetcher.deleteTile(t);
     }
 
+    /**
+     * «Отправить на очки» as a direct share target: Samsung's share sheet lists those in its
+     * first row, by this label, instead of deep in the app list under «Мост навигации».
+     */
+    private void publishShareTarget() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        try {
+            android.content.pm.ShortcutManager sm = getSystemService(android.content.pm.ShortcutManager.class);
+            if (sm == null) return;
+            java.util.Set<String> cats = new java.util.HashSet<String>();
+            cats.add("kz.rokid.navbridge.SHARE_TO_GLASSES");
+            android.content.pm.ShortcutInfo si = new android.content.pm.ShortcutInfo.Builder(this, "glasses")
+                    .setShortLabel("Отправить на очки")
+                    .setLongLabel("Отправить на очки")
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_launcher))
+                    .setIntent(new Intent(Intent.ACTION_VIEW).setClass(this, ShareActivity.class))
+                    .setCategories(cats)
+                    .setLongLived(true)
+                    .build();
+            sm.pushDynamicShortcut(si);
+            android.util.Log.i("NavRoute", "share target «Отправить на очки» published");
+        } catch (RuntimeException e) {
+            android.util.Log.i("NavRoute", "share target not published: " + e);
+        }
+    }
+
     // ---- destination search -------------------------------------------------------------
 
-    /** Opens OsmAnd (it needs its map screen) and asks it to route to the query. */
+    /**
+     * Words typed on the bridge screen. With the glasses connected they go through the voice
+     * dialog on the glasses (the same search as spoken words, «от … до …», transit, the choice
+     * on the glasses), with the pressed mode. Without glasses: OsmAnd's own search.
+     */
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
+        if (glassesConnected) {
+            NavMessage t = new NavMessage(NavMessage.TYPE_TYPED).put(NavKeys.QUERY, query.trim());
+            if (profile != null) t.put(NavKeys.PROFILE, profile);
+            boolean sent = glasses.send(t);
+            android.util.Log.i("NavRoute", "typed «" + query.trim() + "» " + profile + " to the glasses: " + sent);
+            statusGuidance = sent ? "ищу как голосом: «" + query.trim() + "», выбор на очках"
+                    : "очки не ответили, попробуйте ещё раз";
+            return;
+        }
+        if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
+            statusGuidance = "транспорт: подключите очки (линии и выбор показываются там)";
+            return;
+        }
+        pressMode(profile);
         if (trip != null) endTrip("route typed on the phone");
         endPreview();
         String pkg = osmand.installedPackage();
@@ -458,6 +504,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final String req = m.get(NavKeys.REQUEST, "");
         final boolean shared = m.getBool(NavKeys.SHARED);
         final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
+        pressMode(profile);
         final boolean coords = m.has(NavKeys.LAT);
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
@@ -983,6 +1030,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             android.util.Log.i("NavRoute", "preview «" + text + "» dropped: a newer request or reset came first");
             return;
         }
+        previewDestLat = dLat;
+        previewDestLon = dLon;
         final int pg = pjobs.open();
         previewActive = true;
         hasRoute = true;
@@ -1042,6 +1091,25 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
 
     private volatile double previewAtLat = Double.NaN, previewAtLon = Double.NaN;
+    private volatile double previewDestLat = Double.NaN, previewDestLon = Double.NaN;
+
+    /**
+     * He closed the preview on the glasses: it is gone like a reset. OsmAnd's plan to the same
+     * place (a route he shared from OsmAnd stays planned there) is ignored until its
+     * destination changes, and the track shown in OsmAnd goes. Main thread.
+     */
+    private void closedPreview() {
+        if (!Double.isNaN(previewDestLat)) {
+            resetDestLat = previewDestLat;
+            resetDestLon = previewDestLon;
+            resetAt = System.currentTimeMillis();
+        }
+        endPreview();
+        hidePreviewTrack();
+        guidance.clear();
+        sendNow();
+        android.util.Log.i("NavRoute", "preview closed by him: its route stays away");
+    }
 
     /** An airport by name: its terminal stop instead of a point on the airfield (12-28, GYD). */
     private double[] airportFix(double lat, double lon, String name) {
@@ -1085,6 +1153,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     }
     /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
     private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
+    private boolean osmPlanLogged;
     private volatile long resetAt, resetStopAt;
 
     private void resetRoute(String why) {
@@ -1115,6 +1184,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         pendingStartAt = 0;
         trip = null;
         osmShared = null;
+        pressedLine = null;
         hidePreviewTrack();
         boolean stopped = OsmAndLink.STATE_OK.equals(osmand.state()) && osmand.stopNavigation();
         destLat = Double.NaN;
@@ -1170,6 +1240,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     String prevOm = osmProfile;
                     osmProfile = osmand.getPreference("application_mode");
                     String lp = NavKeys.lineProfile(osmProfile);
+                    if (pressedLine != null && prevOm != null && osmProfile != null && !osmProfile.equals(prevOm)
+                            && now - pressedAt > 15000) {
+                        // he switched the profile in OsmAnd after pressing a mode: OsmAnd wins again
+                        if (!pressedLine.equals(lp)) android.util.Log.i("NavRoute", "OsmAnd profile " + osmProfile + " now wins");
+                        pressedLine = null;
+                    }
                     if (prevOm != null && osmProfile != null && !osmProfile.equals(prevOm) && lp != null
                             && !Double.isNaN(sharedLat) && !lp.equals(sharedProfile) && reroutingTo == null
                             && now - sharedAt > 10000) {
@@ -1205,12 +1281,34 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
                 osmLeft = info.containsKey("leftDistance") ? info.getInt("leftDistance") : -1;
                 Parcelable dest = info.getParcelable("destinationLocation");
-                if (dest instanceof ALatLon && !Double.isNaN(resetDestLat)
-                        && Geo.distance(resetDestLat, resetDestLon, ((ALatLon) dest).getLatitude(), ((ALatLon) dest).getLongitude()) < 50) {
-                    // the route he reset: OsmAnd may still report it for a moment; never back
+                // OsmAnd reports planned routes too (no follow flag in its API): a route that
+                // cannot start where he is is a plan from elsewhere; one he reset stays ignored
+                // until its destination changes. Neither gives a line or turns on the glasses.
+                boolean ignored = false;
+                if (dest instanceof ALatLon && !Double.isNaN(posLat) && !OsmAndPlanRule.startsHere(posLat, posLon,
+                        ((ALatLon) dest).getLatitude(), ((ALatLon) dest).getLongitude(), osmLeft)) {
+                    ignored = true;
+                    if (!osmPlanLogged) {
+                        osmPlanLogged = true;
+                        android.util.Log.i("NavRoute", "OsmAnd route " + osmLeft + " m starts elsewhere ("
+                                + Math.round(Geo.distance(posLat, posLon, ((ALatLon) dest).getLatitude(),
+                                ((ALatLon) dest).getLongitude())) + " m straight from here): a plan, ignored");
+                    }
+                } else {
+                    osmPlanLogged = false;
+                }
+                if (ignored) {
                     destLat = Double.NaN;
                     destLon = Double.NaN;
-                    if (now - resetAt > 5000 && now - resetStopAt > 10000 && OsmAndLink.STATE_OK.equals(osmand.state())) {
+                } else if (dest instanceof ALatLon && !Double.isNaN(resetDestLat)
+                        && Geo.distance(resetDestLat, resetDestLon, ((ALatLon) dest).getLatitude(), ((ALatLon) dest).getLongitude()) < 50) {
+                    // the route he reset: OsmAnd may still report it for a moment; never back
+                    ignored = true;
+                    destLat = Double.NaN;
+                    destLon = Double.NaN;
+                    if (now - resetAt > 5000 && now - resetAt < 60000 && now - resetStopAt > 10000
+                            && OsmAndLink.STATE_OK.equals(osmand.state())) {
+                        // following may come back for a moment; a mere plan is left to OsmAnd
                         resetStopAt = now;
                         osmand.stopNavigation();
                     }
@@ -1226,8 +1324,16 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     // only when the phone has no GPS of its own for a while; never overrides it
                     setPosition(((ALatLon) last).getLatitude(), ((ALatLon) last).getLongitude(), now, -1);
                 }
-                Bundle turn = info.getBundle("turnInfo");
-                if (turn != null) {
+                Bundle turn = ignored ? null : info.getBundle("turnInfo");
+                if (ignored && guidance.isActive(now)) {
+                    guidance.clear();
+                    glasses.send(new NavMessage(NavMessage.TYPE_ROUTE));
+                    sendNow();
+                }
+                if (ignored) {
+                    statusGuidance = Double.isNaN(resetDestLat) ? "OsmAnd: маршрут только запланирован, на очки не идёт"
+                            : "OsmAnd: сброшенный маршрут, на очки не идёт";
+                } else if (turn != null) {
                     int dist = turn.getInt("next_turn_distance", -1);
                     int[] tt = Maneuver.parseXml(turn.getString("next_turn_type"));
                     osmTurnDist = dist;
@@ -1354,7 +1460,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 }
             });
         } else if (NavMessage.TYPE_END_PREVIEW.equals(type)) {
-            endPreview();
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    closedPreview();
+                }
+            });
         } else if (NavMessage.TYPE_RESET_ROUTE.equals(type)) {
             handler.post(new Runnable() {
                 @Override
@@ -1418,7 +1529,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     routeFailAt = 0;
                 }
             }
-            if (changed) requestReroute(p, "glasses mode");
+            if (changed) {
+                pressedLine = p; // chosen on the glasses: wins over OsmAnd's profile
+                pressedAt = System.currentTimeMillis();
+                requestReroute(p, "glasses mode");
+            }
         } else if (NavMessage.TYPE_HELLO.equals(m.type())) {
             handler.post(new Runnable() {
                 @Override
@@ -1465,7 +1580,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             fixedTime = true;
         } else if (ldm > 0 && msg.getInt(NavKeys.LEFT_TIME, -1) >= 0) {
             // any track-following route has the same fault: an implausible speed → typical one
-            String lp = NavKeys.lineProfile(osmProfile);
+            String lp = NavKeys.lineProfile(shownProfile());
             boolean drive = "car".equals(lp);
             boolean bike = "bike".equals(lp);
             int lts = msg.getInt(NavKeys.LEFT_TIME, -1);
@@ -1495,7 +1610,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             // only while the screen is on: then the phone is in the hand, pointing roughly ahead
             if (pm != null && pm.isInteractive()) msg.put(NavKeys.PHONE_AZIMUTH, compassDeg);
         }
-        String om = osmProfile;
+        String om = shownProfile();
         if (om != null) msg.put(NavKeys.OSM_PROFILE, om);
         kz.rokid.navshared.TransitTrip tt = trip;
         if (tt != null && !Double.isNaN(posLat)) transitLines(tt, msg, now);
@@ -1728,6 +1843,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     osmTurnDist, turnSide(osmTurnType), osmTurn2Dist, turnSide(osmTurn2Type));
             routeAt = now;
             routeProfileUsed = rp;
+            if (r != null && !saneLength(routeFetcher.lastLength, left, Geo.distance(lat, lon, dLat, dLon))) {
+                android.util.Log.i("NavRoute", "route fetch " + rp + " " + Math.round(routeFetcher.lastLength)
+                        + " m, OsmAnd " + left + " m: rejected, not sent");
+                r = null;
+            }
             if (r == null) routeFailAt = now;
             android.util.Log.i("NavRoute", "route fetch " + rp + (r == null ? " failed"
                     : " ok " + Math.round(routeFetcher.lastLength) + " m, OsmAnd " + left + " m"));
@@ -2303,8 +2423,33 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** OSRM profile: OsmAnd's own profile when known, else the glasses mode. */
     private String routeProfile() {
+        String pl = pressedLine;
+        if (pl != null) return pl;
         String lp = NavKeys.lineProfile(osmProfile);
         return lp != null ? lp : profile;
+    }
+
+    /**
+     * The mode he pressed or said for a route (foot/car/bike) wins over OsmAnd's profile until he
+     * changes the profile in OsmAnd himself; null = follow OsmAnd.
+     */
+    private volatile String pressedLine;
+    private volatile long pressedAt;
+
+    private void pressMode(String osmKey) {
+        String lp = NavKeys.lineProfile(osmKey);
+        if (lp == null) return; // transit: no line profile
+        pressedLine = lp;
+        pressedAt = System.currentTimeMillis();
+        profile = lp;
+        android.util.Log.i("NavRoute", "pressed mode " + lp + " wins over OsmAnd's profile");
+    }
+
+    /** The profile key the glasses see: the pressed mode while it wins. */
+    private String shownProfile() {
+        String pl = pressedLine;
+        if (pl == null) return osmProfile;
+        return "car".equals(pl) ? NavKeys.PROFILE_CAR : "bike".equals(pl) ? NavKeys.PROFILE_BIKE : NavKeys.PROFILE_WALK;
     }
 
     private Runnable pendingReroute;
@@ -2373,6 +2518,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (Math.abs(rest - osmLeft) > Math.max(150, 0.15 * osmLeft)) return false;
         return RouteShape.turnMatches(r, lat, lon, osmTurnDist, turnSide(osmTurnType),
                 osmTurn2Dist, turnSide(osmTurn2Type));
+    }
+
+    /**
+     * A line must be about as long as OsmAnd's route (when it has one) and no wild detour of the
+     * straight distance; anything else belongs to another place and is never sent.
+     */
+    static boolean saneLength(double len, int osmLeft, double straight) {
+        if (len > Math.max(5000, straight * 4)) return false;
+        return osmLeft <= 0 || len <= Math.max(osmLeft * 1.5, osmLeft + 3000);
     }
 
     /** -1 left, 1 right, 0 straight or unknown. */

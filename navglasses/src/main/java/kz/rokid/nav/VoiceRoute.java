@@ -94,6 +94,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     /** «Откуда?»: a tap or ~5 s of silence = from here; spoken words = another start. */
     void start() {
         stopAudio();
+        typedProfile = null;
         state = ASK_FROM;
         from = null;
         pickingFrom = false;
@@ -109,6 +110,29 @@ final class VoiceRoute implements VoiceInput.Listener {
         status = "нажмите: отсюда · или скажите место";
         askAndListen("Откуда?");
     }
+
+    /**
+     * Words typed on the phone: the same dialog as spoken words, without the microphone for
+     * the place. «от X до Y» asks for nothing more; a pressed mode skips the mode question.
+     */
+    void typed(String text, String profile) {
+        if (text == null || text.trim().length() == 0) return;
+        stopAudio();
+        from = null;
+        pickingFrom = false;
+        pendingTo = null;
+        misses = 0;
+        places.clear();
+        items.clear();
+        lastPrompt = "";
+        typedProfile = profile != null && profile.length() > 0 ? profile : null;
+        android.util.Log.i("NavVoice", "typed on the phone: «" + text + "»" + (typedProfile != null ? ", " + typedProfile : ""));
+        state = kz.rokid.navshared.AddressWords.fromTo(text) != null ? ASK_FROM : ASK_PLACE;
+        onHeard(text.trim());
+    }
+
+    /** Mode pressed on the phone for a typed route; null = ask. */
+    private String typedProfile;
 
     private void askTo() {
         stopAudio();
@@ -523,6 +547,14 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     private void confirmedPlace() {
         android.util.Log.i("NavVoice", "place confirmed: " + (places.isEmpty() ? "OsmAnd «" + query + "»" : places.get(0)[0]));
+        if (typedProfile != null) {
+            for (int k = 0; k < MODE_PROFILES.length; k++) {
+                if (MODE_PROFILES[k].equals(typedProfile)) {
+                    chooseMode(k);
+                    return;
+                }
+            }
+        }
         state = ASK_MODE;
         shownAt = System.currentTimeMillis();
         misses = 0;

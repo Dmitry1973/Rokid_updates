@@ -19,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import kz.rokid.navshared.NavKeys;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -178,7 +179,8 @@ public class MainActivity extends Activity {
         status.setPadding(0, dp(8), 0, dp(8));
         root.addView(status);
 
-        root.addView(label("Куда (адрес или место, ищет OsmAnd):"));
+        root.addView(label("Маршрут текстом, как голосом: «Абая 10» или «от аэропорта до отеля Ибис». "
+                + "Место выбираете на очках. Без очков ищет OsmAnd."));
         query = new EditText(this);
         query.setSingleLine(true);
         query.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -186,11 +188,12 @@ public class MainActivity extends Activity {
         query.setHint("например: Абая 10");
         root.addView(query);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.addView(goButton("Пешком", "pedestrian"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(goButton("На машине", "car"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        root.addView(row);
+        // one button per row: his large phone font must fit
+        query.setHorizontallyScrolling(false); // wraps a long route, keeps the «Go» key
+        query.setMaxLines(3);
+        root.addView(goButton("Пешком", NavKeys.PROFILE_WALK));
+        root.addView(goButton("На машине", NavKeys.PROFILE_CAR));
+        root.addView(goButton("Транспорт", NavKeys.PROFILE_TRANSIT));
 
         buildAreaSection(root);
 

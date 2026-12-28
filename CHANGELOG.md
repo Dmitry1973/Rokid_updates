@@ -1,5 +1,25 @@
 # Changelog
 
+## Navigation 0.7.12 + Nav bridge 0.6.12 (2026-12-28)
+
+- A route only planned in OsmAnd from another place (its length left is shorter than the
+  straight distance from him) gives no turns, no line and no fetch on the glasses. OsmAnd's
+  API has no "following" flag; this is the test. A reset or closed preview keeps OsmAnd's plan
+  to the same place ignored until its destination changes (OsmAnd's stopNavigation does not
+  clear a plan).
+- Lines far longer than OsmAnd's route (or a wild detour) are never sent.
+- The mode pressed or said for a route wins over OsmAnd's profile (line and glasses layout)
+  until he changes the profile in OsmAnd himself.
+- Bridge text field: with the glasses connected, the words go through the glasses voice
+  dialog (same search, «от … до …», «Транспорт», choice on the glasses, pressed mode used).
+  One button per row for a large font. Without glasses, OsmAnd's search as before.
+- Microdistrict houses: a hit counts only in the district asked for; otherwise «Дома N в M мкр
+  нет на карте».
+- «Отправить на очки» is also a direct share target (first row of the share sheet).
+- A note and «Маршрута нет» are never drawn together.
+- Closing a preview hides its OsmAnd track and keeps its route away.
+- Rollback pair: vc 77 / 78.
+
 ## Navigation 0.7.11 + Nav bridge 0.6.11 (2026-12-28)
 
 - After a replace no old overview goes out (only the current line's roads are sent) and no late

@@ -833,6 +833,19 @@ public class NavSharedTest {
     }
 
     @Test
+    public void osmAndPlanFromElsewhereIsNotFollowed() {
+        // Aktau home, OsmAnd's plan in Baku: 22,344 m left, ~400 km straight → a plan
+        assertFalse(OsmAndPlanRule.startsHere(43.6510, 51.1600, 40.3827, 49.8749, 22344));
+        // following from here: 1.2 km left, 900 m straight
+        assertTrue(OsmAndPlanRule.startsHere(43.6510, 51.1600, 43.6591, 51.1600, 1200));
+        // just off the route start (GPS noise, yard): still his
+        assertTrue(OsmAndPlanRule.startsHere(43.6510, 51.1600, 43.6510, 51.1650, 100));
+        // nothing to compare: not ignored
+        assertTrue(OsmAndPlanRule.startsHere(Double.NaN, 0, 40.38, 49.87, 22344));
+        assertTrue(OsmAndPlanRule.startsHere(43.65, 51.16, 40.38, 49.87, -1));
+    }
+
+    @Test
     public void busyServerIsSkippedForAWhile() {
         ServerPicker p = new ServerPicker("coffee", "de", "kumi");
         assertEquals(Arrays.asList("coffee", "de", "kumi"), p.order(0));
