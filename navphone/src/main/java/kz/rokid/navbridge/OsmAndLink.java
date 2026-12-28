@@ -48,6 +48,7 @@ final class OsmAndLink implements ServiceConnection {
     private static final String API = "net.osmand.aidlapi.IOsmAndAidlInterface";
     private static final String CALLBACK = "net.osmand.aidlapi.IOsmAndAidlCallback";
 
+    private static final int TX_SET_LOCATION = IBinder.FIRST_CALL_TRANSACTION + 89;
     private static final int TX_STOP_NAVIGATION = IBinder.FIRST_CALL_TRANSACTION + 38;
     private static final int TX_NAVIGATE_SEARCH = IBinder.FIRST_CALL_TRANSACTION + 42;
 
@@ -336,6 +337,18 @@ final class OsmAndLink implements ServiceConnection {
         params.putInt("snapToRoadThreshold", 0);
         params.putString("fileName", fileName);
         return call(TX_NAVIGATE_GPX, params);
+    }
+
+    /**
+     * Gives OsmAnd a position (SetLocationParams); OsmAnd ignores its own GPS for holdMs.
+     * Used for a trip from another start ("от … до …") and its run along the route.
+     */
+    boolean setLocation(double lat, double lon, float speed, float bearing, long holdMs) {
+        Bundle params = new Bundle();
+        params.putParcelable("location", new net.osmand.aidlapi.map.ALocation(lat, lon,
+                System.currentTimeMillis(), speed, bearing, 5f));
+        params.putLong("timeToNotUseOtherGPS", holdMs);
+        return call(TX_SET_LOCATION, params);
     }
 
     /** Ends OsmAnd's current navigation (StopNavigationParams has no fields). */

@@ -150,6 +150,14 @@ the Android Geocoder on the phone (Google data, no key). Its house comes first, 
 «Google» with its distance; the user confirms it as usual. The 2GIS API (0.5.17–0.5.18) was
 removed in 0.5.19: it needs a registered key, which the user does not want.
 
+### Trip from another start (bridge 0.5.23)
+«от X до Y» in the voice route: X = start (searched near the phone), Y searched around X. The
+bridge sets OsmAnd's position to X (AIDL setLocation, FCT+89, `SetLocationParams` = Parcelable
+`location` (ALocation bundle) + `timeToNotUseOtherGPS`), the route and the shared line are built
+from X, then the position runs along the line (~3× real speed) for OsmAnd and the glasses. Ends
+on a new plain route, transit, or the phone button. OsmAnd's own simulation is followed when its
+position is > 2 km from the GPS. OsmAnd's route start cannot be read via AIDL.
+
 ## Auto-start
 
 The checkbox «Запускать мост сам» (default on) enables auto-start; «Остановить» stops the

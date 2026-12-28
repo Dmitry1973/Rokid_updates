@@ -98,6 +98,16 @@ public class MainActivity extends Activity {
         });
         root.addView(auto);
 
+        Button endTrip = new Button(this);
+        endTrip.setText("Закончить прогон «от … до …» (вернуть GPS)");
+        endTrip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startService(new Intent(MainActivity.this, BridgeService.class).setAction(BridgeService.ACTION_END_TRIP));
+            }
+        });
+        root.addView(endTrip);
+
         battery = new Button(this);
         battery.setText("Снять ограничения батареи (для автозапуска)");
         battery.setOnClickListener(new View.OnClickListener() {

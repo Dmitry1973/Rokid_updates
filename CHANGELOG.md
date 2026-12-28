@@ -1,5 +1,19 @@
 # Changelog
 
+## Nav bridge 0.5.23 (2026-12-28)
+- Trip from another start ("look a route through from home"): say «от <место> до <место>» in the
+  voice route. The start is the first hit near the phone; the destination is searched around the
+  start (distances on the glasses are from the start, note «От: …»). After the destination is
+  confirmed, the bridge gives OsmAnd the start as its position (AIDL setLocation, FCT+89, OsmAnd
+  ignores its GPS for 20 s per update) and the glasses get the same position, so the route, the
+  shared line and the map are built there. 12 s later the position runs along the line at about
+  three times real speed (foot 4 m/s, bike 10, car 25 m/s), feeding OsmAnd and the glasses each
+  second. The real GPS is ignored meanwhile. A new route without «от», public transport, or the
+  phone button «Закончить прогон» ends it; OsmAnd takes its GPS back within 20 s.
+- When OsmAnd's own position is more than 2 km from the phone GPS (OsmAnd's simulation), the
+  bridge follows OsmAnd's position instead of the GPS.
+- OsmAnd's route start point cannot be read through its API (getAppInfo has no start).
+
 ## Nav bridge 0.5.22 (2026-12-27)
 - Microdistrict search also finds buildings whose number is only in `addr:unit` (no
   `addr:housenumber`), e.g. Aktau 12 мкр 74 and 74/1. After an exact match, houses with the same

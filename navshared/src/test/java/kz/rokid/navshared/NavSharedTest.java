@@ -452,4 +452,37 @@ public class NavSharedTest {
         // 40 m off after ~31 s, plus the 10 s hold; never needs ~88 m (~68 s + hold)
         assertTrue("renewed " + renewedAt + " s after leaving", renewedAt >= 30 && renewedAt <= 50);
     }
+
+    // ---- trip from another start ----------------------------------------------------------
+
+    @Test
+    public void fromToPhrase() {
+        String[] a = AddressWords.fromTo("от отеля Хилтон до площади Фонтанов");
+        assertEquals("отеля Хилтон", a[0]);
+        assertEquals("площади Фонтанов", a[1]);
+        String[] b = AddressWords.fromTo("из 12 микрорайона дом 74 до 7 микрорайона дом 5");
+        assertEquals("12 микрорайона дом 74", b[0]);
+        assertEquals("7 микрорайона дом 5", b[1]);
+        assertNull(AddressWords.fromTo("12 микрорайон дом 74"));
+        assertNull(AddressWords.fromTo("Холидей Инн"));
+    }
+
+    @Test
+    public void polylineRunAndProjection() {
+        double lat0 = 40.37, lon0 = 49.84; // Baku
+        double dLat = 100 / 111320.0;
+        double dLon = 100 / (111320.0 * Math.cos(Math.toRadians(lat0)));
+        double[] r = {lat0, lon0, lat0 + dLat, lon0, lat0 + dLat, lon0 + dLon}; // 100 m north, 100 m east
+        assertEquals(200, Polyline.length(r), 1);
+        double[] p = Polyline.pointAt(r, 50);
+        assertEquals(lat0 + dLat / 2, p[0], 1e-6);
+        assertEquals(0, p[2], 1);
+        double[] q = Polyline.pointAt(r, 150);
+        assertEquals(lon0 + dLon / 2, q[1], 1e-6);
+        assertEquals(90, q[2], 1);
+        double[] end = Polyline.pointAt(r, 999);
+        assertEquals(lon0 + dLon, end[1], 1e-6);
+        assertEquals(150, Polyline.project(r, lat0 + dLat + 10 / 111320.0, lon0 + dLon / 2), 2);
+        assertEquals(0, Polyline.project(r, lat0 - dLat, lon0), 1);
+    }
 }

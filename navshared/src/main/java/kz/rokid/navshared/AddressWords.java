@@ -84,4 +84,15 @@ public final class AddressWords {
         }
         return null;
     }
+
+    private static final Pattern FROM_TO = Pattern.compile(
+            "^\\s*(?:от|из|с)\\s+(.+?)\\s+(?:до|в сторону)\\s+(.+?)\\s*$", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    /** "от вокзала до отеля Хилтон" → {"вокзала", "отеля Хилтон"}; null if not a from-to phrase. */
+    public static String[] fromTo(String query) {
+        if (query == null) return null;
+        Matcher m = FROM_TO.matcher(query);
+        if (!m.find()) return null;
+        return new String[] {m.group(1), m.group(2)};
+    }
 }
