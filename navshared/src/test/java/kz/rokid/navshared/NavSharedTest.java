@@ -784,4 +784,28 @@ public class NavSharedTest {
         assertEquals(3, back.size());
         assertEquals(st.get(2).label, back.get(2).label);
     }
+
+    @Test
+    public void osmAndSharedRouteGivesLineTurnsAndStreets() {
+        String xml = "<?xml version='1.0' encoding='UTF-8'?><gpx version=\"1.1\" creator=\"OsmAnd\" xmlns:osmand=\"https://osmand.net\">"
+                + "<wpt lat=\"40.3827\" lon=\"49.8749\"><name>Ibis Baku City</name></wpt>"
+                + "<trk><trkseg><trkpt lat=\"40.4000\" lon=\"49.8600\"/><trkpt lat=\"40.3950\" lon=\"49.8600\"/>"
+                + "<trkpt lat=\"40.3900\" lon=\"49.8600\"/><trkpt lat=\"40.3900\" lon=\"49.8700\"/><trkpt lat=\"40.3827\" lon=\"49.8749\"/>"
+                + "<extensions><osmand:route><segment id=\"1\" length=\"3\" startTrkptIdx=\"0\" names=\"0\" types=\"1\"/>"
+                + "<segment id=\"2\" length=\"2\" startTrkptIdx=\"2\" turnType=\"TL\" names=\"2\"/></osmand:route>"
+                + "<osmand:types><type t=\"name\" v=\"Bülbül prospekti\"/><type t=\"highway\" v=\"primary\"/>"
+                + "<type t=\"name\" v=\"Xocalı prospekti\"/></osmand:types></extensions></trkseg></trk></gpx>";
+        OsmAndGpx g = OsmAndGpx.parse(xml);
+        assertNotNull(g);
+        assertEquals(10, g.line.length);
+        assertEquals(1, g.turns.size());
+        assertEquals("Налево", g.turns.get(0).what);
+        assertEquals("Xocalı prospekti", g.turns.get(0).street);
+        assertEquals("Ibis Baku City", g.destName);
+        java.util.List<PreviewStages.Stage> st = PreviewStages.forTurns(g.line, g.turns, "начало", g.destName, true);
+        assertEquals(3, st.size());
+        assertTrue(st.get(1).label, st.get(1).label.startsWith("Налево на Xocalı prospekti"));
+        assertNull(OsmAndGpx.parse("<gpx></gpx>"));
+        assertNotNull(OsmAndGpx.parse(OsmAndGpx.toGpx(g.line, "x")));
+    }
 }

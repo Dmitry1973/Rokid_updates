@@ -56,6 +56,8 @@ final class OsmAndLink implements ServiceConnection {
     private static final int TX_NAVIGATE = IBinder.FIRST_CALL_TRANSACTION + 31;
     private static final int TX_NAVIGATE_GPX = IBinder.FIRST_CALL_TRANSACTION + 32;
     private static final int TX_REMOVE_GPX = IBinder.FIRST_CALL_TRANSACTION + 33;
+    private static final int TX_IMPORT_GPX = IBinder.FIRST_CALL_TRANSACTION + 12;
+    private static final int TX_SET_MAP_LOCATION = IBinder.FIRST_CALL_TRANSACTION + 16;
     private static final int TX_GET_PREFERENCE = IBinder.FIRST_CALL_TRANSACTION + 94;
     private static final int TX_REGISTER_NAV = IBinder.FIRST_CALL_TRANSACTION + 65;
     private static final int TX_REGISTER_VOICE = IBinder.FIRST_CALL_TRANSACTION + 71;
@@ -358,11 +360,43 @@ final class OsmAndLink implements ServiceConnection {
 
     /** Deletes a GPX file that an earlier navigateGpx saved. */
     boolean removeGpx(String fileName) {
+        return removeGpx(fileName, "import/" + fileName);
+    }
+
+    /** Deletes a track by its path under OsmAnd's tracks/ folder (group «Tracks: edit»). */
+    boolean removeGpx(String fileName, String relativePath) {
         Bundle params = new Bundle();
         params.putString("fileName", fileName);
         // OsmAnd takes relativePath as the path under tracks/ ("import" alone is the folder)
-        params.putString("relativePath", "import/" + fileName);
+        params.putString("relativePath", relativePath);
         return call(TX_REMOVE_GPX, params);
+    }
+
+    /**
+     * Saves a GPX under tracks/{destinationPath} and shows it on OsmAnd's map, with no
+     * navigation and no change of position (ImportGpxParams; group «Tracks: edit», off by
+     * default in OsmAnd's connected-app settings).
+     */
+    boolean importGpx(String gpx, String destinationPath, String color) {
+        Bundle params = new Bundle();
+        params.putString("gpxAbsolutePath", null);
+        params.putParcelable("gpxUri", null);
+        params.putString("sourceRawData", gpx);
+        params.putString("destinationPath", destinationPath);
+        params.putString("color", color);
+        params.putBoolean("show", true);
+        return call(TX_IMPORT_GPX, params);
+    }
+
+    /** Moves OsmAnd's map to a point (group «Map», on by default). */
+    boolean setMapLocation(double lat, double lon, int zoom) {
+        Bundle params = new Bundle();
+        params.putDouble("latitude", lat);
+        params.putDouble("longitude", lon);
+        params.putInt("zoom", zoom);
+        params.putFloat("rotation", 0f);
+        params.putBoolean("animated", false);
+        return call(TX_SET_MAP_LOCATION, params);
     }
 
     private boolean call(int code, Bundle params) {

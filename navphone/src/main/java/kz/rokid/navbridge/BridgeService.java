@@ -69,6 +69,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** Any route on the glasses or in OsmAnd: the bridge screen shows «Сбросить маршрут». */
     static volatile boolean hasRoute;
     static final String ACTION_RESET_ROUTE = "kz.rokid.navbridge.RESET_ROUTE";
+    static final String ACTION_SHARED_ROUTE = "kz.rokid.navbridge.SHARED_ROUTE";
     static volatile boolean glassesConnected;
     static volatile String statusMap = "—";
 
@@ -255,6 +256,14 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     @Override
                     public void run() {
                         resetRoute("phone button");
+                    }
+                });
+            } else if (ACTION_SHARED_ROUTE.equals(a)) {
+                enterForeground(false);
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        sharedRoute();
                     }
                 });
             } else if (ACTION_AREA_DELETE.equals(a)) {
@@ -996,6 +1005,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         routeAgreeSent = true;
         sendOverviewRoads(line, dLat, dLon);
         statusGuidance = "очки: просмотр";
+        hidePreviewTrack();
+        if (!SHARE_REQUEST.equals(req)) showPreviewTrack(line, "Линия моста (не OsmAnd)");
         // every stage's map ahead, in order: stepping on never waits for the phone
         previewCells.clear();
         for (kz.rokid.navshared.PreviewStages.Stage x : stages) {
@@ -1066,6 +1077,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         pendingStartAt = 0;
         trip = null;
+        osmShared = null;
+        hidePreviewTrack();
         boolean stopped = OsmAndLink.STATE_OK.equals(osmand.state()) && osmand.stopNavigation();
         destLat = Double.NaN;
         destLon = Double.NaN;
@@ -1651,7 +1664,25 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         boolean offRule = route != null && ownOff.check(route, now, lat, lon, offRoute(route, lat, lon));
         boolean off = agreeNow && offRule;
         boolean disagree = route != null && !agreeNow && now - routeAt > 60000;
-        if ((route == null || off || disagree || profileChanged) && now - routeFailAt > 60000) {
+        double[] os = osmShared;
+        if (os != null) {
+            // OsmAnd's own line (shared from OsmAnd): used while it is OsmAnd's route to here;
+            // a reroute (no longer agrees, or he left it) drops it and the guess returns
+            boolean otherDest = Geo.distance(os[os.length - 2], os[os.length - 1], dLat, dLon) > 300;
+            if (otherDest || route == os && (off || disagree)) {
+                android.util.Log.i("NavRoute", "OsmAnd's shared line dropped: " + (otherDest ? "other destination" : "rerouted"));
+                osmShared = null;
+                os = null;
+                if (route != null && route == osmSharedSent) route = null;
+            } else if (route != os) {
+                route = os;
+                osmSharedSent = os;
+                routeAt = now;
+                routeSent = false;
+                android.util.Log.i("NavRoute", "OsmAnd's shared line used");
+            }
+        }
+        if (os == null && (route == null || off || disagree || profileChanged) && now - routeFailAt > 60000) {
             double[] r = routeFetcher.fetch(rp, lat, lon, dLat, dLon, left,
                     osmTurnDist, turnSide(osmTurnType), osmTurn2Dist, turnSide(osmTurn2Type));
             routeAt = now;
@@ -1812,6 +1843,103 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             return ok;
         }
     }
+
+    /** OsmAnd's own route line, shared from OsmAnd while it navigates there; null if none. */
+    private volatile double[] osmShared, osmSharedSent;
+
+    /**
+     * A route OsmAnd shared («Отправить на очки»). If OsmAnd is guiding him there from here, its
+     * line replaces our guess; otherwise the glasses show it as a preview with OsmAnd's turns.
+     */
+    private void sharedRoute() {
+        String xml;
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), ShareActivity.FILE);
+            byte[] b = new byte[(int) f.length()];
+            java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f));
+            in.readFully(b);
+            in.close();
+            xml = new String(b, "UTF-8");
+        } catch (java.io.IOException e) {
+            android.util.Log.i("NavRoute", "shared route unreadable: " + e);
+            return;
+        }
+        final kz.rokid.navshared.OsmAndGpx g = kz.rokid.navshared.OsmAndGpx.parse(xml);
+        if (g == null) return;
+        final double[] ll = g.line;
+        int n = ll.length;
+        double len = 0;
+        for (int i = 0; i + 3 < n; i += 2) len += Geo.distance(ll[i], ll[i + 1], ll[i + 2], ll[i + 3]);
+        boolean near = !Double.isNaN(posLat) && kz.rokid.navshared.RouteShape.distanceTo(ll, posLat, posLon) < 300
+                && Geo.distance(posLat, posLon, ll[0], ll[1]) < 2000;
+        boolean osmGuides = !Double.isNaN(destLat) && Geo.distance(destLat, destLon, ll[n - 2], ll[n - 1]) < 300;
+        android.util.Log.i("NavRoute", "shared route: " + n / 2 + " points, " + Math.round(len) + " m, "
+                + g.turns.size() + " turns" + (g.fromOsmAnd ? " (OsmAnd)" : "") + ", near " + near + ", OsmAnd guides there " + osmGuides);
+        if (near && osmGuides) {
+            osmShared = ll;
+            statusGuidance = "линия OsmAnd на очках";
+            mapHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mapWork();
+                }
+            });
+            return;
+        }
+        resetRoute("shared route preview", false);
+        final String dName = g.destName.length() > 0 ? g.destName : "цель";
+        final String text = "Маршрут OsmAnd: " + Fmt.distance((int) Math.round(len))
+                + (g.turns.isEmpty() ? "" : ", поворотов " + g.turns.size());
+        final boolean car = "car".equals(routeProfile());
+        mapHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                java.util.List<kz.rokid.navshared.PreviewStages.Stage> st = g.turns.isEmpty()
+                        ? lineStages(mapFetcher, ll, null, "начало маршрута", dName, car)
+                        : kz.rokid.navshared.PreviewStages.forTurns(ll, g.turns, "начало маршрута", dName, car);
+                showPreview(SHARE_REQUEST, ll, ll[0], ll[1], ll[ll.length - 2], ll[ll.length - 1], text, st, "Маршрут OsmAnd");
+            }
+        });
+    }
+
+    private static final String PREVIEW_TRACK = "rokid_preview.gpx";
+    private volatile boolean previewTrackShown;
+
+    /**
+     * A far start: our line shown in OsmAnd as a plain track (no navigation, his position
+     * untouched), and OsmAnd opened on it. Without the «Tracks: edit» permission OsmAnd is
+     * given the track through its URL API (shown, but it can't be removed later).
+     */
+    private void showPreviewTrack(double[] line, String label) {
+        String gpx = kz.rokid.navshared.OsmAndGpx.toGpx(line, label);
+        boolean ok = OsmAndLink.STATE_OK.equals(osmand.state()) && osmand.importGpx(gpx, PREVIEW_TRACK, "#ff0000");
+        previewTrackShown = ok;
+        String pkg = osmand.installedPackage();
+        try {
+            if (!ok && pkg != null) {
+                Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("osmand.api://show_gpx")).setPackage(pkg)
+                        .putExtra("data", gpx).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } else if (pkg != null) {
+                osmand.setMapLocation(line[0], line[1], 12);
+                Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.i("NavRoute", "OsmAnd not opened: " + e);
+        }
+        android.util.Log.i("NavRoute", "preview track in OsmAnd: " + (ok ? "imported and shown" : "URL API (no «Tracks: edit» permission)"));
+    }
+
+    private void hidePreviewTrack() {
+        if (!previewTrackShown) return;
+        previewTrackShown = false;
+        boolean ok = osmand.removeGpx(PREVIEW_TRACK, PREVIEW_TRACK);
+        android.util.Log.i("NavRoute", "preview track removed from OsmAnd: " + ok);
+    }
+
+    /** The request id of a preview that came from OsmAnd, not from a question on the glasses. */
+    static final String SHARE_REQUEST = "share";
 
     /** A map (the cell around a point, or "ov:" main roads) as the messages the glasses take. */
     static java.util.List<NavMessage> mapMessages(String id, double lat0, double lon0, java.util.List<MapFeature> fs) {

@@ -330,6 +330,14 @@ final class VoiceRoute implements VoiceInput.Listener {
     void onGoResult(NavMessage m) {
         // a late answer after our own timeout still counts: the route may well be built
         String rq = m.get(NavKeys.REQUEST, "");
+        if ("share".equals(rq) && m.getBool(NavKeys.PREVIEW)) {
+            // a route OsmAnd sent («Отправить на очки»): shown whatever the glasses were doing
+            if (isOpen()) close();
+            speaker.say("Маршрут из OsmAnd. Листайте по шагам", null);
+            host.voicePreview(kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LAT, 0)), kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LON, 0)), m.get(NavKeys.TEXT, ""),
+                    m.get(NavKeys.STAGES, ""), m.get(NavKeys.PREVIEW_WHY, ""));
+            return;
+        }
         if (rq.length() > 0 && !rq.equals(String.valueOf(goAttempt))) {
             android.util.Log.i("NavVoice", "go result for old request " + rq + " ignored");
             return;
