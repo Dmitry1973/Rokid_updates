@@ -42,8 +42,6 @@ final class NavView extends View {
     NavMessage last;
     long lastAt;
     boolean menuOpen;
-    /** Until then the open menu is hidden and the map shown (live preview of a setting). */
-    long menuPeekUntil;
     /** Kept for the whole process: coming back to the app shows map and route at once. */
     private static final MapStore SHARED_STORE = new MapStore();
     final MapStore store = SHARED_STORE;
@@ -102,8 +100,7 @@ final class NavView extends View {
         c.scale(s, s);
         long now = System.currentTimeMillis();
         boolean stale = last == null || now - lastAt > STALE_MS;
-        // the menu steps aside for a moment to show a changed setting on the map (mark height)
-        boolean menu = menuOpen && now >= menuPeekUntil;
+        boolean menu = menuOpen;
 
         String modeName = (mode == MODE_DRIVE ? "НА МАШИНЕ" : bike ? "НА ВЕЛОСИПЕДЕ" : "ПЕШКОМ")
                 + (modeAuto ? " · OsmAnd" : "");
@@ -114,12 +111,12 @@ final class NavView extends View {
                 overviewSeenAt = store.newDestAt;
                 overviewUntil = now + 7000;
             }
+            renderer.viewBottom = getHeight() / s;
             if (now < overviewUntil && store.route != null && !Double.isNaN(store.route.destLat)) {
                 renderer.drawOverview(c, store, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                         Geo.fromE6(last.getInt(NavKeys.LON, 0)), MAP_TOP,
                         last.getInt(NavKeys.LEFT_DIST, -1));
             } else {
-                renderer.viewBottom = getHeight() / s;
                 renderer.draw(c, store, mapView, Geo.fromE6(last.getInt(NavKeys.LAT, 0)),
                     Geo.fromE6(last.getInt(NavKeys.LON, 0)), heading,
                     mode == MODE_DRIVE, MAP_TOP, streetNames, houseNumbers,

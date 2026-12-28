@@ -721,27 +721,19 @@ public class NavSharedTest {
     }
 
     @Test
-    public void positionMarkStaysWellInsideTheVisibleMap() {
+    public void positionMarkSitsJustAboveTheMapWindowEdge() {
         float top = 196; // map top under the guidance lines
-        for (float h = 520; h <= 700; h += 20) {
+        for (float h = 400; h <= 700; h += 20) {
             float bottom = MapLayout.bottom(h);
+            assertTrue(bottom <= MapLayout.WINDOW_BOTTOM && bottom <= h);
             float me = MapLayout.meRow(top, bottom);
-            assertTrue("h " + h, me + MapLayout.MARK_HALF <= bottom - 80); // clearly above the lower edge
+            assertTrue("h " + h, me + MapLayout.MARK_HALF < bottom); // whole mark inside the window
             assertTrue("h " + h, me - MapLayout.MARK_HALF > top);
-            assertTrue("h " + h, me - top >= (bottom - top) * 0.5f); // most of the map is road ahead
+            assertTrue("h " + h, bottom - me <= Math.max(0.05f * (bottom - top), MapLayout.MARK_HALF + 4) + 0.01f);
             assertTrue(MapLayout.lookRow(top, bottom) < me);
         }
-        // menu steps: highest first, each lower than the one before, all on screen
-        float prev = 0;
-        for (int st = 0; st < MapLayout.STEPS.length; st++) {
-            float me = MapLayout.meRow(top, 640, st);
-            assertTrue(me > prev);
-            assertTrue(me + MapLayout.MARK_HALF <= 640 - 28);
-            prev = me;
-        }
-        assertEquals(MapLayout.meRow(top, 640), MapLayout.meRow(top, 640, MapLayout.DEFAULT_STEP), 0);
-        assertEquals(MapLayout.meRow(top, 640, 0), MapLayout.meRow(top, 640, -3), 0);
-        assertEquals(640, MapLayout.bottom(0), 0); // height unknown yet
-        assertTrue(MapLayout.meRow(top, 640) < 585 - 60); // well above the old 585 px
+        assertEquals(MapLayout.WINDOW_BOTTOM, MapLayout.bottom(0), 0); // height unknown yet
+        float me = MapLayout.meRow(top, MapLayout.bottom(640));
+        assertTrue("near y 500: " + me, me > 490 && me < 510); // was 585 of 640, not visible
     }
 }

@@ -83,8 +83,6 @@ final class MapRenderer {
     private float meY;
     /** Lowest visible row of the map in layout pixels (set by the view from its real height). */
     float viewBottom = 640;
-    /** Menu «Метка»: height step of the own-position mark (MapLayout.STEPS). */
-    int markStep = kz.rokid.navshared.MapLayout.DEFAULT_STEP;
 
     MapRenderer() {
         line.setStyle(Paint.Style.STROKE);
@@ -116,7 +114,7 @@ final class MapRenderer {
         cosT = Math.cos(t);
         camR = FOCAL / (scale * 0.9);
         cy = kz.rokid.navshared.MapLayout.lookRow(top, bottomY);
-        meRow = kz.rokid.navshared.MapLayout.meRow(top, bottomY, markStep); // well above the lower edge (was 585)
+        meRow = kz.rokid.navshared.MapLayout.meRow(top, bottomY); // just above the window's lower edge (was 585 of 640)
         double k = (meRow - cy) / FOCAL;
         camA = k * camR / (sinT + k * cosT);
 
@@ -332,7 +330,7 @@ final class MapRenderer {
                     if (p0 == null || p1 == null) continue;
                     float mx = (p0[0] + p1[0]) / 2;
                     float my = (p0[1] + p1[1]) / 2;
-                    float d = Math.abs(mx - CX) + Math.abs(my - (top + 640) / 2f) * 0.5f;
+                    float d = Math.abs(mx - CX) + Math.abs(my - (top + bottomY) / 2f) * 0.5f;
                     if (d < best) {
                         best = d;
                         at = new float[] {mx, my};
@@ -510,7 +508,8 @@ final class MapRenderer {
             }
         }
         float boxTop = top + 40;
-        float boxH = 640 - boxTop - 30;
+        float wb = kz.rokid.navshared.MapLayout.bottom(viewBottom);
+        float boxH = wb - boxTop - 30;
         double w = Math.max(50, maxX - minX);
         double h = Math.max(50, maxY - minY);
         final double sc = Math.min(430 / w, boxH / h);
@@ -518,7 +517,7 @@ final class MapRenderer {
         final double cyw = (minY + maxY) / 2;
         final float midY = boxTop + boxH / 2;
         c.save();
-        c.clipRect(0, top, 480, 640);
+        c.clipRect(0, top, 480, wb);
         for (int layer = 0; layer < 2; layer++) {
         MapStore.Region region = layer == 0 ? store.overview : store.region;
         if (region != null) {

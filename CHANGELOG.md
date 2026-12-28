@@ -1,5 +1,12 @@
 # Changelog
 
+## Navigation 0.7.4 (2026-12-28, bridge stays 0.6.3)
+- The map window now ends at y 528 (`MapLayout.WINDOW_BOTTOM`, one constant), black below;
+  Dmitry does not see the lower strip of the display. Top view, 3D camera and the route
+  overview are laid out for that window.
+- Own-position mark ~5% of the window height above its lower edge (y ≈ 500, whole mark
+  inside), as in ordinary navigation apps; the «Метка «я»» menu item of 0.7.3 is removed.
+
 ## Navigation 0.7.3 + Nav bridge 0.6.3 (2026-12-28)
 - Own-position mark was not visible on the glasses (it sat at 585 px, 55 px above the 640 px
   edge). It now sits at 70% of the map height (≈ 500 px), at least 110 px above the lower edge,
