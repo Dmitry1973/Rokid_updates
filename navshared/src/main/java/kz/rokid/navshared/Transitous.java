@@ -29,7 +29,20 @@ public final class Transitous {
 
     /** Options from a plan answer, fastest first, at most {@code max}. */
     public static List<TransitPlanner.Option> parse(String json, int max) throws org.json.JSONException {
+        return parse(json, max, System.currentTimeMillis());
+    }
+
+    /** Waiting longer than this for the first ride (the night's last bus is gone) drops a trip. */
+    public static final int MAX_WAIT_MIN = 90;
+
+    /**
+     * As {@link #parse(String, int)} at time {@code now}: a trip whose first ride leaves more than
+     * {@link #MAX_WAIT_MIN} from now (overnight) is dropped while sooner ones exist, otherwise
+     * kept with its wait in the label.
+     */
+    public static List<TransitPlanner.Option> parse(String json, int max, long now) throws org.json.JSONException {
         List<TransitPlanner.Option> out = new ArrayList<TransitPlanner.Option>();
+        List<TransitPlanner.Option> late = new ArrayList<TransitPlanner.Option>();
         JSONArray its = new JSONObject(json).optJSONArray("itineraries");
         if (its == null) return out;
         for (int i = 0; i < its.length(); i++) {
@@ -39,6 +52,7 @@ public final class Transitous {
             int[] walk = new int[3]; // before the first ride, between, after the last
             int ride = 0;
             String depart = null;
+            long departAt = -1;
             boolean usable = true;
             for (int k = 0; k < legs.length(); k++) {
                 JSONObject leg = legs.getJSONObject(k);
@@ -58,17 +72,24 @@ public final class Transitous {
                     usable = false;
                     break;
                 }
-                if (rides.isEmpty()) depart = clock(leg.optJSONObject("from"));
+                if (rides.isEmpty()) {
+                    depart = clock(leg.optJSONObject("from"));
+                    departAt = millis(leg.optJSONObject("from"));
+                }
                 ride += (int) Math.round(length(r.shape != null ? r.shape : r.stops));
                 rides.add(r);
             }
             if (!usable || rides.isEmpty()) continue;
             int minutes = (int) Math.round(it.optInt("duration", 0) / 60.0);
             TransitRoute r2 = rides.size() > 1 ? rides.get(1) : null;
-            out.add(TransitPlanner.Option.of(rides.get(0), r2, walk[0], r2 != null ? walk[1] : 0,
-                    r2 != null ? walk[2] : walk[1] + walk[2], ride, minutes, depart));
+            TransitPlanner.Option o = TransitPlanner.Option.of(rides.get(0), r2, walk[0], r2 != null ? walk[1] : 0,
+                    r2 != null ? walk[2] : walk[1] + walk[2], ride, minutes, depart);
+            o.waitMin = departAt > 0 ? (int) Math.max(0, (departAt - now) / 60000) : -1;
+            if (o.waitMin > MAX_WAIT_MIN) late.add(o);
+            else out.add(o);
             if (out.size() >= max) break;
         }
+        if (out.isEmpty() && !late.isEmpty()) out.add(late.get(0)); // only a morning trip: shown, with its wait
         return out;
     }
 
@@ -189,6 +210,17 @@ public final class Transitous {
         double sum = 0;
         for (int i = 0; i + 3 < l.length; i += 2) sum += Geo.distance(l[i], l[i + 1], l[i + 2], l[i + 3]);
         return sum;
+    }
+
+    private static long millis(JSONObject place) {
+        if (place == null) return -1;
+        String t = place.optString("departure", place.optString("scheduledDeparture", ""));
+        if (t.length() < 16) return -1;
+        try {
+            return new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssX", Locale.US).parse(t.replaceAll("\\.\\d+", "")).getTime();
+        } catch (java.text.ParseException e) {
+            return -1;
+        }
     }
 
     /** "17:45" in the stop's own time zone (its tz, else the device's), from an ISO time. */

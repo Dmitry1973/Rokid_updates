@@ -138,6 +138,9 @@ final class VoiceRoute implements VoiceInput.Listener {
     /** The dialog came from text typed on the phone: no listening until it closes. */
     private boolean typed;
 
+    /** Mode of the route asked for; applied to the layout when the route is built (not a preview). */
+    private String goMode;
+
     /** Mode pressed on the phone for a typed route; null = ask. */
     private String typedProfile;
 
@@ -395,6 +398,8 @@ final class VoiceRoute implements VoiceInput.Listener {
         state = RESULT;
         items.clear();
         boolean ok = m.getBool(NavKeys.OK);
+        if (ok && goMode != null) host.voiceSetMode(goMode);
+        goMode = null;
         title = ok ? "Маршрут построен" : "Не получилось";
         status = m.get(NavKeys.TEXT, "");
         changed();
@@ -580,7 +585,9 @@ final class VoiceRoute implements VoiceInput.Listener {
     private void chooseMode(int i) {
         String profile = MODE_PROFILES[i];
         android.util.Log.i("NavVoice", "mode " + profile + ", go");
-        if (i < 3) host.voiceSetMode(profile);
+        // the layout follows the mode only once the route is really guided: a preview (far
+        // start) must not leave «НА МАШИНЕ» behind for his next route in OsmAnd
+        goMode = i < 3 ? profile : null;
         NavMessage go = new NavMessage(NavMessage.TYPE_GO).put(NavKeys.PROFILE, profile);
         if (places.isEmpty()) {
             go.put(NavKeys.QUERY, query);

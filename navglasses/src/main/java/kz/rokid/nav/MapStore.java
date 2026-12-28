@@ -87,6 +87,8 @@ final class MapStore {
     private int droppedFeatures;
     /** Main roads around the whole route, for the overview. */
     volatile Region overview;
+    /** The overview being replaced, kept until the new one is complete (an empty one keeps it). */
+    private volatile Region keptOverview;
     volatile Route route;
     /** When a route to a new destination arrived (the glasses show the overview then). */
     volatile long newDestAt;
@@ -136,7 +138,10 @@ final class MapStore {
                 nb.preview = m.getBool(NavKeys.PREVIEW);
                 building.put(id, nb);
             }
-            if (id.startsWith("ov:")) overview = null; // the old route's roads go
+            if (id.startsWith("ov:")) {
+                if (overview != null) keptOverview = overview;
+                overview = null; // the old route's roads go
+            }
             return true;
         }
         if (NavMessage.TYPE_MAP_FEATURE.equals(t)) {
@@ -167,7 +172,16 @@ final class MapStore {
             android.util.Log.i("NavMap", lastMapLog);
             if (want >= 0 && b.received < want) return true; // incomplete: the glasses ask again
             if (id.startsWith("ov:")) {
-                overview = r;
+                Region kept = keptOverview;
+                keptOverview = null;
+                if (b.shapes.isEmpty() && kept != null && !kept.shapes.isEmpty()
+                        && Geo.distance(kept.lat0, kept.lon0, b.lat, b.lon) < 3000) {
+                    // an empty set (the phone's download failed) never replaces good roads of the same route
+                    android.util.Log.i("NavMap", "empty overview ignored: the roads of this route stay");
+                    overview = kept;
+                } else {
+                    overview = r;
+                }
             } else {
                 synchronized (this) {
                     recent.remove(id);

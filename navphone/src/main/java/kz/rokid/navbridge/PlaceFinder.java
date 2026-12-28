@@ -86,9 +86,13 @@ final class PlaceFinder {
             // one wins (city/town over village, then Nominatim's importance)
             int bestK = -1;
             double[] best = null;
+            boolean asked = false;
             for (int k : new int[] {w.length - 1, 0}) {
                 if (!cityCandidate(w[k])) continue;
-                double[] cc = cityCentre(w[k]);
+                if (asked) sleepQuietly(1100); // Nominatim: one request a second
+                asked = true;
+                // a city or town only: «ibis» is also a village in the Philippines
+                double[] cc = cityCentre(w[k], true);
                 if (cc == null) continue;
                 if (best == null || cc[3] > best[3] || cc[3] == best[3] && cc[2] > best[2]) {
                     best = cc;
@@ -99,10 +103,32 @@ final class PlaceFinder {
                 StringBuilder rest = new StringBuilder();
                 for (int i = 0; i < w.length; i++) if (i != bestK) rest.append(rest.length() > 0 ? " " : "").append(w[i]);
                 Log.i(TAG, "«" + q + "»: city " + w[bestK] + ", searching «" + rest + "» there");
+                lastCity = w[bestK];
+                lastCityLat = best[0];
+                lastCityLon = best[1];
                 return findAt(rest.toString(), best[0], best[1], true, w[bestK]);
             }
         }
-        return findAt(query, lat, lon, local, null);
+        String city = null;
+        if (local && lastCity != null && Geo.distance(lat, lon, lastCityLat, lastCityLon) < 40000
+                && !q.contains(lastCity)) {
+            // «от баку аэропорт до гостиница ибис»: the start's city goes on with the destination
+            city = lastCity;
+            Log.i(TAG, "«" + q + "»: searched in " + city + ", the start's city");
+        }
+        return findAt(query, lat, lon, local, city);
+    }
+
+    /** The city named in the last search (a start like «баку аэропорт») and its centre. */
+    private static volatile String lastCity;
+    private static volatile double lastCityLat, lastCityLon;
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static final Set<String> NOT_CITIES = new java.util.HashSet<String>(java.util.Arrays.asList(
@@ -176,8 +202,10 @@ final class PlaceFinder {
             // spelling right after the Cyrillic name
             String forLatin = bare.length() > 0 ? bare : forms.get(0);
             if (!query.matches(".*\\d.*")) {
+                List<String> lc = city != null ? AddressWords.latinForms(city) : new ArrayList<String>();
+                String cityLatin = city == null ? null : lc.isEmpty() ? city : lc.get(0);
                 for (String lf : AddressWords.latinForms(forLatin)) {
-                    if (city != null) variants.add(lf + " " + city);
+                    if (cityLatin != null) variants.add(lf + " " + cityLatin); // «ibis baku»
                     variants.add(lf);
                 }
             }

@@ -56,6 +56,7 @@ final class OsmAndLink implements ServiceConnection {
     private static final int TX_NAVIGATE = IBinder.FIRST_CALL_TRANSACTION + 31;
     private static final int TX_NAVIGATE_GPX = IBinder.FIRST_CALL_TRANSACTION + 32;
     private static final int TX_REMOVE_GPX = IBinder.FIRST_CALL_TRANSACTION + 33;
+    private static final int TX_HIDE_GPX = IBinder.FIRST_CALL_TRANSACTION + 14;
     private static final int TX_IMPORT_GPX = IBinder.FIRST_CALL_TRANSACTION + 12;
     private static final int TX_SET_MAP_LOCATION = IBinder.FIRST_CALL_TRANSACTION + 16;
     private static final int TX_GET_PREFERENCE = IBinder.FIRST_CALL_TRANSACTION + 94;
@@ -361,6 +362,17 @@ final class OsmAndLink implements ServiceConnection {
     /** Deletes a GPX file that an earlier navigateGpx saved. */
     boolean removeGpx(String fileName) {
         return removeGpx(fileName, "import/" + fileName);
+    }
+
+    /**
+     * Takes a shown track off OsmAnd's map by its file name (HideGpxParams). Needed because
+     * removeGpx deletes only files OsmAnd marked as API-imported, and its importGpx often
+     * fails to mark them (it checks for the file after creating it).
+     */
+    boolean hideGpx(String fileName) {
+        Bundle params = new Bundle();
+        params.putString("fileName", fileName);
+        return call(TX_HIDE_GPX, params);
     }
 
     /** Deletes a track by its path under OsmAnd's tracks/ folder (group «Tracks: edit»). */

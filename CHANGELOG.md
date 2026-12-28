@@ -1,5 +1,20 @@
 # Changelog
 
+## Navigation 0.7.16 + Nav bridge 0.6.17 (2026-12-28)
+
+- The glasses layout takes a typed or spoken mode only once that route is really built; a
+  preview (far start) no longer leaves «НА МАШИНЕ» for his next route in OsmAnd.
+- Search: city detection in two-word queries takes cities and towns only, one Nominatim request
+  a second; the start's city («от баку аэропорт …») goes on with the destination search, and
+  Latin forms are paired with the Latin city name («ibis baku»).
+- Overview roads: the bridge resends the roads it already has for the same route instead of
+  downloading again; the glasses never let an empty set replace good roads of the same route.
+- Transitous: trips leaving more than 90 min from now are dropped while sooner ones exist;
+  otherwise shown with «ждать …» and the travel time without the wait.
+- Preview track: hidden in OsmAnd (hideGpx) before removal; OsmAnd's importGpx often fails to
+  mark its file as API-imported, so removeGpx alone can't delete it.
+- Rollback pair: vc 95 / 96.
+
 ## Navigation 0.7.15 + Nav bridge 0.6.16 (2026-12-28)
 
 - Search: when both ends of a query look like a town («ibis baku»), the bigger one wins (city or

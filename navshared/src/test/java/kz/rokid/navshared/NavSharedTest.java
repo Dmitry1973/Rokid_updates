@@ -847,7 +847,8 @@ public class NavSharedTest {
                 + "{\"mode\":\"WALK\",\"distance\":300,\"from\":{\"lat\":54.96,\"lon\":20.475,\"name\":\"\"},\"to\":{\"lat\":54.962,\"lon\":20.479,\"name\":\"\"}}]},"
                 + "{\"duration\":1800,\"legs\":[{\"mode\":\"CAR\",\"from\":{\"lat\":1,\"lon\":1,\"name\":\"\"},\"to\":{\"lat\":2,\"lon\":2,\"name\":\"\"}}]}"
                 + "]}";
-        java.util.List<TransitPlanner.Option> o = Transitous.parse(json, 3);
+        long now = 1798472400000L; // 2026-12-28 15:40 UTC, 5 min before the bus
+        java.util.List<TransitPlanner.Option> o = Transitous.parse(json, 3, now);
         assertEquals(1, o.size()); // the car trip is not a transit option
         TransitPlanner.Option a = o.get(0);
         assertEquals("Автобус 141", a.route.title());
@@ -859,6 +860,10 @@ public class NavSharedTest {
         assertEquals("17:45", a.depart); // Kaliningrad is UTC+2
         assertTrue(a.label().contains("отпр. 17:45"));
         assertFalse(a.change());
+        assertEquals(5, a.waitMin);
+        // the same bus seen at 08:00 UTC: an overnight-like wait, still the only trip → kept, marked
+        TransitPlanner.Option b = Transitous.parse(json, 3, now - 460 * 60000L).get(0);
+        assertTrue(b.label(), b.label().contains("ждать"));
     }
 
     @Test

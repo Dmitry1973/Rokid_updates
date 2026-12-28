@@ -51,6 +51,8 @@ public final class TransitPlanner {
 
         /** Departure of the first ride by timetable ("17:45", local time there); null = no timetable. */
         public String depart;
+        /** Minutes from now until the first ride leaves (timetable); -1 unknown. */
+        public int waitMin = -1;
 
         /** An option from a timetable planner (Transitous); ride metres and minutes as given. */
         public static Option of(TransitRoute route, TransitRoute route2, int walk1, int walkX, int walk2, int ride,
@@ -72,7 +74,11 @@ public final class TransitPlanner {
 
         /** One short line for the choice list. */
         public String label() {
-            String time = depart != null ? "отпр. " + depart + " · " + minutes + "\u00a0мин" : "~" + minutes + "\u00a0мин";
+            // a long wait counts on its own: «454 мин» was mostly a night at the stop
+            int travel = waitMin > 30 ? Math.max(1, minutes - waitMin) : minutes;
+            String time = depart != null
+                    ? "отпр. " + depart + (waitMin > 30 ? " (ждать " + Fmt.duration(waitMin * 60) + ")" : "") + " · " + travel + "\u00a0мин"
+                    : "~" + minutes + "\u00a0мин";
             if (depart != null) {
                 // timetable: the time first, so a long line name can't push it out of sight
                 return time + " · " + route.title() + (route2 != null ? " → " + route2.title() : "")

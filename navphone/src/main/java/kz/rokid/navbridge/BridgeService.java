@@ -2288,9 +2288,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void hidePreviewTrack() {
         if (!previewTrackShown) return;
         previewTrackShown = false;
+        boolean hidden = osmand.hideGpx(PREVIEW_TRACK); // off the map, even when it can't be deleted
         boolean ok = osmand.removeGpx(PREVIEW_TRACK, PREVIEW_TRACK);
         if (!ok) ok = osmand.removeGpx(PREVIEW_TRACK); // the other path form OsmAnd versions use
-        android.util.Log.i("NavRoute", "preview track removed from OsmAnd: " + ok);
+        android.util.Log.i("NavRoute", "preview track hidden in OsmAnd: " + hidden + ", removed: " + ok);
     }
 
     /** The request id of a preview that came from OsmAnd, not from a question on the glasses. */
@@ -2312,6 +2313,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (now - ovFailAt < 60000) return;
         if (r != route && route != null) return; // an older line's roads (a background job of a replaced route)
         final int g0 = routeGen;
+        java.util.List<MapFeature> cached = ovCache;
+        if (cached != null && ovCacheGen == g0 && ovCacheLine == r) {
+            // asked again (the glasses lost them): the same roads, no new download that can fail
+            boolean ok = sendMap(mapMessages("ov:" + (++ovCount), ovCacheLat0, ovCacheLon0, cached));
+            android.util.Log.i("NavRoute", "overview roads resent from cache: " + cached.size() + ", " + ok);
+            if (ok) {
+                ovLat = dLat;
+                ovLon = dLon;
+            }
+            return;
+        }
         double latMin = 90, latMax = -90, lonMin = 180, lonMax = -180;
         for (int i = 0; i + 1 < r.length; i += 2) {
             latMin = Math.min(latMin, r[i]);
@@ -2334,15 +2346,27 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (roads == null) {
             ovFailAt = now;
             // an empty set: the glasses show the line alone instead of waiting for roads forever
+            // (they keep good roads of the same route over an empty set)
             if (previewActive) sendMap(mapMessages("ov:" + (++ovCount), lat0, lon0, new java.util.ArrayList<MapFeature>()));
             return;
         }
+        ovCache = roads;
+        ovCacheGen = g0;
+        ovCacheLine = r;
+        ovCacheLat0 = lat0;
+        ovCacheLon0 = lon0;
         boolean ok = sendMap(mapMessages("ov:" + (++ovCount), lat0, lon0, roads));
         if (ok) {
             ovLat = dLat;
             ovLon = dLon;
         }
     }
+
+    /** The last good overview roads, for the route (generation and line) they belong to. */
+    private volatile java.util.List<MapFeature> ovCache;
+    private volatile int ovCacheGen = -1;
+    private volatile double[] ovCacheLine;
+    private volatile double ovCacheLat0, ovCacheLon0;
 
     /**
      * One route for both: fetch the line and hand it to OsmAnd as a GPX track, so OsmAnd guides
