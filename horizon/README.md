@@ -3,7 +3,7 @@
 An artificial horizon on the Rokid Glasses RV101, from the glasses' own motion sensors. No phone
 needed. It is a demo: **do not use it to fly**.
 
-**[Download Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk)** · version 1.6 · [changes](../CHANGELOG.md) · [all apps](../README.md)
+**[Download Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk)** · version 1.7 · [changes](../CHANGELOG.md) · [all apps](../README.md)
 
 <img src="../docs/images/horizon.png" width="240" alt="Horizon screen">
 
@@ -24,11 +24,13 @@ downloaded APK. A newer version installs over the old one, settings stay.
 
 ## Display styles
 
-<img src="../docs/images/horizon-styles.png" width="720" alt="Round, Boeing and Airbus styles">
+<img src="../docs/images/horizon-styles.png" width="800" alt="Round, Boeing, Airbus and Garmin styles">
 
-Round, Boeing and Airbus. In the airliner styles the bank scale is fixed and the pointer moves
+Round, Boeing, Airbus and Garmin. In the airliner styles the bank scale is fixed and the pointer moves
 with the sky; the mark under the pointer shows slip. The Boeing style adds a compass rose, the
-Airbus style a heading tape, both with the same relative heading. There are no speed or altitude
+Airbus style a heading tape, both with the same relative heading. The Garmin style has no frame:
+the horizon runs from edge to edge, the bank arc turns and the pointer stays; a dashed line means
+the horizon itself is out of view. There are no speed or altitude
 tapes, because the glasses do not have that data.
 
 ## Controls

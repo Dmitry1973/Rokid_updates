@@ -1,5 +1,12 @@
 # Changelog
 
+## Horizon 1.7 (2026-12-29)
+
+- Fourth display style, Garmin (after the G1000): no frame, horizon line from edge to edge, bank
+  arc turning with the sky, fixed pointer with the slip brick, chevron aircraft symbol, compass
+  rose below. When the horizon is out of view, a dashed line at the edge shows where it is.
+- Boeing and Airbus: pitch numbers are no longer cut in half at the edge of the display.
+
 ## Horizon 1.6 (2026-12-29)
 
 - Three display styles: round (as before), Boeing and Airbus. Turn the wheel or swipe outside the

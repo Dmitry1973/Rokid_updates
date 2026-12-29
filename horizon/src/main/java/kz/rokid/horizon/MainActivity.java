@@ -25,7 +25,7 @@ import java.util.Locale;
  *
  * Controls (keys only, no double tap, no temple hold):
  *  - OK (ring wheel press, right ring button, temple tap): open the menu / run the item;
- *  - wheel / swipe: change the display style (round / Boeing / Airbus);
+ *  - wheel / swipe: change the display style (round / Boeing / Airbus / Garmin);
  *    in the menu: move the selection;
  *  - Back: close the menu, otherwise exit.
  *
