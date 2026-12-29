@@ -10,7 +10,7 @@ glasses is in Russian; code and docs are in English.
 | 🧭 [**Navigation**](navglasses/README.md) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
 
 The download links never change: they always give the newest published version.
-Now published: Camera 2.10.2, Horizon 1.5, Navigation 0.7.12 (phone app 0.6.12).
+Now published: Camera 2.10.2, Horizon 1.7, Navigation 0.7.12 (phone app 0.6.12).
 
 ## 📷 Camera
 
@@ -29,7 +29,7 @@ choice of video shapes, resolution and frame rate.
 <img src="docs/images/horizon.png" width="220" align="right" alt="Artificial horizon on the glasses display">
 
 «Горизонт»: pitch, roll, slip ball, turn rate and G load, drawn like a glass-cockpit attitude
-indicator. Works on its own, without the phone. A demo, **not for flying by**.
+indicator in four styles: round, Boeing, Airbus or Garmin. Works on its own, without the phone. A demo, **not for flying by**.
 
 **[Download and guide](horizon/README.md)**
 
