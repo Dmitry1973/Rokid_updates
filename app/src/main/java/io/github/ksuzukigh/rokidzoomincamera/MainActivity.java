@@ -10,6 +10,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
@@ -53,6 +54,10 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
+import java.io.FileOutputStream;
+import java.io.FileInputStream;
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -745,7 +750,7 @@ public final class MainActivity extends Activity {
             photoSize = Collections.max(Arrays.asList(map.getOutputSizes(android.graphics.ImageFormat.JPEG)), BY_AREA);
             if (imageReader != null) imageReader.close();
             imageReader = ImageReader.newInstance(photoSize.getWidth(), photoSize.getHeight(),
-                    android.graphics.ImageFormat.JPEG, 2);
+                    android.graphics.ImageFormat.JPEG, 1); // one JPEG buffer: less memory at capture
             imageReader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override public void onImageAvailable(ImageReader reader) { savePhoto(reader); }
             }, cameraHandler);
@@ -790,6 +795,9 @@ public final class MainActivity extends Activity {
         if (savedWidth > 0) options.selectVideoSize(savedWidth, savedHeight);
         options.selectFps(prefs.getInt("fps", 30));
         runOnUiThread(refreshOverlay);
+        new Thread(new Runnable() {
+            @Override public void run() { recoverPendingPhotos(); }
+        }, "RokidZoomRuRecover").start();
         final String crash = CrashLog.collect(this);
         if (crash != null) {
             Log.w(TAG, crash);
@@ -1121,37 +1129,120 @@ public final class MainActivity extends Activity {
 
     private void savePhoto(ImageReader reader) {
         if (reader == null) return;
-        final byte[] jpeg;
-        try (Image image = reader.acquireNextImage()) {
-            if (image == null) return;
-            ByteBuffer buffer = image.getPlanes()[0].getBuffer();
-            jpeg = new byte[buffer.remaining()];
-            buffer.get(jpeg);
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Could not read JPEG", error);
-            takingPhoto = false;
-            return;
-        }
         final float zoom = photoZoom;
         final float aspect = photoAspect;
         final int maxSide = photoMaxSide;
         final int quality = photoQuality;
+        final File raw;
+        // Spool the camera JPEG straight from its buffer to a file: no byte[] copy on
+        // the heap, and the photo survives if the process is killed while cropping.
+        try (Image image = reader.acquireNextImage()) {
+            if (image == null) return;
+            ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+            PendingPhoto pending = new PendingPhoto(timestamp(), zoom, aspect, maxSide, quality);
+            raw = new File(pendingDir(), pending.fileName());
+            try (FileOutputStream out = new FileOutputStream(raw)) {
+                FileChannel channel = out.getChannel();
+                while (buffer.hasRemaining()) channel.write(buffer);
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "Could not read JPEG", error);
+            takingPhoto = false;
+            setStatus(Lang.t("Не удалось сохранить фото", "Could not save the photo"));
+            return;
+        }
         setStatus(Lang.t("Сохраняю…", "Saving…"));
         new Thread(new Runnable() {
-            @Override public void run() { writePhoto(jpeg, zoom, aspect, maxSide, quality); }
+            @Override public void run() {
+                try {
+                    String message = finishPhoto(raw, false);
+                    setStatus(message);
+                } finally {
+                    takingPhoto = false;
+                }
+            }
         }, "RokidZoomRuPhoto").start();
     }
 
-    private void writePhoto(byte[] jpeg, float zoom, float aspect, int maxSide, int quality) {
-        String message;
+    private File pendingDir() {
+        File dir = new File(getFilesDir(), "pending_photos");
+        if (!dir.isDirectory() && !dir.mkdirs()) Log.w(TAG, "Could not create " + dir);
+        return dir;
+    }
+
+    /**
+     * Saves photos left by a run that was killed while processing them. If the
+     * killed run was already cropping a file (its .try marker exists), cropping
+     * it again could hit the same memory limit, so that one is saved as is.
+     */
+    private void recoverPendingPhotos() {
+        File[] files = pendingDir().listFiles();
+        if (files == null) return;
+        int recovered = 0;
+        for (File file : files) {
+            if (PendingPhoto.parse(file.getName()) == null) continue;
+            // Only files left by an earlier run; a photo taken just now is handled by its own thread.
+            if (file.lastModified() >= startedAt) continue;
+            File marker = new File(file.getPath() + PendingPhoto.TRY_SUFFIX);
+            String message = finishPhoto(file, marker.exists());
+            Log.i(TAG, "Recovered " + file.getName() + ": " + message);
+            recovered++;
+        }
+        for (File file : files) {
+            if (file.getName().endsWith(PendingPhoto.TRY_SUFFIX)) {
+                File photo = new File(file.getPath().substring(0, file.getPath().length() - PendingPhoto.TRY_SUFFIX.length()));
+                if (!photo.exists() && !file.delete()) file.deleteOnExit();
+            }
+        }
+        if (recovered > 0) {
+            final int count = recovered;
+            mainHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    setStatus(String.format(Locale.US, Lang.t(
+                            "Восстановлено фото: %d (прошлый запуск закрылся)",
+                            "Recovered photos: %d (the last run was closed)"), count));
+                }
+            }, 2500L);
+        }
+    }
+
+    private final long startedAt = System.currentTimeMillis();
+    /** One photo is cropped at a time, so a recovery never doubles the memory peak. */
+    private static final Object PHOTO_LOCK = new Object();
+
+    /** Crops (unless asIs), saves to the gallery, deletes the spooled file. Returns the HUD message. */
+    private String finishPhoto(File raw, boolean asIs) {
+        synchronized (PHOTO_LOCK) {
+            if (!raw.exists()) return Lang.t("Не удалось сохранить фото", "Could not save the photo");
+            return finishPhotoLocked(raw, asIs);
+        }
+    }
+
+    private String finishPhotoLocked(File raw, boolean asIs) {
+        PendingPhoto params = PendingPhoto.parse(raw.getName());
+        if (params == null) return Lang.t("Не удалось сохранить фото", "Could not save the photo");
+        float zoom = params.zoom;
+        float aspect = params.aspect;
+        int quality = params.quality;
+        File marker = new File(raw.getPath() + PendingPhoto.TRY_SUFFIX);
+        PhotoProcessor.Result result = null;
         try {
-            PhotoProcessor.Result result = PhotoProcessor.process(jpeg, zoom, aspect, maxSide, quality, getCacheDir());
+            if (asIs) {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(raw.getAbsolutePath(), bounds);
+                result = new PhotoProcessor.Result(raw, bounds.outWidth, bounds.outHeight, false,
+                        PhotoProcessor.isRotated(raw));
+            } else {
+                try { if (!marker.createNewFile()) Log.d(TAG, "marker exists"); } catch (Exception ignored) {}
+                result = PhotoProcessor.process(raw, zoom, aspect, params.maxSide, quality, getCacheDir());
+            }
             // result.width/height are raw pixels; the photo is viewed turned by EXIF.
-            boolean turned = PhotoProcessor.isRotated(result.jpeg);
-            int viewW = turned ? result.height : result.width;
-            int viewH = turned ? result.width : result.height;
-            String name = PHOTO_FILE_PREFIX + timestamp() + "_" +
-                    String.format(Locale.US, "%.1fx_%s.jpg", zoom, aspectTag(aspect));
+            int viewW = result.rotated ? result.height : result.width;
+            int viewH = result.rotated ? result.width : result.height;
+            long bytes = result.file.length();
+            String name = PHOTO_FILE_PREFIX + params.timestamp + "_" +
+                    String.format(Locale.US, "%.1fx_%s.jpg", zoom, asIs ? "full" : aspectTag(aspect));
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
@@ -1159,34 +1250,38 @@ public final class MainActivity extends Activity {
             values.put(MediaStore.Images.Media.IS_PENDING, 1);
             Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new IllegalStateException("MediaStore insert failed");
-            try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+            try (OutputStream output = getContentResolver().openOutputStream(uri, "w");
+                 FileInputStream input = new FileInputStream(result.file)) {
                 if (output == null) throw new IllegalStateException("MediaStore stream failed");
-                output.write(result.jpeg);
+                byte[] chunk = new byte[64 * 1024];
+                int n;
+                while ((n = input.read(chunk)) > 0) output.write(chunk, 0, n);
             }
             ContentValues ready = new ContentValues();
             ready.put(MediaStore.Images.Media.IS_PENDING, 0);
             getContentResolver().update(uri, ready, null, null);
+            if (result.file != raw && !result.file.delete()) result.file.deleteOnExit();
+            if (!raw.delete()) raw.deleteOnExit();
+            if (marker.exists() && !marker.delete()) marker.deleteOnExit();
             boolean wanted = zoom > 1.01f || aspect > 0f;
             if (wanted && !result.cropped) {
-                message = Lang.t("Сохранено БЕЗ зума — не хватило памяти", "Saved WITHOUT zoom: not enough memory");
-            } else {
-                lastFileInfo = String.format(Locale.US, "%s %s · %s",
-                        aspectLabel(aspect), MediaLabels.megapixels(result.width, result.height),
-                        MediaLabels.fileSize(result.jpeg.length));
-                message = String.format(Locale.US, Lang.t("✓ Фото %.1f× · %s · %s\n%d×%d · JPEG %d%%", "✓ Photo %.1f× · %s · %s\n%d×%d · JPEG %d%%"),
-                        zoom, MediaLabels.megapixels(result.width, result.height),
-                        MediaLabels.fileSize(result.jpeg.length), viewW, viewH, quality);
-                runOnUiThread(new Runnable() {
-                    @Override public void run() { updatePhotoInfo(); }
-                });
+                return Lang.t("Сохранено БЕЗ зума — не хватило памяти", "Saved WITHOUT zoom: not enough memory");
             }
+            lastFileInfo = String.format(Locale.US, "%s %s · %s",
+                    aspectLabel(aspect), MediaLabels.megapixels(result.width, result.height),
+                    MediaLabels.fileSize(bytes));
+            runOnUiThread(new Runnable() {
+                @Override public void run() { updatePhotoInfo(); }
+            });
+            return String.format(Locale.US, Lang.t("✓ Фото %.1f× · %s · %s\n%d×%d · JPEG %d%%", "✓ Photo %.1f× · %s · %s\n%d×%d · JPEG %d%%"),
+                    zoom, MediaLabels.megapixels(result.width, result.height),
+                    MediaLabels.fileSize(bytes), viewW, viewH, quality);
         } catch (Throwable error) {
+            // The spooled file stays; the next start tries again.
             Log.e(TAG, "Could not save photo", error);
-            message = Lang.t("Не удалось сохранить фото", "Could not save the photo");
-        } finally {
-            takingPhoto = false;
+            if (result != null && result.file != raw && !result.file.delete()) result.file.deleteOnExit();
+            return Lang.t("Не удалось сохранить фото", "Could not save the photo");
         }
-        setStatus(message);
     }
 
     private static String aspectTag(float aspect) {

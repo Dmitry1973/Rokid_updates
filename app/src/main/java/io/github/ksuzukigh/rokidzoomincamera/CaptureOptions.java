@@ -44,10 +44,10 @@ final class CaptureOptions {
     /** Width / height of the photo as viewed. 3:4 portrait is the whole RV101 camera frame. */
     static final float[] PHOTO_ASPECTS = {16f / 9f, 9f / 16f, 4f / 3f, 3f / 4f, 3f / 2f, 2f / 3f, 1f};
     private static final String[] PHOTO_ASPECT_LABELS = {
-            "16:9 гориз.", "9:16 верт.", "4:3 гориз.", "3:4 верт. (весь кадр)",
+            "16:9 гориз.", "9:16 верт.", "4:3 гориз.", "3:4 весь кадр",
             "3:2 гориз.", "2:3 верт.", "1:1"};
     private static final String[] PHOTO_ASPECT_LABELS_EN = {
-            "16:9 landscape", "9:16 portrait", "4:3 landscape", "3:4 portrait (full)",
+            "16:9 landscape", "9:16 portrait", "4:3 landscape", "3:4 full frame",
             "3:2 landscape", "2:3 portrait", "1:1"};
     /** Width / height of the video as viewed; 0 = as the camera gives it (no re-rendering). */
     static final float[] VIDEO_ASPECTS = {0f, 16f / 9f, 9f / 16f, 4f / 3f, 3f / 4f, 1f};
