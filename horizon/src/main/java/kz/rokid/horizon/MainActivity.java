@@ -25,7 +25,8 @@ import java.util.Locale;
  *
  * Controls (keys only, no double tap, no temple hold):
  *  - OK (ring wheel press, right ring button, temple tap): open the menu / run the item;
- *  - wheel / swipe: move the selection in the menu;
+ *  - wheel / swipe: change the display style (round / Boeing / Airbus);
+ *    in the menu: move the selection;
  *  - Back: close the menu, otherwise exit.
  *
  * No lambdas on purpose: the project must also build with plain javac + dx.
@@ -47,6 +48,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final int M_ALT_STD = 4;
     private static final int M_SLIP = 5;
     private static final int M_CLOSE = 6;
+    private static final int M_STYLE = 7;
     private final List<Integer> menuActions = new ArrayList<Integer>();
 
     private static final double STD_HPA = 1013.25;
@@ -81,6 +83,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private double altZeroM = Double.NaN; // NaN = standard 1013.25
 
     private long lastMenuMove;
+    private long lastStyleKey;
     private long swallowEnterUntil;
     private long lastRedraw;
     private long lastOk;
@@ -110,6 +113,8 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (prefs.contains("altZeroM")) altZeroM = prefs.getFloat("altZeroM", 0f);
 
         view.hasPressure = pressure != null;
+        int style = prefs.getInt("style", HorizonView.STYLE_ROUND);
+        view.style = style >= 0 && style < HorizonView.STYLE_NAMES.length ? style : HorizonView.STYLE_ROUND;
         view.slipBall = prefs.getBoolean("slipBall", true);
         view.altRelative = !Double.isNaN(altZeroM);
         updateZeroNote();
@@ -313,7 +318,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             addItem(M_ALT_ZERO, "Высота: 0 здесь");
             addItem(M_ALT_STD, "Высота: стандарт 1013.25");
         }
-        addItem(M_SLIP, view.slipBall ? "Скольжение: шарик" : "Скольжение: трапеция G1000");
+        addItem(M_STYLE, "Вид: " + HorizonView.STYLE_NAMES[view.style]);
+        // the airliner styles have their own slip mark under the bank pointer
+        if (view.style == HorizonView.STYLE_ROUND) addItem(M_SLIP, view.slipBall ? "Скольжение: шарик" : "Скольжение: трапеция G1000");
         addItem(M_CLOSE, "Закрыть");
         view.menuIndex = Math.min(view.menuIndex, view.menuItems.size() - 1);
         view.menuOpen = true;
@@ -327,6 +334,13 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void closeMenu() {
         view.menuOpen = false;
+        view.invalidate();
+    }
+
+    private void changeStyle(int dir) {
+        int n = HorizonView.STYLE_NAMES.length;
+        view.style = (view.style + dir + n) % n;
+        prefs.edit().putInt("style", view.style).apply();
         view.invalidate();
     }
 
@@ -367,6 +381,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 view.altRelative = false;
                 closeMenu();
                 flash("высота по 1013.25");
+                break;
+            case M_STYLE:
+                changeStyle(1);
+                openMenu(); // refresh the label, stay in the menu
                 break;
             case M_SLIP:
                 view.slipBall = !view.slipBall;
@@ -411,7 +429,12 @@ public class MainActivity extends Activity implements SensorEventListener {
             view.invalidate();
             return;
         }
-        // outside the menu the wheel does nothing
+        // outside the menu: next / previous style, one step per continuous turn or swipe
+        boolean sameTurn = now - lastStyleKey < 300;
+        lastStyleKey = now;
+        if (sameTurn) return;
+        changeStyle(dir);
+        flash("вид: " + HorizonView.STYLE_NAMES[view.style]);
     }
 
     @Override

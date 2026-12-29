@@ -1,5 +1,14 @@
 # Changelog
 
+## Horizon 1.6 (2026-12-29)
+
+- Three display styles: round (as before), Boeing and Airbus. Turn the wheel or swipe outside the
+  menu to change the style, or use the «Вид» menu item. The choice is remembered.
+- Boeing: rounded square, fixed bank scale to 60° with a moving pointer and slip bar, L-shaped
+  wings, compass rose below. Airbus: ball with cut-off sides, bank scale to 45°, sideslip
+  trapezoid, heading marks on the horizon line, heading tape below. Both have a 2.5° pitch ladder.
+- No speed or altitude tapes: the glasses have no such data. Heading is still relative.
+
 ## Nav bridge 0.6.15 (2026-12-28; glasses stay 0.7.14)
 
 - Public transport by timetable from [Transitous](https://transitous.org) (MOTIS `/api/v5/plan`)
