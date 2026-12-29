@@ -847,7 +847,8 @@ public class NavSharedTest {
                 + "{\"mode\":\"WALK\",\"distance\":300,\"from\":{\"lat\":54.96,\"lon\":20.475,\"name\":\"\"},\"to\":{\"lat\":54.962,\"lon\":20.479,\"name\":\"\"}}]},"
                 + "{\"duration\":1800,\"legs\":[{\"mode\":\"CAR\",\"from\":{\"lat\":1,\"lon\":1,\"name\":\"\"},\"to\":{\"lat\":2,\"lon\":2,\"name\":\"\"}}]}"
                 + "]}";
-        java.util.List<TransitPlanner.Option> o = Transitous.parse(json, 3);
+        long now = 1798472400000L; // 2026-12-28 15:40 UTC, 5 min before the bus
+        java.util.List<TransitPlanner.Option> o = Transitous.parse(json, 3, now);
         assertEquals(1, o.size()); // the car trip is not a transit option
         TransitPlanner.Option a = o.get(0);
         assertEquals("Автобус 141", a.route.title());
@@ -859,11 +860,37 @@ public class NavSharedTest {
         assertEquals("17:45", a.depart); // Kaliningrad is UTC+2
         assertTrue(a.label().contains("отпр. 17:45"));
         assertFalse(a.change());
+        assertEquals(5, a.waitMin);
+        // the same bus seen at 08:00 UTC: an overnight-like wait, still the only trip → kept, marked
+        TransitPlanner.Option b = Transitous.parse(json, 3, now - 460 * 60000L).get(0);
+        assertTrue(b.label(), b.label().contains("ждать"));
+        // the trip time stays the trip's own 45 min: the wait is not in MOTIS duration
+        assertTrue(b.label(), b.label().contains("· 45\u00a0мин"));
+    }
+
+    @Test
+    public void offlineBakuPlacesAnswerWithoutNetwork() throws Exception {
+        java.io.File f = new java.io.File("navphone/src/main/res/raw/baku_places.bin");
+        if (!f.exists()) f = new java.io.File("../navphone/src/main/res/raw/baku_places.bin");
+        OfflinePlaces p = OfflinePlaces.load(new java.io.FileInputStream(f));
+        assertTrue(p.size() > 1000);
+        assertTrue(p.find("баку аэропорт", 3).get(0).name.contains("GYD"));
+        assertTrue(p.find("аэропорт", 3).get(0).name.contains("GYD"));
+        assertEquals("Железнодорожный вокзал Баку", p.find("баку вокзал", 3).get(0).name);
+        assertEquals("Железнодорожный вокзал Баку", p.find("от баку вокзал", 3).get(0).name);
+        assertEquals("Ibis Hotel", p.find("гостиница ибис", 3).get(0).name);
+        assertTrue(p.find("генджлик молл", 3).get(0).name.toLowerCase().contains("мол"));
+        assertTrue(p.find("абвгд несуществующее", 3).isEmpty());
+        assertTrue(OfflinePlaces.covers("вокзал", 40.38, 49.85));
+        assertFalse(OfflinePlaces.covers("вокзал", 43.65, 51.17)); // Aktau
+        assertTrue(OfflinePlaces.covers("баку вокзал", 43.65, 51.17));
     }
 
     @Test
     public void cyrillicNamesGetLatinSpellings() {
-        assertEquals(java.util.Arrays.asList("ibis"), AddressWords.latinForms("ибис"));
+        assertEquals("ibis", AddressWords.latinForms("ибис").get(0));
+        assertTrue(AddressWords.latinForms("генджлик молл").contains("ganjlik mall"));
+        assertTrue(AddressWords.latinForms("гянджлик молл").contains("ganjlik mall"));
         assertTrue(AddressWords.latinForms("генджлик молл").contains("genclik mall"));
         assertTrue(AddressWords.latinForms("генджлик молл").contains("genjlik mall"));
         assertTrue(AddressWords.latinForms("holiday inn").isEmpty());

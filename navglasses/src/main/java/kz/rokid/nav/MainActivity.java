@@ -95,6 +95,13 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.mode = prefs.getInt("mode", NavView.MODE_WALK);
         view.bike = prefs.getBoolean("bike", false);
         modeSetting = prefs.getInt("modeSetting", MODE_SET_AUTO);
+        if (modeSetting != MODE_SET_AUTO && !prefs.getBoolean("modeByMenu", false)) {
+            // up to 0.7.16 a voice route stored its mode as the fixed setting («НА МАШИНЕ» stuck
+            // after a car preview); only a choice in the menu is kept
+            android.util.Log.i("NavMode", "fixed mode " + modeSetting + " came from a voice route: back to «как в OsmAnd»");
+            modeSetting = MODE_SET_AUTO;
+            prefs.edit().putInt("modeSetting", MODE_SET_AUTO).apply();
+        }
         view.modeAuto = modeSetting == MODE_SET_AUTO;
         if (!prefs.getBoolean("tiltHeadOffered", false)) { // 0.6: head pitch becomes the default
             prefs.edit().putBoolean("tiltHeadOffered", true).putInt("tilt", MapRenderer.DEFAULT_TILT).apply();
@@ -364,6 +371,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 for (int j = 0; j < MODE_CYCLE.length; j++) if (MODE_CYCLE[j] == modeSetting) k = j;
                 modeSetting = MODE_CYCLE[(k + 1) % MODE_CYCLE.length];
                 e.putInt("modeSetting", modeSetting);
+                e.putBoolean("modeByMenu", modeSetting != MODE_SET_AUTO); // his own choice: kept
                 view.modeAuto = modeSetting == MODE_SET_AUTO;
                 // a fixed mode chosen here rebuilds a running route with that profile
                 if (modeSetting == MODE_SET_WALK) applyMode(NavView.MODE_WALK, false, true);
@@ -483,10 +491,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         // Not a "change" for the phone: the voice route itself goes with this profile.
         boolean drive = NavKeys.PROFILE_CAR.equals(profile);
         boolean bike = NavKeys.PROFILE_BIKE.equals(profile);
-        if (modeSetting != MODE_SET_AUTO) {
-            modeSetting = drive ? MODE_SET_DRIVE : bike ? MODE_SET_BIKE : MODE_SET_WALK;
-            prefs.edit().putInt("modeSetting", modeSetting).apply();
-        }
+        // only this route's layout: the setting itself (menu) stays as he chose it
         applyMode(drive ? NavView.MODE_DRIVE : NavView.MODE_WALK, bike, false);
     }
 

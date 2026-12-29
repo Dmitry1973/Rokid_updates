@@ -1,5 +1,53 @@
 # Changelog
 
+## Navigation 0.7.18 + Nav bridge 0.6.19 (2026-12-29)
+- Timetable options: the trip time no longer has the wait taken off it (MOTIS duration starts
+  when you leave, so «ждать 37 мин · 62 мин» was really a 94-minute trip).
+- Bridge: a route typed while the glasses app is not connected waits for it (up to 10 min)
+  with «очки не подключены…» on the screen, instead of OsmAnd's blind search from here.
+- Bridge: without network, place searches in and around Baku use a shipped list of 2,337
+  named places from OpenStreetMap (airport, stations, hotels, sights, malls, parks, hospitals;
+  res/raw/baku_places.bin, made by tools/baku-data/places.py).
+
+## Navigation 0.7.17 + Nav bridge 0.6.18 (2026-12-29)
+- Glasses: a voice or typed route no longer stores its mode as the fixed setting. A fixed mode
+  stored that way by older builds goes back to «как в OsmAnd» once; a mode chosen in the menu is kept.
+  Fixes «НА МАШИНЕ» staying after a car preview while OsmAnd walks.
+- Bridge: for an airport query the international airport comes first (small airfields after it),
+  and Latin spellings are tried after the Cyrillic forms. Fixes «баку аэропорт» offering
+  «Qala Aerodromu» before GYD.
+
+## Navigation 0.7.16 + Nav bridge 0.6.17 (2026-12-28)
+
+- The glasses layout takes a typed or spoken mode only once that route is really built; a
+  preview (far start) no longer leaves «НА МАШИНЕ» for his next route in OsmAnd.
+- Search: city detection in two-word queries takes cities and towns only, one Nominatim request
+  a second; the start's city («от баку аэропорт …») goes on with the destination search, and
+  Latin forms are paired with the Latin city name («ibis baku»).
+- Overview roads: the bridge resends the roads it already has for the same route instead of
+  downloading again; the glasses never let an empty set replace good roads of the same route.
+- Transitous: trips leaving more than 90 min from now are dropped while sooner ones exist;
+  otherwise shown with «ждать …» and the travel time without the wait.
+- Preview track: hidden in OsmAnd (hideGpx) before removal; OsmAnd's importGpx often fails to
+  mark its file as API-imported, so removeGpx alone can't delete it.
+- Rollback pair: vc 95 / 96.
+
+## Navigation 0.7.15 + Nav bridge 0.6.16 (2026-12-28)
+
+- Search: when both ends of a query look like a town («ibis baku»), the bigger one wins (city or
+  town over a village); a search around a chosen start uses a wider first box; Latin spellings
+  survive the variant limit and are tried in the wide pass; «е»/«я» → «a» form («генджлик молл»
+  → «ganjlik mall»).
+- A house in a microdistrict: only places of that microdistrict are offered; no look-alikes; a
+  busy server says so instead of offering other districts.
+- A pressed mode is bound to its own route's place; closing a preview drops it.
+- A route typed while the bridge is still connecting to the glasses is kept and sent once they
+  connect. After an update the bridge start is retried once after 4 s if refused.
+- Transitous with no fitting trip says so and gives its walking time (not «servers busy»).
+- Timetable options show the departure first; long line names are cut.
+- Typed dialogs hint «введите … на телефоне». Preview track removal tries the other path form.
+- Rollback pair: vc 91 / 92.
+
 ## Horizon 1.7 (2026-12-29)
 
 - Fourth display style, Garmin (after the G1000): no frame, horizon line from edge to edge, bank

@@ -254,6 +254,10 @@ public final class AddressWords {
         out.add(translit(a));
         String tb = translit(b);
         if (!out.contains(tb)) out.add(tb);
+        // Azerbaijani «ə» is heard as «е»/«я» and written «a» in English names
+        // («генджлик», «гянджлик» → «ganjlik mall»)
+        String tc = translit(a.replace("я", "а").replace("е", "а"));
+        if (!out.contains(tc)) out.add(tc);
         return out;
     }
 

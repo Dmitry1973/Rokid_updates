@@ -203,6 +203,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onCreate() {
         super.onCreate();
         running = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    PlaceFinder.offline = kz.rokid.navshared.OfflinePlaces.load(getResources().openRawResource(R.raw.baku_places));
+                    android.util.Log.i("NavRoute", "offline places: " + PlaceFinder.offline.size());
+                } catch (Exception e) {
+                    android.util.Log.i("NavRoute", "offline places not read: " + e);
+                }
+            }
+        }, "places").start();
         publishShareTarget();
         loadShared();
         enterForeground(false);
@@ -455,55 +466,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /**
      * Words typed on the bridge screen. With the glasses connected they go through the voice
      * dialog on the glasses (the same search as spoken words, «от … до …», transit, the choice
-     * on the glasses), with the pressed mode. Without glasses: OsmAnd's own search.
+     * on the glasses), with the pressed mode. Without glasses the words wait for them (10 min):
+     * OsmAnd's blind search ignored «от …» and took a wrong first hit (12-29: 381 km by car).
      */
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
-        if (glassesConnected) {
-            NavMessage t = new NavMessage(NavMessage.TYPE_TYPED).put(NavKeys.QUERY, query.trim());
-            if (profile != null) t.put(NavKeys.PROFILE, profile);
-            boolean sent = glasses.send(t);
-            android.util.Log.i("NavRoute", "typed «" + query.trim() + "» " + profile + " to the glasses: " + sent);
-            statusGuidance = sent ? "ищу как голосом: «" + query.trim() + "», выбор на очках"
-                    : "очки не ответили, попробуйте ещё раз";
+        if (!glassesConnected) {
+            // the glasses app may be closed or still connecting: the route goes there once it connects
+            pendingTyped = query.trim();
+            pendingTypedProfile = profile;
+            pendingTypedAt = System.currentTimeMillis();
+            statusGuidance = "очки не подключены: откройте «Навигацию» на очках, маршрут «" + query.trim() + "» уйдёт туда";
+            android.util.Log.i("NavRoute", "typed «" + query.trim() + "» kept until the glasses connect");
             return;
         }
-        if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
-            statusGuidance = "транспорт: подключите очки (линии и выбор показываются там)";
-            return;
-        }
-        pressMode(profile);
-        if (trip != null) endTrip("route typed on the phone");
-        endPreview();
-        String pkg = osmand.installedPackage();
-        if (pkg == null) {
-            statusGuidance = "OsmAnd не установлен";
-            return;
-        }
-        Location loc = bestLocation();
-        if (loc == null) {
-            statusGuidance = "нет координат телефона, включите геолокацию";
-            return;
-        }
-        final double lat = loc.getLatitude();
-        final double lon = loc.getLongitude();
-        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-        if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                startActivity(launch);
-            } catch (Exception ignored) {
-                // OsmAnd may already be in front
-            }
-        }
-        statusGuidance = "ищу: " + query;
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                boolean ok = osmand.navigateSearch(query.trim(), profile == null ? "pedestrian" : profile, lat, lon);
-                statusGuidance = ok ? "OsmAnd ищет: " + query.trim() : "OsmAnd не принял запрос";
-            }
-        }, 1500);
+        NavMessage t = new NavMessage(NavMessage.TYPE_TYPED).put(NavKeys.QUERY, query.trim());
+        if (profile != null) t.put(NavKeys.PROFILE, profile);
+        boolean sent = glasses.send(t);
+        android.util.Log.i("NavRoute", "typed «" + query.trim() + "» " + profile + " to the glasses: " + sent);
+        statusGuidance = sent ? "ищу как голосом: «" + query.trim() + "», выбор на очках"
+                : "очки не ответили, попробуйте ещё раз";
     }
 
     /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
@@ -512,6 +494,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final boolean shared = m.getBool(NavKeys.SHARED);
         final String profile = m.get(NavKeys.PROFILE, NavKeys.PROFILE_WALK);
         pressMode(profile);
+        if (m.has(NavKeys.LAT)) { // bound to this route's own place: another route in OsmAnd drops it
+            pressedDestLat = Geo.fromE6(m.getInt(NavKeys.LAT, 0));
+            pressedDestLon = Geo.fromE6(m.getInt(NavKeys.LON, 0));
+        }
         final boolean coords = m.has(NavKeys.LAT);
         final String query = m.get(NavKeys.QUERY, "");
         final String name = m.get(NavKeys.NAME, query);
@@ -759,7 +745,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 for (int i = 0; i < opts.size(); i++) o.put(NavKeys.optionLabel(i), opts.get(i).label());
                 o.put(NavKeys.COUNT, opts.size());
                 String city = PlaceFinder.cityAt(dLat, dLon);
-                if (net == null) o.put(NavKeys.NOTE, busyText("Нет данных о транспорте") + ". Можно пешком или на машине");
+                int walkMin = TransitData.lastWalkMin;
+                if (tt != null && opts.isEmpty()) {
+                    // Transitous answered: there is no fitting trip (that is the fact, not a busy server)
+                    o.put(NavKeys.NOTE, "Транспортом с одной пересадкой не нашёл."
+                            + (walkMin > 0 ? " Пешком ~" + Fmt.duration(walkMin * 60) : " Можно пешком или на машине"));
+                } else if (net == null) o.put(NavKeys.NOTE, busyText("Нет данных о транспорте") + ". Можно пешком или на машине");
                 else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty()
                         ? "Для " + (city.length() > 0 ? city : "этого места") + " в OSM нет линий транспорта. Можно пешком или на машине"
                         : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
@@ -1149,6 +1140,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         endPreview();
         hidePreviewTrack();
+        pressedLine = null; // the mode of a closed preview says nothing about the next route
         guidance.clear();
         sendNow();
         android.util.Log.i("NavRoute", "preview closed by him: its route stays away");
@@ -1197,6 +1189,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /** The destination he reset: OsmAnd reporting it again does not bring the route back. */
     private volatile double resetDestLat = Double.NaN, resetDestLon = Double.NaN;
     private boolean osmPlanLogged;
+    private final long startedAt = System.currentTimeMillis();
+    private String pendingTyped, pendingTypedProfile;
+    private long pendingTypedAt;
     private boolean resetLogged;
     private volatile long resetAt, resetStopAt;
 
@@ -1630,6 +1625,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             public void run() {
                 glassesConnected = connected;
                 statusGlasses = detail;
+                if (connected && pendingTyped != null) {
+                    final String pt = pendingTyped, pp = pendingTypedProfile;
+                    boolean fresh = System.currentTimeMillis() - pendingTypedAt < 600000;
+                    pendingTyped = null;
+                    if (fresh) {
+                        handler.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                go(pt, pp);
+                            }
+                        }, 1500); // let the glasses settle on the new link first
+                    }
+                }
                 if (connected) {
                     startCompass(true);
                     startGps();
@@ -2253,8 +2261,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void hidePreviewTrack() {
         if (!previewTrackShown) return;
         previewTrackShown = false;
+        boolean hidden = osmand.hideGpx(PREVIEW_TRACK); // off the map, even when it can't be deleted
         boolean ok = osmand.removeGpx(PREVIEW_TRACK, PREVIEW_TRACK);
-        android.util.Log.i("NavRoute", "preview track removed from OsmAnd: " + ok);
+        if (!ok) ok = osmand.removeGpx(PREVIEW_TRACK); // the other path form OsmAnd versions use
+        android.util.Log.i("NavRoute", "preview track hidden in OsmAnd: " + hidden + ", removed: " + ok);
     }
 
     /** The request id of a preview that came from OsmAnd, not from a question on the glasses. */
@@ -2276,6 +2286,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (now - ovFailAt < 60000) return;
         if (r != route && route != null) return; // an older line's roads (a background job of a replaced route)
         final int g0 = routeGen;
+        java.util.List<MapFeature> cached = ovCache;
+        if (cached != null && ovCacheGen == g0 && ovCacheLine == r) {
+            // asked again (the glasses lost them): the same roads, no new download that can fail
+            boolean ok = sendMap(mapMessages("ov:" + (++ovCount), ovCacheLat0, ovCacheLon0, cached));
+            android.util.Log.i("NavRoute", "overview roads resent from cache: " + cached.size() + ", " + ok);
+            if (ok) {
+                ovLat = dLat;
+                ovLon = dLon;
+            }
+            return;
+        }
         double latMin = 90, latMax = -90, lonMin = 180, lonMax = -180;
         for (int i = 0; i + 1 < r.length; i += 2) {
             latMin = Math.min(latMin, r[i]);
@@ -2298,15 +2319,27 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (roads == null) {
             ovFailAt = now;
             // an empty set: the glasses show the line alone instead of waiting for roads forever
+            // (they keep good roads of the same route over an empty set)
             if (previewActive) sendMap(mapMessages("ov:" + (++ovCount), lat0, lon0, new java.util.ArrayList<MapFeature>()));
             return;
         }
+        ovCache = roads;
+        ovCacheGen = g0;
+        ovCacheLine = r;
+        ovCacheLat0 = lat0;
+        ovCacheLon0 = lon0;
         boolean ok = sendMap(mapMessages("ov:" + (++ovCount), lat0, lon0, roads));
         if (ok) {
             ovLat = dLat;
             ovLon = dLon;
         }
     }
+
+    /** The last good overview roads, for the route (generation and line) they belong to. */
+    private volatile java.util.List<MapFeature> ovCache;
+    private volatile int ovCacheGen = -1;
+    private volatile double[] ovCacheLine;
+    private volatile double ovCacheLat0, ovCacheLon0;
 
     /**
      * One route for both: fetch the line and hand it to OsmAnd as a GPX track, so OsmAnd guides
