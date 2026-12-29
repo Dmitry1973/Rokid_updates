@@ -1,5 +1,13 @@
 # Changelog
 
+## Nav bridge 0.6.20 (2026-12-29; glasses stay 0.7.18)
+- Voice: a new recognizer starts only 0.7 s after the previous one was destroyed (a start right
+  after «моё местоположение» got error 11, server disconnected). The old one is cancelled first.
+- Voice: when the recognition service drops (11, busy, client, server), the phrase is recognized
+  once more by a fresh recognizer from the recorded audio, before any error reaches the glasses.
+- Voice: errors read as plain Russian («Распознавание оборвалось, скажите ещё раз»), no raw codes.
+- Voice: the end of a phrase no longer drops audio still queued for the recognizer.
+
 ## Navigation 0.7.18 + Nav bridge 0.6.19 (2026-12-29)
 - Timetable options: the trip time no longer has the wait taken off it (MOTIS duration starts
   when you leave, so «ждать 37 мин · 62 мин» was really a 94-minute trip).
