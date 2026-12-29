@@ -6,6 +6,10 @@ final class RecordingDisplay {
     private RecordingDisplay() {}
 
     static String label(long elapsedSeconds) {
+        return Lang.t("● ЗАПИСЬ ", "● REC ") + time(elapsedSeconds);
+    }
+
+    static String time(long elapsedSeconds) {
         long seconds = Math.max(0L, elapsedSeconds);
         String time;
         if (seconds >= 3600L) {
@@ -14,6 +18,6 @@ final class RecordingDisplay {
         } else {
             time = String.format(Locale.US, "%02d:%02d", seconds / 60L, seconds % 60L);
         }
-        return "● ЗАПИСЬ " + time;
+        return time;
     }
 }

@@ -1,5 +1,29 @@
 # Changelog
 
+## Camera 2.11.2 (2026-12-29)
+
+- A photo is no longer lost if the low-memory killer closes the camera while it is being
+  processed (seen once on 2.11.1 over USB). The camera JPEG is spooled straight from the camera
+  buffer to app storage first (`PendingPhoto`, settings in the file name); the next start finishes
+  and saves anything left over. If the killed run was already cropping that file, it is saved
+  uncropped so the same peak is not hit again.
+- Lower memory peak while saving a photo, same quality and size: the ImageReader keeps one JPEG
+  buffer instead of two; no JPEG byte arrays on the heap (no copy of the camera buffer, the
+  cropper reads from the file, the result is streamed to the gallery in 64 KB chunks instead of
+  being read back whole). Only one photo is cropped at a time. The decoded crop bitmap itself
+  (up to ~37 MB for 16:9 at full size) is unchanged, since a smaller bitmap would cost quality.
+- Settings: «3:4 верт. (весь кадр)» shortened to «3:4 весь кадр» (English «3:4 full frame»)
+  so the right arrow stays on the same line.
+
+## Camera 2.11.1 and Horizon 1.8 (2026-12-29)
+
+- English on the glasses: new menu item «Язык / Language» in both apps. It switches at once and is
+  remembered; Russian stays the default. In the camera it is in the menu opened by the right ring
+  button, in Horizon in the OK menu.
+- On glasses set to English, the app names in the launcher are «ZOOM Camera» and «Horizon».
+- Camera: the help is shorter, so its last line stays in the readable part of the display; the
+  frame caption («PHOTO 16:9») is no longer covered by the hint line.
+
 ## Navigation 0.7.18 + Nav bridge 0.6.19 (2026-12-29)
 - Timetable options: the trip time no longer has the wait taken off it (MOTIS duration starts
   when you leave, so «ждать 37 мин · 62 мин» was really a 94-minute trip).

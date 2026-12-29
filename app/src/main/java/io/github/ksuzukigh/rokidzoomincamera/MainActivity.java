@@ -10,6 +10,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
@@ -53,6 +54,10 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
+import java.io.FileOutputStream;
+import java.io.FileInputStream;
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -79,8 +84,8 @@ public final class MainActivity extends Activity {
     private static final long BUTTON_CONFLICT_WINDOW_MS = 4000L;
     private static final long STATUS_VISIBLE_MS = 4000L;
     private static final float ZOOM_MAX = 4f;
-    private static final String[] ACTIONS = {"Настройки фото и видео", "Записать видео", "Справка", "Выйти из приложения", "Отмена"};
-    private static final int ACT_SETTINGS = 0, ACT_VIDEO = 1, ACT_HELP = 2, ACT_EXIT = 3, ACT_CANCEL = 4;
+    private static final int ACT_SETTINGS = 0, ACT_VIDEO = 1, ACT_HELP = 2, ACT_LANGUAGE = 3, ACT_EXIT = 4, ACT_CANCEL = 5;
+    private static final int ACT_COUNT = 6;
     private static final String BUTTON_DOWN = "com.android.action.ACTION_SPRITE_BUTTON_DOWN";
     private static final String BUTTON_UP = "com.android.action.ACTION_SPRITE_BUTTON_UP";
     private static final String BUTTON_LONG = "com.android.action.ACTION_SPRITE_BUTTON_LONG_PRESS";
@@ -96,7 +101,7 @@ public final class MainActivity extends Activity {
         }
     };
 
-    static final String HELP_TEXT =
+    static final String HELP_RU =
             "КОЛЬЦО (как мышь)\n" +
             "Нажать колесо — фото / ОК\n" +
             "Крутить колесо — зум / выбор\n" +
@@ -106,17 +111,33 @@ public final class MainActivity extends Activity {
             "Без кольца: тап по дужке — фото / ОК,\n  свайп — зум, «Назад» — меню\n" +
             "Рамка = что попадёт в кадр, с зумом\n  уменьшается. Подогнать: «Масштаб\n  рамки»; картинка: «Вид на экране»\n" +
             "«Назад» в меню — выйти из приложения\n" +
-            "\n" +
             "НАСТРОЙКИ\n" +
             "Нажать колесо — следующий пункт\n" +
             "Крутить колесо — изменить\n" +
             "Правая кнопка — сохранить и выйти\n" +
-            "\n" +
             "Левую кнопку кольца и кнопку\n" +
             "на очках не жать: их забирает\n" +
             "системная камера.\n" +
-            "\n" +
             "Колесо или правая кнопка — закрыть";
+
+    static final String HELP_EN =
+            "RING (works like a mouse)\n" +
+            "Press the wheel: photo / OK\n" +
+            "Turn the wheel: zoom / select\n" +
+            "  (one click = 0.1×, zoom glides)\n" +
+            "Right button: menu and settings,\n  back inside menus\n" +
+            "Recording: wheel = stop, turn = zoom\n" +
+            "No ring: temple tap = photo / OK,\n  swipe = zoom, Back = menu\n" +
+            "Frame = what gets into the shot, it\n  shrinks with zoom. Adjust: Frame\n  scale; camera picture: Screen view\n" +
+            "Back inside the menu: exit the app\n" +
+            "SETTINGS\n" +
+            "Press the wheel: next item\n" +
+            "Turn the wheel: change\n" +
+            "Right button: save and exit\n" +
+            "Do not press the left ring button\n" +
+            "or the button on the glasses: the\n" +
+            "system camera takes them.\n" +
+            "Wheel or right button: close";
 
     private final Handler mainHandler = new Handler();
     private final CaptureOptions options = new CaptureOptions();
@@ -188,6 +209,8 @@ public final class MainActivity extends Activity {
     private int actionItem;
     private final InputArbiter arbiter = new InputArbiter();
     private boolean helpFromMenu;
+    private int batteryPercent = -1;
+    private boolean batteryCharging;
     private int settingsItem;
     private long videoStartedAt;
     private boolean longPressHandled;
@@ -299,10 +322,11 @@ public final class MainActivity extends Activity {
             int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
             int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
             int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
-            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            batteryPercent = BatteryDisplay.percentage(level, scale);
+            batteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                     status == BatteryManager.BATTERY_STATUS_FULL;
             if (batteryLabel != null) {
-                batteryLabel.setText(BatteryDisplay.label(BatteryDisplay.percentage(level, scale), charging));
+                batteryLabel.setText(BatteryDisplay.label(batteryPercent, batteryCharging));
             }
         }
     };
@@ -353,6 +377,7 @@ public final class MainActivity extends Activity {
         // 2.6: default picture is smaller and lifted so its bottom edge stays readable.
         options.selectPreview(prefs.getInt("preview_size2", CaptureOptions.PREVIEW_SIZE_DEFAULT_INDEX),
                 prefs.getInt("preview_shift2", CaptureOptions.PREVIEW_SHIFT_DEFAULT_INDEX));
+        Lang.english = prefs.getBoolean("english", false); // Russian by default
         buildScreen();
         if (!prefs.getBoolean(PREF_HELP_SEEN, false)) {
             prefs.edit().putBoolean(PREF_HELP_SEEN, true).apply();
@@ -496,7 +521,7 @@ public final class MainActivity extends Activity {
 
         // Help / cheat sheet.
         helpPanel = hudText(14, Color.WHITE, false);
-        helpPanel.setText(HELP_TEXT);
+        helpPanel.setText(helpText());
         helpPanel.setBackground(box(235, dp(10)));
         helpPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
         helpPanel.setVisibility(View.GONE);
@@ -509,7 +534,7 @@ public final class MainActivity extends Activity {
         updateZoomUi();
         updateOverlay();
         updateHint();
-        setStatus("Запуск…");
+        setStatus(Lang.t("Запуск…", "Starting…"));
         setContentView(root);
     }
 
@@ -704,7 +729,7 @@ public final class MainActivity extends Activity {
             return;
         }
         opening = true;
-        if (!settingsOpen) setStatus("Подключаю камеру…");
+        if (!settingsOpen) setStatus(Lang.t("Подключаю камеру…", "Connecting to the camera…"));
         try {
             cameraId = findBackCamera(cameraManager);
             CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(cameraId);
@@ -725,7 +750,7 @@ public final class MainActivity extends Activity {
             photoSize = Collections.max(Arrays.asList(map.getOutputSizes(android.graphics.ImageFormat.JPEG)), BY_AREA);
             if (imageReader != null) imageReader.close();
             imageReader = ImageReader.newInstance(photoSize.getWidth(), photoSize.getHeight(),
-                    android.graphics.ImageFormat.JPEG, 2);
+                    android.graphics.ImageFormat.JPEG, 1); // one JPEG buffer: less memory at capture
             imageReader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override public void onImageAvailable(ImageReader reader) { savePhoto(reader); }
             }, cameraHandler);
@@ -737,7 +762,7 @@ public final class MainActivity extends Activity {
         } catch (Exception error) {
             opening = false;
             Log.e(TAG, "Could not open camera", error);
-            scheduleReconnect("Камера недоступна.\nПовторяю попытку…");
+            scheduleReconnect(Lang.t("Камера недоступна.\nПовторяю попытку…", "Camera unavailable.\nTrying again…"));
         }
     }
 
@@ -770,6 +795,9 @@ public final class MainActivity extends Activity {
         if (savedWidth > 0) options.selectVideoSize(savedWidth, savedHeight);
         options.selectFps(prefs.getInt("fps", 30));
         runOnUiThread(refreshOverlay);
+        new Thread(new Runnable() {
+            @Override public void run() { recoverPendingPhotos(); }
+        }, "RokidZoomRuRecover").start();
         final String crash = CrashLog.collect(this);
         if (crash != null) {
             Log.w(TAG, crash);
@@ -841,8 +869,8 @@ public final class MainActivity extends Activity {
                 boolean afterButton = lastPhysicalButtonAt > 0L &&
                         SystemClock.elapsedRealtime() - lastPhysicalButtonAt < BUTTON_CONFLICT_WINDOW_MS;
                 scheduleReconnect(afterButton
-                        ? "Кнопку забрала системная камера\n(там без зума). Здесь снимайте\nТАПОМ по дужке"
-                        : "Камеру занял другой процесс.\nПереподключаюсь…");
+                        ? Lang.t("Кнопку забрала системная камера\n(там без зума). Здесь снимайте\nТАПОМ по дужке", "The system camera took the button\n(no zoom there). Here, TAP the\ntemple to take photos")
+                        : Lang.t("Камеру занял другой процесс.\nПереподключаюсь…", "Another app took the camera.\nReconnecting…"));
             }
         });
     }
@@ -875,23 +903,23 @@ public final class MainActivity extends Activity {
                     photoSession = value;
                     try {
                         value.setRepeatingRequest(repeatingBuilder.build(), null, cameraHandler);
-                        if (!settingsOpen) setStatus("Готово");
+                        if (!settingsOpen) setStatus(Lang.t("Готово", "Ready"));
                         if (videoStartPending) {
                             runOnUiThread(new Runnable() {
                                 @Override public void run() { startVideo(); }
                             });
                         }
                     } catch (CameraAccessException | RuntimeException error) {
-                        setStatus("Не удалось запустить превью");
+                        setStatus(Lang.t("Не удалось запустить превью", "Could not start the preview"));
                     }
                 }
                 @Override public void onConfigureFailed(CameraCaptureSession value) {
-                    setStatus("Не удалось настроить превью");
+                    setStatus(Lang.t("Не удалось настроить превью", "Could not set up the preview"));
                 }
             }, cameraHandler);
         } catch (CameraAccessException | RuntimeException error) {
             Log.e(TAG, "Preview session failed", error);
-            setStatus("Не удалось запустить превью");
+            setStatus(Lang.t("Не удалось запустить превью", "Could not start the preview"));
         }
     }
 
@@ -931,7 +959,7 @@ public final class MainActivity extends Activity {
         float top = ZoomMath.clamp(ZOOM_MAX, maximumZoom);
         float next = ZoomMath.step(zoomTarget, direction, options.zoomStep(), top);
         if (Math.abs(next - zoomTarget) < 0.001f) {
-            flashZoom(direction > 0 ? String.format(Locale.US, "макс. %.1f×", top) : "мин. 1×");
+            flashZoom(direction > 0 ? String.format(Locale.US, Lang.t("макс. %.1f×", "max %.1f×"), top) : Lang.t("мин. 1×", "min 1×"));
             return;
         }
         zoomTarget = next;
@@ -980,7 +1008,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateZoomUi() {
-        if (zoomLabel != null) zoomLabel.setText(String.format(Locale.US, "ЗУМ %.2f×", zoom));
+        if (zoomLabel != null) zoomLabel.setText(String.format(Locale.US, Lang.t("ЗУМ %.2f×", "ZOOM %.2f×"), zoom));
         updateOverlay();
     }
 
@@ -998,13 +1026,13 @@ public final class MainActivity extends Activity {
             videoLine = "REC " + (rec == null ? videoLabel : videoTitle(rec, recordingFps))
                     + (bytes > 0 ? " · " + MediaLabels.fileSize(bytes) : "");
         } else {
-            videoLine = "ВИДЕО " + videoLabel;
+            videoLine = Lang.t("ВИДЕО ", "VIDEO ") + videoLabel;
         }
         if (zoomBar != null) zoomBar.setText(videoLine);
         int[] dims = expectedPhotoDims();
-        sb.append("ФОТО ").append(aspectLabel(options.photoAspect())).append(" · ")
+        sb.append(Lang.t("ФОТО ", "PHOTO ")).append(aspectLabel(options.photoAspect())).append(" · ")
                 .append(MediaLabels.megapixels(dims[0], dims[1]));
-        if (lastFileInfo != null) sb.append("\nпосл.: ").append(lastFileInfo);
+        if (lastFileInfo != null) sb.append(Lang.t("\nпосл.: ", "\nlast: ")).append(lastFileInfo);
         photoInfo.setText(sb.toString());
         photoInfo.setGravity(Gravity.END);
         photoInfo.setVisibility(View.VISIBLE);
@@ -1022,9 +1050,9 @@ public final class MainActivity extends Activity {
             overlay.setFrameOnly(options.frameOnly, options.frameScale() / Math.max(1f, effectiveZoom()));
             float pa = options.photoAspect();
             String photoName = pa > 0f ? CaptureOptions.aspectName(pa)
-                    : CaptureOptions.aspectName(expectedPhotoAspect()) + " весь кадр";
-            overlay.setFrameLabels("ФОТО " + photoName,
-                    "ВИДЕО " + CaptureOptions.aspectName(options.videoViewAspect()));
+                    : CaptureOptions.aspectName(expectedPhotoAspect()) + Lang.t(" весь кадр", " full frame");
+            overlay.setFrameLabels(Lang.t("ФОТО ", "PHOTO ") + photoName,
+                    Lang.t("ВИДЕО ", "VIDEO ") + CaptureOptions.aspectName(options.videoViewAspect()));
         }
         if (preview != null) preview.setAlpha(options.frameOnly ? 0f : 1f);
     }
@@ -1038,11 +1066,11 @@ public final class MainActivity extends Activity {
         }
         hintLabel.setVisibility(View.VISIBLE);
         if (recording) {
-            hintLabel.setText("ЗАПИСЬ · стоп: нажать колесо\nкрутить колесо: зум");
+            hintLabel.setText(Lang.t("ЗАПИСЬ · стоп: нажать колесо\nкрутить колесо: зум", "REC · stop: press the wheel\nturn the wheel: zoom"));
         } else if (options.tapShutter) {
-            hintLabel.setText("фото: нажать колесо · зум: крутить\nменю: правая кнопка");
+            hintLabel.setText(Lang.t("фото: нажать колесо · зум: крутить\nменю: правая кнопка", "photo: press wheel · zoom: turn it\nmenu: right button"));
         } else {
-            hintLabel.setText("фото: нажать колесо · зум: крутить\nменю: правая кнопка · тап выкл");
+            hintLabel.setText(Lang.t("фото: нажать колесо · зум: крутить\nменю: правая кнопка · тап выкл", "photo: press wheel · zoom: turn it\nmenu: right button · tap off"));
         }
     }
 
@@ -1057,7 +1085,7 @@ public final class MainActivity extends Activity {
         if (current == null || current != session) {
             // Right after a video the recording session is still current until the
             // preview session is rebuilt (~1 s). Ignore OK instead of crashing.
-            setStatus("Камера готовится, нажмите ещё раз");
+            setStatus(Lang.t("Камера готовится, нажмите ещё раз", "Camera is getting ready, press again"));
             return;
         }
         takingPhoto = true;
@@ -1065,7 +1093,7 @@ public final class MainActivity extends Activity {
         photoAspect = options.photoAspect();
         photoMaxSide = options.photoMaxLongSide();
         photoQuality = options.jpegQuality();
-        setStatus("Снимаю…");
+        setStatus(Lang.t("Снимаю…", "Taking photo…"));
         try {
             CaptureRequest.Builder still = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             still.addTarget(imageReader.getSurface());
@@ -1087,7 +1115,7 @@ public final class MainActivity extends Activity {
                 @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest r, CaptureFailure failure) {
                     takingPhoto = false;
                     Log.e(TAG, "Still capture failed, reason=" + failure.getReason());
-                    setStatus("Не удалось сделать снимок");
+                    setStatus(Lang.t("Не удалось сделать снимок", "Could not take the photo"));
                 }
             }, cameraHandler);
         } catch (CameraAccessException | RuntimeException error) {
@@ -1095,43 +1123,126 @@ public final class MainActivity extends Activity {
             // IllegalArgumentException (surface not in the session).
             Log.w(TAG, "Still capture not sent", error);
             takingPhoto = false;
-            setStatus("Не удалось сделать снимок");
+            setStatus(Lang.t("Не удалось сделать снимок", "Could not take the photo"));
         }
     }
 
     private void savePhoto(ImageReader reader) {
         if (reader == null) return;
-        final byte[] jpeg;
-        try (Image image = reader.acquireNextImage()) {
-            if (image == null) return;
-            ByteBuffer buffer = image.getPlanes()[0].getBuffer();
-            jpeg = new byte[buffer.remaining()];
-            buffer.get(jpeg);
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Could not read JPEG", error);
-            takingPhoto = false;
-            return;
-        }
         final float zoom = photoZoom;
         final float aspect = photoAspect;
         final int maxSide = photoMaxSide;
         final int quality = photoQuality;
-        setStatus("Сохраняю…");
+        final File raw;
+        // Spool the camera JPEG straight from its buffer to a file: no byte[] copy on
+        // the heap, and the photo survives if the process is killed while cropping.
+        try (Image image = reader.acquireNextImage()) {
+            if (image == null) return;
+            ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+            PendingPhoto pending = new PendingPhoto(timestamp(), zoom, aspect, maxSide, quality);
+            raw = new File(pendingDir(), pending.fileName());
+            try (FileOutputStream out = new FileOutputStream(raw)) {
+                FileChannel channel = out.getChannel();
+                while (buffer.hasRemaining()) channel.write(buffer);
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "Could not read JPEG", error);
+            takingPhoto = false;
+            setStatus(Lang.t("Не удалось сохранить фото", "Could not save the photo"));
+            return;
+        }
+        setStatus(Lang.t("Сохраняю…", "Saving…"));
         new Thread(new Runnable() {
-            @Override public void run() { writePhoto(jpeg, zoom, aspect, maxSide, quality); }
+            @Override public void run() {
+                try {
+                    String message = finishPhoto(raw, false);
+                    setStatus(message);
+                } finally {
+                    takingPhoto = false;
+                }
+            }
         }, "RokidZoomRuPhoto").start();
     }
 
-    private void writePhoto(byte[] jpeg, float zoom, float aspect, int maxSide, int quality) {
-        String message;
+    private File pendingDir() {
+        File dir = new File(getFilesDir(), "pending_photos");
+        if (!dir.isDirectory() && !dir.mkdirs()) Log.w(TAG, "Could not create " + dir);
+        return dir;
+    }
+
+    /**
+     * Saves photos left by a run that was killed while processing them. If the
+     * killed run was already cropping a file (its .try marker exists), cropping
+     * it again could hit the same memory limit, so that one is saved as is.
+     */
+    private void recoverPendingPhotos() {
+        File[] files = pendingDir().listFiles();
+        if (files == null) return;
+        int recovered = 0;
+        for (File file : files) {
+            if (PendingPhoto.parse(file.getName()) == null) continue;
+            // Only files left by an earlier run; a photo taken just now is handled by its own thread.
+            if (file.lastModified() >= startedAt) continue;
+            File marker = new File(file.getPath() + PendingPhoto.TRY_SUFFIX);
+            String message = finishPhoto(file, marker.exists());
+            Log.i(TAG, "Recovered " + file.getName() + ": " + message);
+            recovered++;
+        }
+        for (File file : files) {
+            if (file.getName().endsWith(PendingPhoto.TRY_SUFFIX)) {
+                File photo = new File(file.getPath().substring(0, file.getPath().length() - PendingPhoto.TRY_SUFFIX.length()));
+                if (!photo.exists() && !file.delete()) file.deleteOnExit();
+            }
+        }
+        if (recovered > 0) {
+            final int count = recovered;
+            mainHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    setStatus(String.format(Locale.US, Lang.t(
+                            "Восстановлено фото: %d (прошлый запуск закрылся)",
+                            "Recovered photos: %d (the last run was closed)"), count));
+                }
+            }, 2500L);
+        }
+    }
+
+    private final long startedAt = System.currentTimeMillis();
+    /** One photo is cropped at a time, so a recovery never doubles the memory peak. */
+    private static final Object PHOTO_LOCK = new Object();
+
+    /** Crops (unless asIs), saves to the gallery, deletes the spooled file. Returns the HUD message. */
+    private String finishPhoto(File raw, boolean asIs) {
+        synchronized (PHOTO_LOCK) {
+            if (!raw.exists()) return Lang.t("Не удалось сохранить фото", "Could not save the photo");
+            return finishPhotoLocked(raw, asIs);
+        }
+    }
+
+    private String finishPhotoLocked(File raw, boolean asIs) {
+        PendingPhoto params = PendingPhoto.parse(raw.getName());
+        if (params == null) return Lang.t("Не удалось сохранить фото", "Could not save the photo");
+        float zoom = params.zoom;
+        float aspect = params.aspect;
+        int quality = params.quality;
+        File marker = new File(raw.getPath() + PendingPhoto.TRY_SUFFIX);
+        PhotoProcessor.Result result = null;
         try {
-            PhotoProcessor.Result result = PhotoProcessor.process(jpeg, zoom, aspect, maxSide, quality, getCacheDir());
+            if (asIs) {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(raw.getAbsolutePath(), bounds);
+                result = new PhotoProcessor.Result(raw, bounds.outWidth, bounds.outHeight, false,
+                        PhotoProcessor.isRotated(raw));
+            } else {
+                try { if (!marker.createNewFile()) Log.d(TAG, "marker exists"); } catch (Exception ignored) {}
+                result = PhotoProcessor.process(raw, zoom, aspect, params.maxSide, quality, getCacheDir());
+            }
             // result.width/height are raw pixels; the photo is viewed turned by EXIF.
-            boolean turned = PhotoProcessor.isRotated(result.jpeg);
-            int viewW = turned ? result.height : result.width;
-            int viewH = turned ? result.width : result.height;
-            String name = PHOTO_FILE_PREFIX + timestamp() + "_" +
-                    String.format(Locale.US, "%.1fx_%s.jpg", zoom, aspectTag(aspect));
+            int viewW = result.rotated ? result.height : result.width;
+            int viewH = result.rotated ? result.width : result.height;
+            long bytes = result.file.length();
+            String name = PHOTO_FILE_PREFIX + params.timestamp + "_" +
+                    String.format(Locale.US, "%.1fx_%s.jpg", zoom, asIs ? "full" : aspectTag(aspect));
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
             values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
@@ -1139,34 +1250,38 @@ public final class MainActivity extends Activity {
             values.put(MediaStore.Images.Media.IS_PENDING, 1);
             Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new IllegalStateException("MediaStore insert failed");
-            try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+            try (OutputStream output = getContentResolver().openOutputStream(uri, "w");
+                 FileInputStream input = new FileInputStream(result.file)) {
                 if (output == null) throw new IllegalStateException("MediaStore stream failed");
-                output.write(result.jpeg);
+                byte[] chunk = new byte[64 * 1024];
+                int n;
+                while ((n = input.read(chunk)) > 0) output.write(chunk, 0, n);
             }
             ContentValues ready = new ContentValues();
             ready.put(MediaStore.Images.Media.IS_PENDING, 0);
             getContentResolver().update(uri, ready, null, null);
+            if (result.file != raw && !result.file.delete()) result.file.deleteOnExit();
+            if (!raw.delete()) raw.deleteOnExit();
+            if (marker.exists() && !marker.delete()) marker.deleteOnExit();
             boolean wanted = zoom > 1.01f || aspect > 0f;
             if (wanted && !result.cropped) {
-                message = "Сохранено БЕЗ зума — не хватило памяти";
-            } else {
-                lastFileInfo = String.format(Locale.US, "%s %s · %s",
-                        aspectLabel(aspect), MediaLabels.megapixels(result.width, result.height),
-                        MediaLabels.fileSize(result.jpeg.length));
-                message = String.format(Locale.US, "✓ Фото %.1f× · %s · %s\n%d×%d · JPEG %d%%",
-                        zoom, MediaLabels.megapixels(result.width, result.height),
-                        MediaLabels.fileSize(result.jpeg.length), viewW, viewH, quality);
-                runOnUiThread(new Runnable() {
-                    @Override public void run() { updatePhotoInfo(); }
-                });
+                return Lang.t("Сохранено БЕЗ зума — не хватило памяти", "Saved WITHOUT zoom: not enough memory");
             }
+            lastFileInfo = String.format(Locale.US, "%s %s · %s",
+                    aspectLabel(aspect), MediaLabels.megapixels(result.width, result.height),
+                    MediaLabels.fileSize(bytes));
+            runOnUiThread(new Runnable() {
+                @Override public void run() { updatePhotoInfo(); }
+            });
+            return String.format(Locale.US, Lang.t("✓ Фото %.1f× · %s · %s\n%d×%d · JPEG %d%%", "✓ Photo %.1f× · %s · %s\n%d×%d · JPEG %d%%"),
+                    zoom, MediaLabels.megapixels(result.width, result.height),
+                    MediaLabels.fileSize(bytes), viewW, viewH, quality);
         } catch (Throwable error) {
+            // The spooled file stays; the next start tries again.
             Log.e(TAG, "Could not save photo", error);
-            message = "Не удалось сохранить фото";
-        } finally {
-            takingPhoto = false;
+            if (result != null && result.file != raw && !result.file.delete()) result.file.deleteOnExit();
+            return Lang.t("Не удалось сохранить фото", "Could not save the photo");
         }
-        setStatus(message);
     }
 
     private static String aspectTag(float aspect) {
@@ -1174,7 +1289,7 @@ public final class MainActivity extends Activity {
     }
 
     private static String aspectLabel(float aspect) {
-        if (aspect <= 0f) return "весь кадр";
+        if (aspect <= 0f) return Lang.t("весь кадр", "full frame");
         float[] values = {16f / 9f, 9f / 16f, 4f / 3f, 3f / 4f, 3f / 2f, 2f / 3f, 1f};
         String[] names = {"16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "1:1"};
         for (int i = 0; i < values.length; i++) {
@@ -1215,7 +1330,7 @@ public final class MainActivity extends Activity {
         if (settingsOpen || helpOpen || actionsOpen) return;
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             videoStartPending = true;
-            setStatus("Для видео нужен доступ к микрофону");
+            setStatus(Lang.t("Для видео нужен доступ к микрофону", "Video needs microphone access"));
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, AUDIO_PERMISSION);
             return;
         }
@@ -1225,7 +1340,7 @@ public final class MainActivity extends Activity {
         if (recording) return;
         if (device == null || session == null || texture == null || size == null) {
             videoStartPending = true;
-            setStatus("Готовлю видео…");
+            setStatus(Lang.t("Готовлю видео…", "Preparing video…"));
             return;
         }
         final int fps = options.fps();
@@ -1319,7 +1434,7 @@ public final class MainActivity extends Activity {
                                 recordingIndicator.setVisibility(View.VISIBLE);
                                 mainHandler.removeCallbacks(updateRecordingClock);
                                 mainHandler.post(updateRecordingClock);
-                                setStatus("Запись " + videoTitle(recordingSize, fps));
+                                setStatus(Lang.t("Запись ", "Recording ") + videoTitle(recordingSize, fps));
                                 if (stopVideoRequested) stopVideo();
                             }
                         });
@@ -1344,7 +1459,7 @@ public final class MainActivity extends Activity {
         if (!recording) return;
         if (!recorderStarted) {
             stopVideoRequested = true;
-            setStatus("Запись запускается…");
+            setStatus(Lang.t("Запись запускается…", "Recording is starting…"));
             return;
         }
         if (stopVideoScheduled) return;
@@ -1380,7 +1495,7 @@ public final class MainActivity extends Activity {
         try { if (videoFile != null) bytes = videoFile.getStatSize(); } catch (RuntimeException ignored) {}
         if (saved && recordingSize != null) {
             lastFileInfo = videoTitle(recordingSize, recordingFps)
-                    + " · " + MediaLabels.fileSize(bytes) + " · " + RecordingDisplay.label(seconds).replace("● ЗАПИСЬ ", "");
+                    + " · " + MediaLabels.fileSize(bytes) + " · " + RecordingDisplay.time(seconds);
         }
         releaseRecorder(saved);
         releaseRecordingWakeLock();
@@ -1389,7 +1504,7 @@ public final class MainActivity extends Activity {
         recordingIndicator.setVisibility(View.GONE);
         updateOverlay();
         updateHint();
-        setStatus(saved ? "✓ Видео " + lastFileInfo : "Не удалось сохранить видео");
+        setStatus(saved ? Lang.t("✓ Видео ", "✓ Video ") + lastFileInfo : Lang.t("Не удалось сохранить видео", "Could not save the video"));
         returnToPreviewLater();
     }
 
@@ -1413,10 +1528,10 @@ public final class MainActivity extends Activity {
                     recordingViaGl = false;
                     forceNativeVideoOnce = true;
                     videoStartPending = true;
-                    setStatus("Формат " + CaptureOptions.aspectName(options.videoFormat()) +
-                            " не запустился.\nПишу в родном формате " + CaptureOptions.aspectName(options.nativeVideoAspect()));
+                    setStatus(Lang.t("Формат ", "Format ") + CaptureOptions.aspectName(options.videoFormat()) +
+                            Lang.t(" не запустился.\nПишу в родном формате ", " did not start.\nRecording in native format ") + CaptureOptions.aspectName(options.nativeVideoAspect()));
                 } else {
-                    setStatus("Видео не запустилось.\nПопробуйте другое разрешение или к/с");
+                    setStatus(Lang.t("Видео не запустилось.\nПопробуйте другое разрешение или к/с", "Video did not start.\nTry another resolution or fps"));
                 }
                 returnToPreviewLater();
             }
@@ -1445,7 +1560,7 @@ public final class MainActivity extends Activity {
     private void returnToPreviewLater() {
         Handler handler = cameraHandler;
         if (resumed && camera != null && handler != null) handler.postDelayed(createPreview, 250L);
-        else if (resumed && camera == null) scheduleReconnect("Переподключаю камеру…");
+        else if (resumed && camera == null) scheduleReconnect(Lang.t("Переподключаю камеру…", "Reconnecting the camera…"));
     }
 
     private void abortVideo() {
@@ -1542,13 +1657,13 @@ public final class MainActivity extends Activity {
         updateOverlay();
         updateHint();
         updatePhotoInfo();
-        setStatus("Настройки сохранены: фото " + aspectLabel(options.photoAspect()) + " · " + expectedPhotoSize());
+        setStatus(Lang.t("Настройки сохранены: фото ", "Settings saved: photo ") + aspectLabel(options.photoAspect()) + " · " + expectedPhotoSize());
     }
 
     private void showSettings() {
         updateOverlay();
         updateHint();
-        StringBuilder sb = new StringBuilder("НАСТРОЙКИ\n");
+        StringBuilder sb = new StringBuilder(Lang.t("НАСТРОЙКИ\n", "SETTINGS\n"));
         for (int i = 0; i < CaptureOptions.ITEM_COUNT; i++) {
             boolean selected = i == settingsItem;
             sb.append(selected ? "▶ " : "  ").append(options.itemName(i));
@@ -1558,17 +1673,17 @@ public final class MainActivity extends Activity {
             }
             sb.append('\n');
         }
-        sb.append("Фото получится: ").append(expectedPhotoSize()).append('\n');
+        sb.append(Lang.t("Фото получится: ", "Photo will be: ")).append(expectedPhotoSize()).append('\n');
         int[] video = expectedVideoSize();
         if (video != null) {
-            sb.append("Видео получится: ").append(video[0]).append('×').append(video[1])
+            sb.append(Lang.t("Видео получится: ", "Video will be: ")).append(video[0]).append('×').append(video[1])
                     .append(" (").append(CaptureOptions.aspectName((float) video[0] / video[1])).append(")\n");
         }
         if (CaptureOptions.isAction(settingsItem)) {
-            sb.append("нажать колесо: ").append(settingsItem == CaptureOptions.ITEM_HELP ? "открыть" : "выйти")
-                    .append(" · крутить: дальше");
+            sb.append(Lang.t("нажать колесо: ", "press wheel: ")).append(settingsItem == CaptureOptions.ITEM_HELP ? Lang.t("открыть", "open") : Lang.t("выйти", "exit"))
+                    .append(Lang.t(" · крутить: дальше", " · turn: next"));
         } else {
-            sb.append("крутить колесо: изменить\nнажать колесо: след. пункт · правая кнопка: выход");
+            sb.append(Lang.t("крутить колесо: изменить\nнажать колесо: след. пункт · правая кнопка: выход", "turn wheel: change\npress wheel: next · right button: exit"));
         }
         menuPanel.setText(sb.toString());
         menuPanel.setVisibility(View.VISIBLE);
@@ -1617,7 +1732,7 @@ public final class MainActivity extends Activity {
             showSettings();
         } else {
             updateHint();
-            setStatus("Справка: «Назад» → «Справка»");
+            setStatus(Lang.t("Справка: «Назад» → «Справка»", "Help: Back → Help"));
         }
     }
 
@@ -1632,6 +1747,10 @@ public final class MainActivity extends Activity {
         stage.setScaleX(scale);
         stage.setScaleY(scale);
         stage.setTranslationY(options.previewShift() * h);
+        // Screen area for the frame caption: under the hint and a one-line status, above the
+        // unreadable bottom edge; converted to the coordinates of the scaled and shifted stage.
+        float middle = h / 2f + options.previewShift() * h;
+        overlay.setLabelArea((dp(164) - middle) / scale + h / 2f, (dp(360) - middle) / scale + h / 2f);
     }
 
     // ---------------------------------------------------------------- input
@@ -1708,7 +1827,7 @@ public final class MainActivity extends Activity {
         } else if (options.tapShutter) {
             takePhoto();
         } else {
-            setStatus("Съёмка тапом выключена (меню)");
+            setStatus(Lang.t("Съёмка тапом выключена (меню)", "Tap shutter is off (menu)"));
         }
     }
 
@@ -1781,7 +1900,7 @@ public final class MainActivity extends Activity {
         if (helpOpen) closeHelp();
         else if (settingsOpen) closeSettings();
         else if (actionsOpen) closeActions();
-        else if (recording) setStatus("Стоп записи: нажать колесо");
+        else if (recording) setStatus(Lang.t("Стоп записи: нажать колесо", "Stop recording: press the wheel"));
         else openActions();
     }
 
@@ -1823,22 +1942,52 @@ public final class MainActivity extends Activity {
     }
 
     private void moveAction(int direction) {
-        actionItem = (actionItem + (direction >= 0 ? 1 : ACTIONS.length - 1)) % ACTIONS.length;
+        actionItem = (actionItem + (direction >= 0 ? 1 : ACT_COUNT - 1)) % ACT_COUNT;
         showActions();
     }
 
     private void showActions() {
         updateHint();
-        StringBuilder sb = new StringBuilder("МЕНЮ\n");
-        for (int i = 0; i < ACTIONS.length; i++) {
-            sb.append(i == actionItem ? "▶ " : "  ").append(ACTIONS[i]).append('\n');
+        StringBuilder sb = new StringBuilder(Lang.t("МЕНЮ\n", "MENU\n"));
+        for (int i = 0; i < ACT_COUNT; i++) {
+            sb.append(i == actionItem ? "▶ " : "  ").append(actionName(i)).append('\n');
         }
-        sb.append("крутить колесо: выбрать · нажать: выполнить\nправая кнопка: закрыть · «Назад»: выйти");
+        sb.append(Lang.t("крутить колесо: выбрать · нажать: выполнить\nправая кнопка: закрыть · «Назад»: выйти", "turn wheel: select · press: run\nright button: close · Back: exit"));
         menuPanel.setText(sb.toString());
         menuPanel.setVisibility(View.VISIBLE);
     }
 
+    private static String actionName(int item) {
+        switch (item) {
+            case ACT_SETTINGS: return Lang.t("Настройки фото и видео", "Photo and video settings");
+            case ACT_VIDEO: return Lang.t("Записать видео", "Record video");
+            case ACT_HELP: return Lang.t("Справка", "Help");
+            case ACT_LANGUAGE: return Lang.menuLabel();
+            case ACT_EXIT: return Lang.t("Выйти из приложения", "Exit the app");
+            default: return Lang.t("Отмена", "Cancel");
+        }
+    }
+
+    private static String helpText() {
+        return Lang.english ? HELP_EN : HELP_RU;
+    }
+
+    /** Switches the on-screen language at once and stays in the menu. */
+    private void switchLanguage() {
+        Lang.english = !Lang.english;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("english", Lang.english).apply();
+        lastFileInfo = null; // built with the units of the old language
+        helpPanel.setText(helpText());
+        batteryLabel.setText(BatteryDisplay.label(batteryPercent, batteryCharging));
+        updateZoomUi();
+        showActions();
+    }
+
     private void runAction(int item) {
+        if (item == ACT_LANGUAGE) {
+            switchLanguage();
+            return;
+        }
         closeActions();
         if (item == ACT_VIDEO) {
             startVideo();
@@ -1942,13 +2091,13 @@ public final class MainActivity extends Activity {
         boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
         if (requestCode == CAMERA_PERMISSION) {
             if (granted) openCamera();
-            else setStatus("Нужно разрешение на камеру");
+            else setStatus(Lang.t("Нужно разрешение на камеру", "Camera permission is needed"));
         } else if (requestCode == AUDIO_PERMISSION) {
             if (granted) {
                 startVideo();
             } else {
                 videoStartPending = false;
-                setStatus("Для видео нужен доступ к микрофону");
+                setStatus(Lang.t("Для видео нужен доступ к микрофону", "Video needs microphone access"));
             }
         }
     }
