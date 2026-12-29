@@ -65,6 +65,13 @@ final class PhoneAsr {
     private ParcelFileDescriptor pipeIn;
     /** Last non-blank text from partial or segment results of the current phrase. */
     private String lastText;
+    /** The phrase's audio, for one retry with a fresh recognizer. */
+    private final java.io.ByteArrayOutputStream phrase = new java.io.ByteArrayOutputStream();
+    private volatile boolean audioEnded = true;
+    private boolean retried;
+    private int phraseRate = 16000;
+    private long releasedAt = -100000;
+    private static final long SETTLE_MS = 700;
 
     PhoneAsr(Context context, Handler main, Sink sink) {
         this.context = context;
@@ -77,9 +84,13 @@ final class PhoneAsr {
         String t = m.type();
         if (NavMessage.TYPE_ASR_DATA.equals(t)) {
             Writer w = writer;
-            if (w == null) return;
             try {
-                w.add(Base64.decode(m.get(NavKeys.AUDIO, ""), Base64.NO_WRAP));
+                byte[] b = Base64.decode(m.get(NavKeys.AUDIO, ""), Base64.NO_WRAP);
+                if (w != null) w.add(b);
+                if (audioEnded) return;
+                synchronized (phrase) {
+                    if (phrase.size() < 40 * 32000) phrase.write(b, 0, b.length); // kept for one retry
+                }
             } catch (IllegalArgumentException ignored) {
                 // broken chunk
             }
@@ -87,6 +98,10 @@ final class PhoneAsr {
         }
         if (NavMessage.TYPE_ASR_START.equals(t)) {
             final int rate = m.getInt("r", 16000);
+            synchronized (phrase) {
+                phrase.reset();
+            }
+            audioEnded = false;
             // open the pipe right away, so the first audio chunks queue up in it
             ParcelFileDescriptor in = null;
             Writer old = writer;
@@ -105,6 +120,8 @@ final class PhoneAsr {
             main.post(new Runnable() {
                 @Override
                 public void run() {
+                    retried = false;
+                    phraseRate = rate;
                     long wait = sink.prepareMic();
                     if (wait <= 0) {
                         begin(rate, readEnd);
@@ -123,7 +140,11 @@ final class PhoneAsr {
             final boolean cancelled = m.getBool(NavKeys.CANCEL);
             Writer w = writer;
             writer = null;
-            if (w != null) w.finish(); // end of stream lets the recognizer finish
+            audioEnded = true;
+            if (w != null) {
+                if (cancelled) w.finish();
+                else w.finishAfterAll(); // end of stream lets the recognizer finish, with every chunk
+            }
             main.post(new Runnable() {
                 @Override
                 public void run() {
@@ -143,8 +164,24 @@ final class PhoneAsr {
     }
 
     /** Main thread: a new phrase; any earlier one is dropped without an answer. */
-    private void begin(int rate, ParcelFileDescriptor readEnd) {
+    private void begin(final int rate, final ParcelFileDescriptor readEnd) {
         releaseSession();
+        long since = android.os.SystemClock.uptimeMillis() - releasedAt;
+        if (since < SETTLE_MS) {
+            // a recognizer destroyed a moment ago is still unbinding from the service; a new one
+            // started right away got ERROR_SERVER_DISCONNECTED (11) (12-29: tap «моё местоположение»,
+            // then «Куда?» at once). The audio waits in the pipe.
+            final int pending = ++session;
+            answered = true;
+            Log.i("NavVoice", "start waits " + (SETTLE_MS - since) + " ms for the old recognizer");
+            main.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (pending == session) begin(rate, readEnd);
+                }
+            }, SETTLE_MS - since);
+            return;
+        }
         final int my = ++session;
         answered = false;
         lastText = null;
@@ -197,13 +234,15 @@ final class PhoneAsr {
     /** Main thread: the glasses stopped sending audio. */
     private void end(boolean cancelled) {
         Log.i("NavVoice", "audio end #" + session + (cancelled ? " (cancelled)" : ""));
-        if (answered) return;
         if (cancelled) {
+            // also stops a retry that waits for the end of the audio
+            session++;
             answered = true;
             releaseSession();
             status = "отменено на очках";
             return;
         }
+        if (answered) return;
         // no stopListening(): the end of the pipe ends the stream, and stopping early can
         // drop the last segment. The 25 s timeout covers a recognizer that never answers.
     }
@@ -228,11 +267,17 @@ final class PhoneAsr {
     private void releaseSession() {
         if (recognizer != null) {
             try {
+                recognizer.cancel();
+            } catch (RuntimeException ignored) {
+                // gone
+            }
+            try {
                 recognizer.destroy();
             } catch (RuntimeException ignored) {
                 // gone
             }
             recognizer = null;
+            releasedAt = android.os.SystemClock.uptimeMillis();
         }
         if (pipeIn != null) {
             try {
@@ -271,9 +316,15 @@ final class PhoneAsr {
             queue.offer(b); // dropped if the recognizer stopped reading long ago
         }
 
+        /** Ends the stream now, dropping what is still queued (cancel, a newer phrase). */
         void finish() {
             queue.clear();
             queue.offer(END);
+        }
+
+        /** Ends the stream after every queued chunk is written. */
+        void finishAfterAll() {
+            if (!queue.offer(END)) finish();
         }
 
         @Override
@@ -313,6 +364,67 @@ final class PhoneAsr {
         releaseSession();
     }
 
+    /** The service dropped us, not the words: worth one more try with the same audio. */
+    private static boolean retryable(int e) {
+        return e == 11 // ERROR_SERVER_DISCONNECTED (API 31)
+                || e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == SpeechRecognizer.ERROR_CLIENT
+                || e == SpeechRecognizer.ERROR_SERVER;
+    }
+
+    /** Main thread: one more try with a fresh recognizer, fed the phrase recorded so far. */
+    private void retry(final int my, int error) {
+        retried = true;
+        status = "повторяю распознавание…";
+        Log.i("NavVoice", "retry #" + my + " after code " + error + " with a fresh recognizer");
+        final Writer live = writer;
+        writer = null; // the live chunks go to the replay buffer only; the replay starts at the end
+        if (live != null) live.finish();
+        releaseSession();
+        final int wait = ++session;
+        answered = true;
+        main.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                replayWhenEnded(wait, 0);
+            }
+        }, SETTLE_MS);
+    }
+
+    private void replayWhenEnded(final int wait, final int waited) {
+        if (wait != session) return;
+        if (!audioEnded && waited < 12000) {
+            main.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    replayWhenEnded(wait, waited + 200);
+                }
+            }, 200);
+            return;
+        }
+        byte[] audio;
+        synchronized (phrase) {
+            audio = phrase.toByteArray();
+        }
+        ParcelFileDescriptor in = null;
+        try {
+            ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();
+            in = p[0];
+            Writer w = new Writer(new ParcelFileDescriptor.AutoCloseOutputStream(p[1]));
+            for (int off = 0; off < audio.length; off += 3200) {
+                int n = Math.min(3200, audio.length - off);
+                byte[] c = new byte[n];
+                System.arraycopy(audio, off, c, 0, n);
+                w.add(c);
+            }
+            w.finishAfterAll();
+            w.start();
+        } catch (IOException e) {
+            in = null;
+        }
+        Log.i("NavVoice", "replay " + audio.length + " B");
+        begin(phraseRate, in);
+    }
+
     private static String errorText(int e) {
         switch (e) {
             case SpeechRecognizer.ERROR_NO_MATCH:
@@ -325,12 +437,14 @@ final class PhoneAsr {
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
                 return "Нет доступа к микрофону на телефоне: разрешите «Поверх других приложений» и «Микрофон» для моста";
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
-                return "Распознавание занято";
+            case 11: // ERROR_SERVER_DISCONNECTED (API 31)
+                return "Распознавание оборвалось, скажите ещё раз";
             case 12: // ERROR_LANGUAGE_NOT_SUPPORTED (API 31)
             case 13: // ERROR_LANGUAGE_UNAVAILABLE (API 31)
                 return "Нет русского распознавания на телефоне";
             default:
-                return "Ошибка распознавания " + e;
+                Log.i("NavVoice", "recognizer error code " + e);
+                return "Распознавание не сработало, скажите ещё раз";
         }
     }
 
@@ -394,6 +508,8 @@ final class PhoneAsr {
                     && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     || error == SpeechRecognizer.ERROR_CLIENT)) {
                 result(my, lastText);
+            } else if (my == session && !answered && !retried && retryable(error)) {
+                retry(my, error);
             } else {
                 fail(my, errorText(error));
             }

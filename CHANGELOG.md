@@ -1,5 +1,9 @@
 # Changelog
 
+Navigation changes from glasses 0.7.19 / bridge 0.6.20 on are in
+[navglasses/CHANGELOG.md](navglasses/CHANGELOG.md), so pull requests of different apps don't
+collide here. Older navigation entries stay below.
+
 ## Camera 2.11.2 (2026-12-29)
 
 - A photo is no longer lost if the low-memory killer closes the camera while it is being

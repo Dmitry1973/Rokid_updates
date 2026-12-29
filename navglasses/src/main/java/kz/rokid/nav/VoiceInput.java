@@ -181,9 +181,21 @@ final class VoiceInput {
         recording = true;
         waitingPhone = true;
         final int id = ++session;
+        final Thread previous = recorder;
         recorder = new Thread(new Runnable() {
             @Override
             public void run() {
+                // the microphone is shared: a capture still opening for a cancelled phrase got the
+                // sound and the new one near silence (12-29: level under 60, «Не расслышал»)
+                if (previous != null && previous.isAlive()) {
+                    try {
+                        previous.join(4000);
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
+                    Log.i(TAG, "previous capture closed first");
+                }
+                if (id != session) return;
                 record(id);
             }
         }, "voice-rec");
@@ -288,6 +300,19 @@ final class VoiceInput {
         }
         AudioRecord rec = cap.rec;
         int ch = cap.channels;
+        if (id != session) {
+            // cancelled while the microphone was opening (a tap on «Моё местоположение»): no
+            // START, or the phone kept an empty phrase open until the next one (12-29: «pipe
+            // closed after 0 B», then error 11)
+            Log.i(TAG, "capture opened after cancel: dropped");
+            try {
+                rec.stop();
+            } catch (RuntimeException ignored) {
+                // not started
+            }
+            rec.release();
+            return;
+        }
         path = "телефон, " + cap.name;
         Log.i(TAG, "capture " + cap.name);
         if (!link.send(new NavMessage(NavMessage.TYPE_ASR_START).put("r", RATE))) {
@@ -295,6 +320,17 @@ final class VoiceInput {
             rec.release();
             recording = false;
             postFail("Нет связи с телефоном");
+            return;
+        }
+        if (id != session) {
+            // cancelled between the check and the START: its cancel may have gone first
+            link.send(new NavMessage(NavMessage.TYPE_ASR_END).put(NavKeys.CANCEL, true));
+            try {
+                rec.stop();
+            } catch (RuntimeException ignored) {
+                // not started
+            }
+            rec.release();
             return;
         }
         short[] frame = new short[FRAME * ch];

@@ -49,6 +49,8 @@ final class MapFetcher {
     static final double TILE_M = 1000;
     static final int BLOCK = 2;
     static final long AUTO_TTL_MS = 30L * 24 * 3600 * 1000;
+    static final int MAX_OVERVIEW = 2500;
+    static final long EMPTY_TTL_MS = 24L * 3600 * 1000;
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String[] SERVERS = {
@@ -81,6 +83,8 @@ final class MapFetcher {
         final String label;
         final int height;
         final double[] latLon;
+        /** OSM highway value ("residential"…), "" for buildings. */
+        String highway = "";
         double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
 
         RawWay(long id, char kind, String label, int height, double[] latLon) {
@@ -112,6 +116,32 @@ final class MapFetcher {
         dir = new File(context.getFilesDir(), "tiles");
         dir.mkdirs();
         this.areas = areas;
+        final File mark = new File(dir, ".recheck-0.6.21");
+        if (!mark.exists()) {
+            // tiles stored before 0.6.21 may hold a timed-out Overpass answer (partial or empty):
+            // looked at again when next used; an old tile is still shown if the server can't answer
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    File[] fs = dir.listFiles();
+                    int n = 0;
+                    if (fs != null) {
+                        for (File f : fs) {
+                            String name = f.getName();
+                            if (!name.startsWith("t_") || !name.endsWith(".txt")) continue;
+                            if (MapFetcher.this.areas.isPinned(name.substring(2, name.length() - 4))) continue;
+                            if (f.setLastModified(System.currentTimeMillis() - AUTO_TTL_MS - 60000)) n++;
+                        }
+                    }
+                    try {
+                        mark.createNewFile();
+                    } catch (java.io.IOException ignored) {
+                        // tried again at the next start
+                    }
+                    android.util.Log.i("NavMap", n + " stored tiles marked for a fresh look");
+                }
+            }, "tiles-recheck").start();
+        }
         // the 0.2 per-cell cache overlapped heavily; drop it
         File old = new File(context.getFilesDir(), "map");
         File[] files = old.listFiles();
@@ -208,12 +238,18 @@ final class MapFetcher {
         for (long[] t : tiles) {
             String id = tileId(t[0], t[1]);
             File f = tileFile(id);
+            long age = System.currentTimeMillis() - f.lastModified();
+            // an empty tile is looked at again after a day: real desert stays empty, a bad answer heals
             boolean stale = f.exists() && !areas.isPinned(id)
-                    && System.currentTimeMillis() - f.lastModified() > AUTO_TTL_MS;
+                    && (age > AUTO_TTL_MS || f.length() == 0 && age > EMPTY_TTL_MS);
             if (!f.exists() && !download) return null;
-            if ((!f.exists() || stale) && download) {
+            if (!f.exists() && download) {
                 status = "загружаю карту OSM…";
                 if (!downloadTiles(t[0], t[1], 1, null) && !f.exists()) return null;
+            } else if (stale && download) {
+                // the old tile is shown now; the fresh one comes in the background (a busy server
+                // must not hold up the map around him)
+                refreshLater(t[0], t[1]);
             }
             double[] box = tileBox(t[0], t[1]);
             double tLat = (box[0] + box[2]) / 2;
@@ -257,6 +293,85 @@ final class MapFetcher {
 
     // ---- downloads ------------------------------------------------------------------------
 
+    private final java.util.LinkedHashSet<String> refreshQueue = new java.util.LinkedHashSet<String>();
+    private Thread refresher;
+
+    /** Fetches a stale tile again on its own thread, one at a time; the old file stays until then. */
+    private void refreshLater(long a, long b) {
+        synchronized (refreshQueue) {
+            refreshQueue.add(a + "," + b);
+            if (refresher != null) return;
+            refresher = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    while (true) {
+                        String k;
+                        synchronized (refreshQueue) {
+                            java.util.Iterator<String> it = refreshQueue.iterator();
+                            if (!it.hasNext()) {
+                                refresher = null;
+                                return;
+                            }
+                            k = it.next();
+                            it.remove();
+                        }
+                        if (PICKER.available(System.currentTimeMillis()).isEmpty()) {
+                            sleep(30000); // all servers rest: later, the old tiles stay meanwhile
+                            synchronized (refreshQueue) {
+                                refreshQueue.add(k);
+                            }
+                            continue;
+                        }
+                        String[] ab = k.split(",");
+                        boolean ok = downloadTiles(Long.parseLong(ab[0]), Long.parseLong(ab[1]), 1, null);
+                        android.util.Log.i("NavMap", "tile " + k + " refreshed: " + ok);
+                        sleep(ok ? 1000 : 10000);
+                    }
+                }
+            }, "tile-refresh");
+            refresher.setDaemon(true);
+            refresher.start();
+        }
+    }
+
+    /**
+     * Streets, paths and (room left) buildings of the tiles already on the phone along a line,
+     * in meters around (lat0, lon0), for the whole-route view: the overview's main roads lack the
+     * small streets of a microdistrict (12-29: half of the way to «Шум» showed only main roads).
+     * No download. Empty if no tile is stored.
+     */
+    List<MapFeature> storedAlong(double[] line, double lat0, double lon0, int max) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<String>();
+        java.util.Map<String, long[]> ab = new java.util.HashMap<String, long[]>();
+        for (int i = 0; i + 1 < line.length; i += 2) {
+            for (long[] t : tilesAround(line[i], line[i + 1], 300)) {
+                String id = tileId(t[0], t[1]);
+                if (ids.add(id)) ab.put(id, t);
+            }
+        }
+        List<MapFeature> ways = new ArrayList<MapFeature>(), houses = new ArrayList<MapFeature>();
+        Set<Long> seen = new HashSet<Long>();
+        int tiles = 0;
+        for (String id : ids) {
+            File f = tileFile(id);
+            if (!f.exists()) continue;
+            tiles++;
+            long[] t = ab.get(id);
+            double[] box = tileBox(t[0], t[1]);
+            int ox = (int) Math.round(Geo.east(lat0, lon0, (box[1] + box[3]) / 2));
+            int oy = (int) Math.round(Geo.north(lat0, (box[0] + box[2]) / 2));
+            List<MapFeature> fs = new ArrayList<MapFeature>();
+            readTile(f, seen, fs, ox, oy);
+            for (MapFeature mf : fs) (mf.kind == MapFeature.BUILDING ? houses : ways).add(mf);
+        }
+        List<MapFeature> out = new ArrayList<MapFeature>();
+        for (MapFeature mf : ways) if (out.size() < max) out.add(mf);
+        for (MapFeature mf : houses) if (out.size() < max) out.add(mf);
+        android.util.Log.i("NavMap", "stored along the line: " + tiles + " of " + ids.size() + " tiles, "
+                + ways.size() + " ways, " + houses.size() + " buildings, " + out.size() + " used");
+        return out;
+    }
+
     /**
      * Downloads an n×n block of tiles starting at (a, b) in one Overpass request and stores each
      * tile. Returns false on network or parse failure.
@@ -278,7 +393,7 @@ final class MapFetcher {
         try {
             ways = parse(json);
         } catch (Exception e) {
-            status = "ошибка разбора карты";
+            status = json.contains("\"remark\"") ? "сервер карты не успел, попробую позже" : "ошибка разбора карты";
             return false;
         }
         for (long i = a; i < a + n; i++) {
@@ -383,14 +498,29 @@ final class MapFetcher {
         if (json == null) return null;
         try {
             List<MapFeature> out = new ArrayList<MapFeature>();
-            for (RawWay w : parse(json)) {
+            List<RawWay> ways = parse(json);
+            // too many for the glasses: drop whole classes, smallest first, so the map stays even.
+            // Cutting the list (OSM id order) dropped the newer districts: half of an Aktau
+            // overview towards «Шум» was empty (12-29).
+            String[][] drop = {{"residential", "unclassified"}, {"tertiary"}, {"secondary"}};
+            for (int d = 0; d < drop.length && ways.size() > MAX_OVERVIEW; d++) {
+                List<RawWay> keep = new ArrayList<RawWay>();
+                for (RawWay w : ways) {
+                    boolean small = false;
+                    for (String c : drop[d]) if (w.highway.equals(c) || w.highway.equals(c + "_link")) small = true;
+                    if (!small) keep.add(w);
+                }
+                android.util.Log.i("NavMap", "overview: " + ways.size() + " roads, without " + drop[d][0] + ": " + keep.size());
+                ways = keep;
+            }
+            for (RawWay w : ways) {
                 double[] xy = new double[w.latLon.length];
                 for (int i = 0; i + 1 < xy.length; i += 2) {
                     xy[i] = Geo.east(lat0, lon0, w.latLon[i + 1]);
                     xy[i + 1] = Geo.north(lat0, w.latLon[i]);
                 }
                 out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, tol)));
-                if (out.size() > 2500) break;
+                if (out.size() > MAX_OVERVIEW) break; // only whole highways left: rare
             }
             return out;
         } catch (Exception e) {
@@ -458,7 +588,16 @@ final class MapFetcher {
     }
 
     static List<RawWay> parse(String json) throws Exception {
-        JSONArray els = new JSONObject(json).getJSONArray("elements");
+        JSONObject root = new JSONObject(json);
+        String remark = root.optString("remark", "");
+        if (remark.length() > 0) {
+            // Overpass answers 200 with a remark when the query timed out or ran out of memory;
+            // the elements are then partial or none. Stored, such a tile stayed «desert» for 30
+            // days (12-29, around «Шум» in Aktau). Not stored: the cell is missing and retried.
+            android.util.Log.i("NavMap", "Overpass remark, answer dropped: " + remark);
+            throw new java.io.IOException("Overpass: " + remark);
+        }
+        JSONArray els = root.getJSONArray("elements");
         List<RawWay> out = new ArrayList<RawWay>();
         for (int i = 0; i < els.length(); i++) {
             JSONObject e = els.getJSONObject(i);
@@ -496,7 +635,9 @@ final class MapFetcher {
                 boolean path = "footway".equals(hw) || "path".equals(hw) || "steps".equals(hw)
                         || "cycleway".equals(hw) || "pedestrian".equals(hw) || "track".equals(hw)
                         || "service".equals(hw) || "corridor".equals(hw);
-                out.add(new RawWay(id, path ? MapFeature.PATH : MapFeature.STREET, tags.optString("name", null), 0, ll));
+                RawWay rw = new RawWay(id, path ? MapFeature.PATH : MapFeature.STREET, tags.optString("name", null), 0, ll);
+                rw.highway = hw;
+                out.add(rw);
             }
         }
         return out;
