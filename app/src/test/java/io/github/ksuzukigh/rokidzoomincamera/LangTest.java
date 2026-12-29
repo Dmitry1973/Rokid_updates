@@ -32,6 +32,8 @@ public final class LangTest {
         assertEquals("3 MP", MediaLabels.megapixels(2000, 1500));
         assertEquals("2.4 MB", MediaLabels.fileSize((long) (2.4 * 1024 * 1024)));
         assertEquals("Low 20%", BatteryDisplay.label(20, false));
+        assertEquals("Charging 99%", BatteryDisplay.label(99, true));
+        assertEquals("Charged 100%", BatteryDisplay.label(100, true));
     }
 
     @Test public void noRussianLeftInEnglishSettings() {

@@ -106,16 +106,13 @@ public final class MainActivity extends Activity {
             "Без кольца: тап по дужке — фото / ОК,\n  свайп — зум, «Назад» — меню\n" +
             "Рамка = что попадёт в кадр, с зумом\n  уменьшается. Подогнать: «Масштаб\n  рамки»; картинка: «Вид на экране»\n" +
             "«Назад» в меню — выйти из приложения\n" +
-            "\n" +
             "НАСТРОЙКИ\n" +
             "Нажать колесо — следующий пункт\n" +
             "Крутить колесо — изменить\n" +
             "Правая кнопка — сохранить и выйти\n" +
-            "\n" +
             "Левую кнопку кольца и кнопку\n" +
             "на очках не жать: их забирает\n" +
             "системная камера.\n" +
-            "\n" +
             "Колесо или правая кнопка — закрыть";
 
     static final String HELP_EN =
@@ -128,16 +125,13 @@ public final class MainActivity extends Activity {
             "No ring: temple tap = photo / OK,\n  swipe = zoom, Back = menu\n" +
             "Frame = what gets into the shot, it\n  shrinks with zoom. Adjust: Frame\n  scale; camera picture: Screen view\n" +
             "Back inside the menu: exit the app\n" +
-            "\n" +
             "SETTINGS\n" +
             "Press the wheel: next item\n" +
             "Turn the wheel: change\n" +
             "Right button: save and exit\n" +
-            "\n" +
             "Do not press the left ring button\n" +
             "or the button on the glasses: the\n" +
             "system camera takes them.\n" +
-            "\n" +
             "Wheel or right button: close";
 
     private final Handler mainHandler = new Handler();
@@ -1658,6 +1652,10 @@ public final class MainActivity extends Activity {
         stage.setScaleX(scale);
         stage.setScaleY(scale);
         stage.setTranslationY(options.previewShift() * h);
+        // Screen area for the frame caption: under the hint and a one-line status, above the
+        // unreadable bottom edge; converted to the coordinates of the scaled and shifted stage.
+        float middle = h / 2f + options.previewShift() * h;
+        overlay.setLabelArea((dp(164) - middle) / scale + h / 2f, (dp(360) - middle) / scale + h / 2f);
     }
 
     // ---------------------------------------------------------------- input

@@ -1,11 +1,13 @@
 # Changelog
 
-## Camera 2.11.0 and Horizon 1.8 (2026-12-29)
+## Camera 2.11.1 and Horizon 1.8 (2026-12-29)
 
 - English on the glasses: new menu item «Язык / Language» in both apps. It switches at once and is
   remembered; Russian stays the default. In the camera it is in the menu opened by the right ring
   button, in Horizon in the OK menu.
 - On glasses set to English, the app names in the launcher are «ZOOM Camera» and «Horizon».
+- Camera: the help is shorter, so its last line stays in the readable part of the display; the
+  frame caption («PHOTO 16:9») is no longer covered by the hint line.
 
 ## Navigation 0.7.18 + Nav bridge 0.6.19 (2026-12-29)
 - Timetable options: the trip time no longer has the wait taken off it (MOTIS duration starts

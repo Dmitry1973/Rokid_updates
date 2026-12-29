@@ -34,6 +34,8 @@ final class FrameOverlayView extends View {
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private String photoLabel;
     private String videoLabel;
+    private float labelAreaTop;
+    private float labelAreaBottom = Float.MAX_VALUE;
 
     FrameOverlayView(Context context) {
         super(context);
@@ -88,6 +90,23 @@ final class FrameOverlayView extends View {
         invalidate();
     }
 
+    /** Part of this view where a caption is not covered by the HUD text above and still readable below. */
+    void setLabelArea(float top, float bottom) {
+        labelAreaTop = top;
+        labelAreaBottom = bottom;
+        invalidate();
+    }
+
+    /** Above the frame if that is clear of the HUD text, else under it, else inside the frame. */
+    static float labelBaseline(float frameTop, float frameBottom, float textSize, float gap,
+                               float areaTop, float areaBottom) {
+        float above = frameTop - gap;
+        if (above - textSize >= areaTop) return above;
+        float below = Math.max(frameBottom, areaTop) + gap + textSize;
+        if (below <= areaBottom) return below;
+        return areaTop + gap + textSize;
+    }
+
     void setFrameOnly(boolean enabled, float scale) {
         frameOnly = enabled;
         frameScale = scale;
@@ -121,8 +140,8 @@ final class FrameOverlayView extends View {
             drawTicks(canvas, r, 5f * density, outlinePaint);
             String label = recording ? videoLabel : photoLabel;
             if (label != null) {
-                float y = r[1] - 4f * density;
-                if (y < labelPaint.getTextSize()) y = r[1] + labelPaint.getTextSize() + 4f * density;
+                float y = labelBaseline(r[1], r[3], labelPaint.getTextSize(), 4f * density,
+                        labelAreaTop, labelAreaBottom);
                 canvas.drawText(label, r[0] + 4f * density, y, labelPaint);
             }
             return;

@@ -11,7 +11,7 @@ default); Navigation is in Russian only.
 | 🧭 [**Navigation**](navglasses/README.md) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
 
 The download links never change: they always give the newest published version.
-Now published: Camera 2.11.0, Horizon 1.8, Navigation 0.7.12 (phone app 0.6.12).
+Now published: Camera 2.11.1, Horizon 1.8, Navigation 0.7.12 (phone app 0.6.12).
 
 ## 📷 Camera
 
