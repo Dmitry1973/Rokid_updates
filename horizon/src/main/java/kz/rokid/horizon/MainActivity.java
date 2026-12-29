@@ -39,6 +39,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final String[] SRC_NAMES = {
             "Game RV (гиро+акс)", "Rotation Vector", "Акс. + гиро", "Акселерометр"
     };
+    private static final String[] SRC_NAMES_EN = {
+            "Game RV (gyro+acc)", "Rotation Vector", "Acc. + gyro", "Accelerometer"
+    };
 
     // menu actions
     private static final int M_ZERO = 0;
@@ -49,6 +52,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final int M_SLIP = 5;
     private static final int M_CLOSE = 6;
     private static final int M_STYLE = 7;
+    private static final int M_LANGUAGE = 8;
     private final List<Integer> menuActions = new ArrayList<Integer>();
 
     private static final double STD_HPA = 1013.25;
@@ -112,6 +116,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         sourceIndex = Math.max(0, sources.indexOf(prefs.getInt("source", -1)));
         if (prefs.contains("altZeroM")) altZeroM = prefs.getFloat("altZeroM", 0f);
 
+        Lang.english = prefs.getBoolean("english", false); // Russian by default
         view.hasPressure = pressure != null;
         int style = prefs.getInt("style", HorizonView.STYLE_ROUND);
         view.style = style >= 0 && style < HorizonView.STYLE_NAMES.length ? style : HorizonView.STYLE_ROUND;
@@ -149,6 +154,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         return sources.isEmpty() ? -1 : sources.get(sourceIndex);
     }
 
+    private String sourceName() {
+        int src = currentSource();
+        if (src < 0) return Lang.t("нет IMU", "no IMU");
+        return Lang.english ? SRC_NAMES_EN[src] : SRC_NAMES[src];
+    }
+
     private void startSensors() {
         sm.unregisterListener(this);
         haveUp = false;
@@ -156,7 +167,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         lastGyroNs = 0;
         turnInit = false;
         int src = currentSource();
-        view.sourceName = src < 0 ? "нет IMU" : SRC_NAMES[src];
+        view.sourceName = sourceName();
         view.hasData = false;
         view.heading = Double.NaN;
         view.headingMagnetic = src == SRC_RV;
@@ -291,8 +302,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     // ------------------------------------------------------------------ zero
 
     private void updateZeroNote() {
-        if (pitchZero == 0 && rollZero == 0) view.zeroNote = "ноль: заводской";
-        else view.zeroNote = String.format(Locale.US, "ноль: %+.1f° / %+.1f°", pitchZero, rollZero);
+        if (pitchZero == 0 && rollZero == 0) view.zeroNote = Lang.t("ноль: заводской", "zero: factory");
+        else view.zeroNote = String.format(Locale.US, Lang.t("ноль: %+.1f° / %+.1f°", "zero: %+.1f° / %+.1f°"), pitchZero, rollZero);
     }
 
     private void setZero(double p, double r) {
@@ -311,17 +322,18 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void openMenu() {
         menuActions.clear();
         view.menuItems.clear();
-        addItem(M_ZERO, "Ноль здесь (текущее положение)");
-        addItem(M_RESET, "Сброс нуля (заводской)");
-        if (sources.size() > 1) addItem(M_SOURCE, "Источник: " + SRC_NAMES[currentSource()]);
+        addItem(M_ZERO, Lang.t("Ноль здесь (текущее положение)", "Zero here (current position)"));
+        addItem(M_RESET, Lang.t("Сброс нуля (заводской)", "Reset zero (factory)"));
+        if (sources.size() > 1) addItem(M_SOURCE, Lang.t("Источник: ", "Source: ") + sourceName());
         if (pressure != null) {
-            addItem(M_ALT_ZERO, "Высота: 0 здесь");
-            addItem(M_ALT_STD, "Высота: стандарт 1013.25");
+            addItem(M_ALT_ZERO, Lang.t("Высота: 0 здесь", "Altitude: 0 here"));
+            addItem(M_ALT_STD, Lang.t("Высота: стандарт 1013.25", "Altitude: standard 1013.25"));
         }
-        addItem(M_STYLE, "Вид: " + HorizonView.STYLE_NAMES[view.style]);
+        addItem(M_STYLE, Lang.t("Вид: ", "Style: ") + HorizonView.styleName(view.style));
         // the airliner styles have their own slip mark under the bank pointer
-        if (view.style == HorizonView.STYLE_ROUND) addItem(M_SLIP, view.slipBall ? "Скольжение: шарик" : "Скольжение: трапеция G1000");
-        addItem(M_CLOSE, "Закрыть");
+        if (view.style == HorizonView.STYLE_ROUND) addItem(M_SLIP, view.slipBall ? Lang.t("Скольжение: шарик", "Slip: ball") : Lang.t("Скольжение: трапеция G1000", "Slip: G1000 brick"));
+        addItem(M_LANGUAGE, Lang.menuLabel());
+        addItem(M_CLOSE, Lang.t("Закрыть", "Close"));
         view.menuIndex = Math.min(view.menuIndex, view.menuItems.size() - 1);
         view.menuOpen = true;
         view.invalidate();
@@ -349,17 +361,17 @@ public class MainActivity extends Activity implements SensorEventListener {
         switch (action) {
             case M_ZERO:
                 if (!haveUp) {
-                    flash("нет данных датчика");
+                    flash(Lang.t("нет данных датчика", "no sensor data"));
                     break;
                 }
                 setZero(pitchRaw, rollRaw);
                 closeMenu();
-                flash("НОЛЬ выставлен");
+                flash(Lang.t("НОЛЬ выставлен", "ZERO set"));
                 break;
             case M_RESET:
                 setZero(0, 0);
                 closeMenu();
-                flash("ноль заводской");
+                flash(Lang.t("ноль заводской", "factory zero"));
                 break;
             case M_SOURCE:
                 sourceIndex = (sourceIndex + 1) % sources.size();
@@ -373,18 +385,25 @@ public class MainActivity extends Activity implements SensorEventListener {
                 prefs.edit().putFloat("altZeroM", (float) altZeroM).apply();
                 view.altRelative = true;
                 closeMenu();
-                flash("высота 0 здесь");
+                flash(Lang.t("высота 0 здесь", "altitude 0 here"));
                 break;
             case M_ALT_STD:
                 altZeroM = Double.NaN;
                 prefs.edit().remove("altZeroM").apply();
                 view.altRelative = false;
                 closeMenu();
-                flash("высота по 1013.25");
+                flash(Lang.t("высота по 1013.25", "altitude by 1013.25"));
                 break;
             case M_STYLE:
                 changeStyle(1);
                 openMenu(); // refresh the label, stay in the menu
+                break;
+            case M_LANGUAGE:
+                Lang.english = !Lang.english;
+                prefs.edit().putBoolean("english", Lang.english).apply();
+                view.sourceName = sourceName();
+                updateZeroNote();
+                openMenu(); // refresh the labels, stay in the menu
                 break;
             case M_SLIP:
                 view.slipBall = !view.slipBall;
@@ -434,7 +453,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         lastStyleKey = now;
         if (sameTurn) return;
         changeStyle(dir);
-        flash("вид: " + HorizonView.STYLE_NAMES[view.style]);
+        flash(Lang.t("вид: ", "style: ") + HorizonView.styleName(view.style));
     }
 
     @Override

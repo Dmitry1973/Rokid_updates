@@ -45,7 +45,7 @@ final class CrashLog {
                 try (FileOutputStream out = new FileOutputStream(file)) {
                     StringWriter text = new StringWriter();
                     PrintWriter writer = new PrintWriter(text);
-                    writer.println("ZOOM Камера RU " + version + " · " +
+                    writer.println("ZOOM Camera " + version + " · " +
                             new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
                     writer.println("thread: " + thread.getName());
                     error.printStackTrace(writer);
@@ -65,7 +65,7 @@ final class CrashLog {
     static String collect(Context context) {
         File file = new File(context.getFilesDir(), FILE);
         if (!file.exists()) return null;
-        String summary = "Прошлый запуск: сбой";
+        String summary = Lang.t("Прошлый запуск: сбой", "Last run: crashed");
         try {
             byte[] data = Files.readAllBytes(file.toPath());
             String text = new String(data, StandardCharsets.UTF_8);
@@ -87,7 +87,7 @@ final class CrashLog {
                 try (OutputStream out = context.getContentResolver().openOutputStream(uri, "w")) {
                     if (out != null) out.write(data);
                 }
-                summary += "\nотчёт: Download/" + name;
+                summary += Lang.t("\nотчёт: Download/", "\nreport: Download/") + name;
             }
         } catch (Exception error) {
             Log.w(TAG, "Could not copy the crash report", error);

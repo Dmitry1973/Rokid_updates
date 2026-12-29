@@ -46,10 +46,15 @@ final class CaptureOptions {
     private static final String[] PHOTO_ASPECT_LABELS = {
             "16:9 гориз.", "9:16 верт.", "4:3 гориз.", "3:4 верт. (весь кадр)",
             "3:2 гориз.", "2:3 верт.", "1:1"};
+    private static final String[] PHOTO_ASPECT_LABELS_EN = {
+            "16:9 landscape", "9:16 portrait", "4:3 landscape", "3:4 portrait (full)",
+            "3:2 landscape", "2:3 portrait", "1:1"};
     /** Width / height of the video as viewed; 0 = as the camera gives it (no re-rendering). */
     static final float[] VIDEO_ASPECTS = {0f, 16f / 9f, 9f / 16f, 4f / 3f, 3f / 4f, 1f};
     private static final String[] VIDEO_ASPECT_LABELS = {
             "родной", "16:9 гориз.", "9:16 верт.", "4:3 гориз.", "3:4 верт.", "1:1"};
+    private static final String[] VIDEO_ASPECT_LABELS_EN = {
+            "native", "16:9 landscape", "9:16 portrait", "4:3 landscape", "3:4 portrait", "1:1"};
     /**
      * Size of the 1x frame in "frame only" mode, percent of the picture area.
      * Lets the frame be matched to what the eye sees through the glasses.
@@ -259,21 +264,21 @@ final class CaptureOptions {
 
     String itemName(int item) {
         switch (item) {
-            case ITEM_PHOTO_ASPECT: return "Формат ФОТО";
-            case ITEM_PHOTO_SIZE: return "Размер ФОТО";
-            case ITEM_JPEG_QUALITY: return "Качество JPEG";
-            case ITEM_VIDEO_ASPECT: return "Формат ВИДЕО";
-            case ITEM_VIDEO_SIZE: return "Разрешение ВИДЕО";
-            case ITEM_FPS: return "Кадров/с ВИДЕО";
-            case ITEM_TAP_SHUTTER: return "Съёмка тапом";
-            case ITEM_PREVIEW_SIZE: return "Размер картинки";
-            case ITEM_PREVIEW_SHIFT: return "Высота картинки";
-            case ITEM_SWIPE_DIR: return "Свайп зума";
-            case ITEM_ZOOM_STEP: return "Шаг зума";
-            case ITEM_VIEW_MODE: return "Вид на экране";
-            case ITEM_FRAME_SCALE: return "Масштаб рамки";
-            case ITEM_HELP: return "Справка";
-            case ITEM_CLOSE: return "Закрыть меню";
+            case ITEM_PHOTO_ASPECT: return Lang.t("Формат ФОТО", "PHOTO format");
+            case ITEM_PHOTO_SIZE: return Lang.t("Размер ФОТО", "PHOTO size");
+            case ITEM_JPEG_QUALITY: return Lang.t("Качество JPEG", "JPEG quality");
+            case ITEM_VIDEO_ASPECT: return Lang.t("Формат ВИДЕО", "VIDEO format");
+            case ITEM_VIDEO_SIZE: return Lang.t("Разрешение ВИДЕО", "VIDEO resolution");
+            case ITEM_FPS: return Lang.t("Кадров/с ВИДЕО", "VIDEO fps");
+            case ITEM_TAP_SHUTTER: return Lang.t("Съёмка тапом", "Tap shutter");
+            case ITEM_PREVIEW_SIZE: return Lang.t("Размер картинки", "Picture size");
+            case ITEM_PREVIEW_SHIFT: return Lang.t("Высота картинки", "Picture height");
+            case ITEM_SWIPE_DIR: return Lang.t("Свайп зума", "Zoom swipe");
+            case ITEM_ZOOM_STEP: return Lang.t("Шаг зума", "Zoom step");
+            case ITEM_VIEW_MODE: return Lang.t("Вид на экране", "Screen view");
+            case ITEM_FRAME_SCALE: return Lang.t("Масштаб рамки", "Frame scale");
+            case ITEM_HELP: return Lang.t("Справка", "Help");
+            case ITEM_CLOSE: return Lang.t("Закрыть меню", "Close menu");
             default: return "";
         }
     }
@@ -295,32 +300,32 @@ final class CaptureOptions {
 
     String valueLabel(int item) {
         switch (item) {
-            case ITEM_PHOTO_ASPECT: return PHOTO_ASPECT_LABELS[photoAspectIndex];
+            case ITEM_PHOTO_ASPECT: return Lang.english ? PHOTO_ASPECT_LABELS_EN[photoAspectIndex] : PHOTO_ASPECT_LABELS[photoAspectIndex];
             case ITEM_PHOTO_SIZE: {
                 int v = PHOTO_SIZES[photoSizeIndex];
-                return v == 0 ? "максимум" : "до " + v + " px";
+                return v == 0 ? Lang.t("максимум", "maximum") : Lang.t("до ", "up to ") + v + " px";
             }
             case ITEM_JPEG_QUALITY: return JPEG_QUALITIES[jpegQualityIndex] + "%";
-            case ITEM_SWIPE_DIR: return swipeReversed ? "обратный" : "обычный";
-            case ITEM_ZOOM_STEP: return String.format(Locale.US, "%.1f× за щелчок", zoomStep());
-            case ITEM_VIEW_MODE: return frameOnly ? "только рамка" : "картинка камеры";
+            case ITEM_SWIPE_DIR: return swipeReversed ? Lang.t("обратный", "reversed") : Lang.t("обычный", "normal");
+            case ITEM_ZOOM_STEP: return String.format(Locale.US, Lang.t("%.1f× за щелчок", "%.1f× per click"), zoomStep());
+            case ITEM_VIEW_MODE: return frameOnly ? Lang.t("только рамка", "frame only") : Lang.t("картинка камеры", "camera picture");
             case ITEM_FRAME_SCALE: return FRAME_SCALES[frameScaleIndex] + "%";
-            case ITEM_HELP: return "нажать колесо";
-            case ITEM_CLOSE: return "колесо / правая кн.";
+            case ITEM_HELP: return Lang.t("нажать колесо", "press the wheel");
+            case ITEM_CLOSE: return Lang.t("колесо / правая кн.", "wheel / right button");
             case ITEM_VIDEO_ASPECT: {
-                if (videoAspectIndex != 0) return VIDEO_ASPECT_LABELS[videoAspectIndex];
-                return "родной " + aspectName(nativeVideoAspect());
+                if (videoAspectIndex != 0) return Lang.english ? VIDEO_ASPECT_LABELS_EN[videoAspectIndex] : VIDEO_ASPECT_LABELS[videoAspectIndex];
+                return Lang.t("родной ", "native ") + aspectName(nativeVideoAspect());
             }
             case ITEM_VIDEO_SIZE: {
                 int[] s = videoSize();
                 return s == null ? "—" : String.format(Locale.US, "%d×%d", s[0], s[1]);
             }
-            case ITEM_FPS: return fps() + " к/с";
-            case ITEM_TAP_SHUTTER: return tapShutter ? "вкл" : "выкл";
+            case ITEM_FPS: return fps() + Lang.t(" к/с", " fps");
+            case ITEM_TAP_SHUTTER: return tapShutter ? Lang.t("вкл", "on") : Lang.t("выкл", "off");
             case ITEM_PREVIEW_SIZE: return PREVIEW_SIZES[previewSizeIndex] + "%";
             case ITEM_PREVIEW_SHIFT: {
                 int v = PREVIEW_SHIFTS[previewShiftIndex];
-                return v == 0 ? "по центру" : (v < 0 ? "выше на " + (-v) + "%" : "ниже на " + v + "%");
+                return v == 0 ? Lang.t("по центру", "centered") : (v < 0 ? Lang.t("выше на ", "up ") + (-v) + "%" : Lang.t("ниже на ", "down ") + v + "%");
             }
             default: return "";
         }

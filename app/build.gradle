@@ -15,8 +15,8 @@ android {
         applicationId 'io.github.ksuzukigh.rokidzoomincamera.ru'
         minSdk 32
         targetSdk 32
-        versionCode 2102
-        versionName '2.10.2-ru'
+        versionCode 2110
+        versionName '2.11.0-ru'
         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
 

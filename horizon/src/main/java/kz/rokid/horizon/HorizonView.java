@@ -25,6 +25,10 @@ final class HorizonView extends View {
     static final int STYLE_GARMIN = 3;
     static final String[] STYLE_NAMES = {"круглый", "Boeing", "Airbus", "Garmin"};
 
+    static String styleName(int style) {
+        return style == STYLE_ROUND && Lang.english ? "round" : STYLE_NAMES[style];
+    }
+
     // State set by the activity.
     int style = STYLE_ROUND;
     boolean hasData;
@@ -117,7 +121,7 @@ final class HorizonView extends View {
         // ---- row 1: labels
         float y = 22;
         c.drawText("PITCH", 14, y, small);
-        textCenter(c, headingMagnetic ? "HDG" : "HDG отн.", cxw, y, small);
+        textCenter(c, headingMagnetic ? "HDG" : Lang.t("HDG отн.", "HDG rel."), cxw, y, small);
         textRight(c, "ROLL", w - 14, y, small);
         // ---- row 2: big numbers
         y = 62;
@@ -125,7 +129,7 @@ final class HorizonView extends View {
             c.drawText(String.format(Locale.US, "%+.1f°", pitch), 14, y, big);
             textRight(c, String.format(Locale.US, "%+.1f°", roll), w - 14, y, big);
         } else {
-            c.drawText("нет данных", 14, y, mid);
+            c.drawText(Lang.t("нет данных", "no data"), 14, y, mid);
         }
         textCenter(c, Double.isNaN(heading) ? "---" : String.format(Locale.US, "%03d", Math.round(heading) % 360), cxw, y, big);
         // ---- row 3: turn rate, slip, G
@@ -137,7 +141,7 @@ final class HorizonView extends View {
         y += 28;
         if (hasPressure) {
             String alt = Double.isNaN(altM) ? "ALT --"
-                    : String.format(Locale.US, "%s %d ft (%d m)", altRelative ? "ALT отн." : "ALT",
+                    : String.format(Locale.US, "%s %d ft (%d m)", altRelative ? Lang.t("ALT отн.", "ALT rel.") : "ALT",
                     Math.round(altM * 3.28084), Math.round(altM));
             c.drawText(alt, 14, y, mid);
             textRight(c, Double.isNaN(vsMs) ? "VS --"
@@ -569,8 +573,8 @@ final class HorizonView extends View {
         float boxH = 74 + rowH * menuItems.size();
         c.drawRect(0, 0, w, boxH, black);
         c.drawLine(0, boxH, w, boxH, thin);
-        c.drawText("МЕНЮ  " + zeroNote, 14, 28, small);
-        c.drawText("колесо — выбор, OK — выполнить", 14, 52, small);
+        c.drawText(Lang.t("МЕНЮ  ", "MENU  ") + zeroNote, 14, 28, small);
+        c.drawText(Lang.t("колесо — выбор, OK — выполнить", "wheel: select, OK: run"), 14, 52, small);
         float y = 74;
         for (int i = 0; i < menuItems.size(); i++) {
             float base = y + rowH - 10;

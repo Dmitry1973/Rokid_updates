@@ -1,7 +1,8 @@
 # Apps for Rokid Glasses RV101
 
-Three separate apps for the Rokid Glasses RV101 (monochrome green display). The text on the
-glasses is in Russian; code and docs are in English.
+Three separate apps for the Rokid Glasses RV101 (monochrome green display). Camera and
+Horizon have Russian and English text on the glasses (menu item «Язык / Language», Russian by
+default); Navigation is in Russian only.
 
 | App | What it does | Installs on | Download |
 |---|---|---|---|
@@ -10,7 +11,7 @@ glasses is in Russian; code and docs are in English.
 | 🧭 [**Navigation**](navglasses/README.md) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
 
 The download links never change: they always give the newest published version.
-Now published: Camera 2.10.2, Horizon 1.7, Navigation 0.7.12 (phone app 0.6.12).
+Now published: Camera 2.11.0, Horizon 1.8, Navigation 0.7.12 (phone app 0.6.12).
 
 ## 📷 Camera
 

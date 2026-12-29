@@ -1,5 +1,12 @@
 # Changelog
 
+## Camera 2.11.0 and Horizon 1.8 (2026-12-29)
+
+- English on the glasses: new menu item «Язык / Language» in both apps. It switches at once and is
+  remembered; Russian stays the default. In the camera it is in the menu opened by the right ring
+  button, in Horizon in the OK menu.
+- On glasses set to English, the app names in the launcher are «ZOOM Camera» and «Horizon».
+
 ## Horizon 1.7 (2026-12-29)
 
 - Fourth display style, Garmin (after the G1000): no frame, horizon line from edge to edge, bank
