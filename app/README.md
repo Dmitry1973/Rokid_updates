@@ -4,7 +4,7 @@ Photo and video with smooth digital zoom for the Rokid Glasses RV101. Extended f
 [Rokid ZOOM IN CAMERA](https://github.com/ksuzukigh/rokid-zoom-in-camera); it installs **next to**
 the original app.
 
-**[Download ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk)** · version 2.10.2 · [changes](../CHANGELOG.md) · [all apps](../README.md)
+**[Download ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk)** · version 2.11.1 · [changes](../CHANGELOG.md) · [all apps](../README.md)
 
 <img src="../docs/images/camera.png" width="240" alt="Frame-only view">
 
@@ -14,6 +14,11 @@ the original app.
 
 In the Hi Rokid phone app: **Home → Tools → Glasses app management → Install new app** → pick the
 downloaded APK. A newer version installs over the old one, settings stay.
+
+## Language
+
+Russian by default. To switch to English: right ring button → «Язык / Language» → press the wheel.
+The choice is remembered. The names below are given in Russian and English.
 
 ## Features (current version)
 
@@ -29,9 +34,9 @@ downloaded APK. A newer version installs over the old one, settings stay.
   Non-native shapes are rendered through OpenGL (`VideoGlRenderer`): the camera frame is turned
   upright, cropped and encoded. If a shape fails to start, recording falls back to native.
 - **Frame-only view (default):** no camera picture on the HUD, only the outline of what gets
-  captured; it shrinks with zoom. «Масштаб рамки» matches it to what the eye sees.
+  captured; it shrinks with zoom. «Масштаб рамки» (Frame scale) matches it to what the eye sees.
 - **Viewfinder shows the real frame (picture view):** everything outside the photo (or video while recording)
-  is dimmed. File info at the top: `ФОТО 16:9 · 9.1 МП`, `ВИДЕО 16:9 1072p30`, last file.
+  is dimmed. File info at the top: `PHOTO 16:9 · 9.1 MP`, `VIDEO 16:9 1072p30`, last file.
 - **Media-key guard:** while the camera is open, an active media session swallows the ring's
   PLAY_PAUSE so it does not start a player on the paired phone.
 - **Crash report:** after a crash the next start shows a notice and copies the stack trace to
@@ -40,19 +45,19 @@ downloaded APK. A newer version installs over the old one, settings stay.
 
 Do not press the glasses' camera button or the ring's **left** button: the system camera takes them.
 
-## Settings (right ring button → «Настройки фото и видео»)
+## Settings (right ring button → «Настройки фото и видео» / Photo and video settings)
 
 | Item | Values |
 |---|---|
-| Формат ФОТО (photo format) | 16:9 (default), 9:16, 4:3, 3:4 (whole frame), 3:2, 2:3, 1:1 |
-| Размер ФОТО (photo size) | max, or long side up to 3000 / 2000 / 1280 px |
-| Качество JPEG | 100, 95 (default), 90, 85, 80, 70 % |
-| Формат ВИДЕО (video format) | native, 16:9 (default), 9:16, 4:3, 3:4, 1:1 |
-| Разрешение ВИДЕО | all recorder sizes of the camera (caps the long side) |
-| Кадров/с ВИДЕО | what the camera supports (24 / 30 / 60) |
-| Съёмка тапом | temple tap takes photos on / off |
-| Размер / Высота картинки | viewfinder size 100–50 % and vertical shift |
-| Свайп зума | normal / reversed |
-| Шаг зума | 0.1 / 0.2 / 0.5 per click |
+| Формат ФОТО (PHOTO format) | 16:9 (default), 9:16, 4:3, 3:4 (whole frame), 3:2, 2:3, 1:1 |
+| Размер ФОТО (PHOTO size) | max, or long side up to 3000 / 2000 / 1280 px |
+| Качество JPEG (JPEG quality) | 100, 95 (default), 90, 85, 80, 70 % |
+| Формат ВИДЕО (VIDEO format) | native, 16:9 (default), 9:16, 4:3, 3:4, 1:1 |
+| Разрешение ВИДЕО (VIDEO resolution) | all recorder sizes of the camera (caps the long side) |
+| Кадров/с ВИДЕО (VIDEO fps) | what the camera supports (24 / 30 / 60) |
+| Съёмка тапом (Tap shutter) | temple tap takes photos on / off |
+| Размер / Высота картинки (Picture size / height) | viewfinder size 100–50 % and vertical shift |
+| Свайп зума (Zoom swipe) | normal / reversed |
+| Шаг зума (Zoom step) | 0.1 / 0.2 / 0.5 per click |
 
-The menu shows the resulting photo and video size, e.g. `Видео получится: 1920×1072 (16:9)`.
+The menu shows the resulting photo and video size, e.g. `Video will be: 1920×1072 (16:9)`.

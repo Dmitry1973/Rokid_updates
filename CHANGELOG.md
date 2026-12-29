@@ -1,33 +1,32 @@
 # Changelog
 
-## Navigation 0.7.19 + Nav bridge 0.6.22 (2026-12-29)
-- Overview («Весь маршрут»): the detail tiles already on the phone along the line are added to the
-  main roads (streets and paths first, buildings if room, up to 2,000 features), so the whole way
-  has small streets, also when the map servers are busy or fail.
-- Map: a stale tile is shown at once and refreshed on a background thread, one at a time, only when
-  a server is free; a busy server no longer holds up the map around you.
-- Glasses voice: a capture that finished opening after its phrase was cancelled sends nothing (it
-  left an empty phrase open on the phone until the next one), and a new capture waits for the old
-  one to release the microphone (the new one heard near silence).
-- Places: with a city in the phrase («шум актау»), the distance shown is from you, not from the
-  city centre.
+Navigation changes from glasses 0.7.19 / bridge 0.6.20 on are in
+[navglasses/CHANGELOG.md](navglasses/CHANGELOG.md), so pull requests of different apps don't
+collide here. Older navigation entries stay below.
 
-## Nav bridge 0.6.21 (2026-12-29; glasses stay 0.7.18)
-- Map: an Overpass answer with a "remark" (query timed out or out of memory; elements partial or
-  none) is no longer stored as a tile. The cell counts as missing and is retried, so it can't stay
-  «desert» for 30 days.
-- Map: an empty tile is checked again after a day. Tiles stored before 0.6.21 (not in saved areas)
-  are checked again once when next used; the old tile stays if the server can't answer.
-- Overview: more than 2,500 roads drops whole small classes (residential, then tertiary, then
-  secondary) instead of cutting the list in OSM id order, which left newer districts empty.
+## Camera 2.11.2 (2026-12-29)
 
-## Nav bridge 0.6.20 (2026-12-29; glasses stay 0.7.18)
-- Voice: a new recognizer starts only 0.7 s after the previous one was destroyed (a start right
-  after «моё местоположение» got error 11, server disconnected). The old one is cancelled first.
-- Voice: when the recognition service drops (11, busy, client, server), the phrase is recognized
-  once more by a fresh recognizer from the recorded audio, before any error reaches the glasses.
-- Voice: errors read as plain Russian («Распознавание оборвалось, скажите ещё раз»), no raw codes.
-- Voice: the end of a phrase no longer drops audio still queued for the recognizer.
+- A photo is no longer lost if the low-memory killer closes the camera while it is being
+  processed (seen once on 2.11.1 over USB). The camera JPEG is spooled straight from the camera
+  buffer to app storage first (`PendingPhoto`, settings in the file name); the next start finishes
+  and saves anything left over. If the killed run was already cropping that file, it is saved
+  uncropped so the same peak is not hit again.
+- Lower memory peak while saving a photo, same quality and size: the ImageReader keeps one JPEG
+  buffer instead of two; no JPEG byte arrays on the heap (no copy of the camera buffer, the
+  cropper reads from the file, the result is streamed to the gallery in 64 KB chunks instead of
+  being read back whole). Only one photo is cropped at a time. The decoded crop bitmap itself
+  (up to ~37 MB for 16:9 at full size) is unchanged, since a smaller bitmap would cost quality.
+- Settings: «3:4 верт. (весь кадр)» shortened to «3:4 весь кадр» (English «3:4 full frame»)
+  so the right arrow stays on the same line.
+
+## Camera 2.11.1 and Horizon 1.8 (2026-12-29)
+
+- English on the glasses: new menu item «Язык / Language» in both apps. It switches at once and is
+  remembered; Russian stays the default. In the camera it is in the menu opened by the right ring
+  button, in Horizon in the OK menu.
+- On glasses set to English, the app names in the launcher are «ZOOM Camera» and «Horizon».
+- Camera: the help is shorter, so its last line stays in the readable part of the display; the
+  frame caption («PHOTO 16:9») is no longer covered by the hint line.
 
 ## Navigation 0.7.18 + Nav bridge 0.6.19 (2026-12-29)
 - Timetable options: the trip time no longer has the wait taken off it (MOTIS duration starts

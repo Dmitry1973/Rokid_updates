@@ -9,10 +9,10 @@ final class BatteryDisplay {
     }
 
     static String label(int percent, boolean charging) {
-        if (percent < 0) return "Бат. --%";
-        if (charging) return "Заряд " + percent + "%";
-        if (percent <= 10) return "Зарядите " + percent + "%";
-        if (percent <= 20) return "Мало " + percent + "%";
-        return "Бат. " + percent + "%";
+        if (percent < 0) return Lang.t("Бат. --%", "Bat. --%");
+        if (charging) return Lang.t("Заряд ", percent >= 100 ? "Charged " : "Charging ") + percent + "%";
+        if (percent <= 10) return Lang.t("Зарядите ", "Recharge ") + percent + "%";
+        if (percent <= 20) return Lang.t("Мало ", "Low ") + percent + "%";
+        return Lang.t("Бат. ", "Bat. ") + percent + "%";
     }
 }
