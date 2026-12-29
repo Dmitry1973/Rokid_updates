@@ -1,5 +1,20 @@
 # Changelog
 
+## Camera 2.11.2 (2026-12-29)
+
+- A photo is no longer lost if the low-memory killer closes the camera while it is being
+  processed (seen once on 2.11.1 over USB). The camera JPEG is spooled straight from the camera
+  buffer to app storage first (`PendingPhoto`, settings in the file name); the next start finishes
+  and saves anything left over. If the killed run was already cropping that file, it is saved
+  uncropped so the same peak is not hit again.
+- Lower memory peak while saving a photo, same quality and size: the ImageReader keeps one JPEG
+  buffer instead of two; no JPEG byte arrays on the heap (no copy of the camera buffer, the
+  cropper reads from the file, the result is streamed to the gallery in 64 KB chunks instead of
+  being read back whole). Only one photo is cropped at a time. The decoded crop bitmap itself
+  (up to ~37 MB for 16:9 at full size) is unchanged, since a smaller bitmap would cost quality.
+- Settings: «3:4 верт. (весь кадр)» shortened to «3:4 весь кадр» (English «3:4 full frame»)
+  so the right arrow stays on the same line.
+
 ## Camera 2.11.1 and Horizon 1.8 (2026-12-29)
 
 - English on the glasses: new menu item «Язык / Language» in both apps. It switches at once and is
