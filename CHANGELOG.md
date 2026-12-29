@@ -6,6 +6,8 @@
   «desert» for 30 days.
 - Map: an empty tile is checked again after a day. Tiles stored before 0.6.21 (not in saved areas)
   are checked again once when next used; the old tile stays if the server can't answer.
+- Overview: more than 2,500 roads drops whole small classes (residential, then tertiary, then
+  secondary) instead of cutting the list in OSM id order, which left newer districts empty.
 
 ## Nav bridge 0.6.20 (2026-12-29; glasses stay 0.7.18)
 - Voice: a new recognizer starts only 0.7 s after the previous one was destroyed (a start right

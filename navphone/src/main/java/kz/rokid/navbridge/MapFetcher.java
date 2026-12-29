@@ -49,6 +49,7 @@ final class MapFetcher {
     static final double TILE_M = 1000;
     static final int BLOCK = 2;
     static final long AUTO_TTL_MS = 30L * 24 * 3600 * 1000;
+    static final int MAX_OVERVIEW = 2500;
     static final long EMPTY_TTL_MS = 24L * 3600 * 1000;
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
@@ -82,6 +83,8 @@ final class MapFetcher {
         final String label;
         final int height;
         final double[] latLon;
+        /** OSM highway value ("residential"…), "" for buildings. */
+        String highway = "";
         double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
 
         RawWay(long id, char kind, String label, int height, double[] latLon) {
@@ -412,14 +415,29 @@ final class MapFetcher {
         if (json == null) return null;
         try {
             List<MapFeature> out = new ArrayList<MapFeature>();
-            for (RawWay w : parse(json)) {
+            List<RawWay> ways = parse(json);
+            // too many for the glasses: drop whole classes, smallest first, so the map stays even.
+            // Cutting the list (OSM id order) dropped the newer districts: half of an Aktau
+            // overview towards «Шум» was empty (12-29).
+            String[][] drop = {{"residential", "unclassified"}, {"tertiary"}, {"secondary"}};
+            for (int d = 0; d < drop.length && ways.size() > MAX_OVERVIEW; d++) {
+                List<RawWay> keep = new ArrayList<RawWay>();
+                for (RawWay w : ways) {
+                    boolean small = false;
+                    for (String c : drop[d]) if (w.highway.equals(c) || w.highway.equals(c + "_link")) small = true;
+                    if (!small) keep.add(w);
+                }
+                android.util.Log.i("NavMap", "overview: " + ways.size() + " roads, without " + drop[d][0] + ": " + keep.size());
+                ways = keep;
+            }
+            for (RawWay w : ways) {
                 double[] xy = new double[w.latLon.length];
                 for (int i = 0; i + 1 < xy.length; i += 2) {
                     xy[i] = Geo.east(lat0, lon0, w.latLon[i + 1]);
                     xy[i + 1] = Geo.north(lat0, w.latLon[i]);
                 }
                 out.add(new MapFeature(MapFeature.STREET, null, 0, MapFeature.simplify(xy, tol)));
-                if (out.size() > 2500) break;
+                if (out.size() > MAX_OVERVIEW) break; // only whole highways left: rare
             }
             return out;
         } catch (Exception e) {
@@ -534,7 +552,9 @@ final class MapFetcher {
                 boolean path = "footway".equals(hw) || "path".equals(hw) || "steps".equals(hw)
                         || "cycleway".equals(hw) || "pedestrian".equals(hw) || "track".equals(hw)
                         || "service".equals(hw) || "corridor".equals(hw);
-                out.add(new RawWay(id, path ? MapFeature.PATH : MapFeature.STREET, tags.optString("name", null), 0, ll));
+                RawWay rw = new RawWay(id, path ? MapFeature.PATH : MapFeature.STREET, tags.optString("name", null), 0, ll);
+                rw.highway = hw;
+                out.add(rw);
             }
         }
         return out;
