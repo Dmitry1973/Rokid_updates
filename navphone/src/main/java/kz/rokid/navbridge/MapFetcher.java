@@ -243,9 +243,13 @@ final class MapFetcher {
             boolean stale = f.exists() && !areas.isPinned(id)
                     && (age > AUTO_TTL_MS || f.length() == 0 && age > EMPTY_TTL_MS);
             if (!f.exists() && !download) return null;
-            if ((!f.exists() || stale) && download) {
+            if (!f.exists() && download) {
                 status = "загружаю карту OSM…";
                 if (!downloadTiles(t[0], t[1], 1, null) && !f.exists()) return null;
+            } else if (stale && download) {
+                // the old tile is shown now; the fresh one comes in the background (a busy server
+                // must not hold up the map around him)
+                refreshLater(t[0], t[1]);
             }
             double[] box = tileBox(t[0], t[1]);
             double tLat = (box[0] + box[2]) / 2;
@@ -288,6 +292,85 @@ final class MapFetcher {
     }
 
     // ---- downloads ------------------------------------------------------------------------
+
+    private final java.util.LinkedHashSet<String> refreshQueue = new java.util.LinkedHashSet<String>();
+    private Thread refresher;
+
+    /** Fetches a stale tile again on its own thread, one at a time; the old file stays until then. */
+    private void refreshLater(long a, long b) {
+        synchronized (refreshQueue) {
+            refreshQueue.add(a + "," + b);
+            if (refresher != null) return;
+            refresher = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    while (true) {
+                        String k;
+                        synchronized (refreshQueue) {
+                            java.util.Iterator<String> it = refreshQueue.iterator();
+                            if (!it.hasNext()) {
+                                refresher = null;
+                                return;
+                            }
+                            k = it.next();
+                            it.remove();
+                        }
+                        if (PICKER.available(System.currentTimeMillis()).isEmpty()) {
+                            sleep(30000); // all servers rest: later, the old tiles stay meanwhile
+                            synchronized (refreshQueue) {
+                                refreshQueue.add(k);
+                            }
+                            continue;
+                        }
+                        String[] ab = k.split(",");
+                        boolean ok = downloadTiles(Long.parseLong(ab[0]), Long.parseLong(ab[1]), 1, null);
+                        android.util.Log.i("NavMap", "tile " + k + " refreshed: " + ok);
+                        sleep(ok ? 1000 : 10000);
+                    }
+                }
+            }, "tile-refresh");
+            refresher.setDaemon(true);
+            refresher.start();
+        }
+    }
+
+    /**
+     * Streets, paths and (room left) buildings of the tiles already on the phone along a line,
+     * in meters around (lat0, lon0), for the whole-route view: the overview's main roads lack the
+     * small streets of a microdistrict (12-29: half of the way to «Шум» showed only main roads).
+     * No download. Empty if no tile is stored.
+     */
+    List<MapFeature> storedAlong(double[] line, double lat0, double lon0, int max) {
+        java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<String>();
+        java.util.Map<String, long[]> ab = new java.util.HashMap<String, long[]>();
+        for (int i = 0; i + 1 < line.length; i += 2) {
+            for (long[] t : tilesAround(line[i], line[i + 1], 300)) {
+                String id = tileId(t[0], t[1]);
+                if (ids.add(id)) ab.put(id, t);
+            }
+        }
+        List<MapFeature> ways = new ArrayList<MapFeature>(), houses = new ArrayList<MapFeature>();
+        Set<Long> seen = new HashSet<Long>();
+        int tiles = 0;
+        for (String id : ids) {
+            File f = tileFile(id);
+            if (!f.exists()) continue;
+            tiles++;
+            long[] t = ab.get(id);
+            double[] box = tileBox(t[0], t[1]);
+            int ox = (int) Math.round(Geo.east(lat0, lon0, (box[1] + box[3]) / 2));
+            int oy = (int) Math.round(Geo.north(lat0, (box[0] + box[2]) / 2));
+            List<MapFeature> fs = new ArrayList<MapFeature>();
+            readTile(f, seen, fs, ox, oy);
+            for (MapFeature mf : fs) (mf.kind == MapFeature.BUILDING ? houses : ways).add(mf);
+        }
+        List<MapFeature> out = new ArrayList<MapFeature>();
+        for (MapFeature mf : ways) if (out.size() < max) out.add(mf);
+        for (MapFeature mf : houses) if (out.size() < max) out.add(mf);
+        android.util.Log.i("NavMap", "stored along the line: " + tiles + " of " + ids.size() + " tiles, "
+                + ways.size() + " ways, " + houses.size() + " buildings, " + out.size() + " used");
+        return out;
+    }
 
     /**
      * Downloads an n×n block of tiles starting at (a, b) in one Overpass request and stores each

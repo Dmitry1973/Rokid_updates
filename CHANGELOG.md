@@ -1,5 +1,17 @@
 # Changelog
 
+## Navigation 0.7.19 + Nav bridge 0.6.22 (2026-12-29)
+- Overview («Весь маршрут»): the detail tiles already on the phone along the line are added to the
+  main roads (streets and paths first, buildings if room, up to 2,000 features), so the whole way
+  has small streets, also when the map servers are busy or fail.
+- Map: a stale tile is shown at once and refreshed on a background thread, one at a time, only when
+  a server is free; a busy server no longer holds up the map around you.
+- Glasses voice: a capture that finished opening after its phrase was cancelled sends nothing (it
+  left an empty phrase open on the phone until the next one), and a new capture waits for the old
+  one to release the microphone (the new one heard near silence).
+- Places: with a city in the phrase («шум актау»), the distance shown is from you, not from the
+  city centre.
+
 ## Nav bridge 0.6.21 (2026-12-29; glasses stay 0.7.18)
 - Map: an Overpass answer with a "remark" (query timed out or out of memory; elements partial or
   none) is no longer stored as a tile. The cell counts as missing and is retried, so it can't stay

@@ -130,7 +130,21 @@ final class PlaceFinder {
                 lastCity = w[bestK];
                 lastCityLat = best[0];
                 lastCityLon = best[1];
-                return findAt(rest.toString(), best[0], best[1], true, w[bestK]);
+                NavMessage r = findAt(rest.toString(), best[0], best[1], true, w[bestK]);
+                // searched around the city centre, but the distance shown is from him (12-29: «шум
+                // актау» said 300 m for a 4.4 km route)
+                int cnt = r.getInt(NavKeys.COUNT, 0);
+                for (int i = 0; i < cnt; i++) {
+                    String la = r.get(NavKeys.placeLat(i)), lo = r.get(NavKeys.placeLon(i));
+                    if (la == null || lo == null) continue;
+                    try {
+                        double pl = Integer.parseInt(la) / 1e6, pn = Integer.parseInt(lo) / 1e6;
+                        r.put(NavKeys.placeDist(i), (int) Math.round(Geo.distance(lat, lon, pl, pn)));
+                    } catch (NumberFormatException ignored) {
+                        // keep the centre distance
+                    }
+                }
+                return r;
             }
         }
         String city = null;

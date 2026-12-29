@@ -2312,6 +2312,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         java.util.List<MapFeature> roads = BakuRoads.cut(getApplicationContext(), latMin, lonMin, latMax, lonMax, lat0, lon0);
         if (roads == null) roads = MapFetcher.mainRoads(latMin, lonMin, latMax, lonMax, lat0, lon0);
         android.util.Log.i("NavRoute", "overview roads: " + (roads == null ? "failed" : roads.size()));
+        // the detail tiles already on the phone along the line: small streets and paths of the
+        // whole way, also when the map servers are busy
+        java.util.List<MapFeature> stored = mapFetcher.storedAlong(r, lat0, lon0, 2000);
+        if (!stored.isEmpty()) {
+            java.util.List<MapFeature> all = new java.util.ArrayList<MapFeature>();
+            if (roads != null) all.addAll(roads);
+            all.addAll(stored);
+            roads = all;
+        }
         if (g0 != routeGen || r != route) {
             android.util.Log.i("NavRoute", "overview roads not sent: the route was replaced or reset meanwhile");
             return;
