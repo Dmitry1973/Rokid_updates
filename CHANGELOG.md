@@ -1,5 +1,13 @@
 # Changelog
 
+## Navigation 0.7.17 + Nav bridge 0.6.18 (2026-12-29)
+- Glasses: a voice or typed route no longer stores its mode as the fixed setting. A fixed mode
+  stored that way by older builds goes back to «как в OsmAnd» once; a mode chosen in the menu is kept.
+  Fixes «НА МАШИНЕ» staying after a car preview while OsmAnd walks.
+- Bridge: for an airport query the international airport comes first (small airfields after it),
+  and Latin spellings are tried after the Cyrillic forms. Fixes «баку аэропорт» offering
+  «Qala Aerodromu» before GYD.
+
 ## Navigation 0.7.16 + Nav bridge 0.6.17 (2026-12-28)
 
 - The glasses layout takes a typed or spoken mode only once that route is really built; a

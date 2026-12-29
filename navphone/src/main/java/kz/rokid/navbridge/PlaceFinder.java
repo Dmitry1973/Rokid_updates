@@ -198,8 +198,12 @@ final class PlaceFinder {
                 if (!latin.equals(bare)) variants.add(latin + (city != null ? " " + city : ""));
                 variants.add(bare);
             }
+            if (city != null) {
+                for (String f : all) variants.add(f + " " + city);
+            }
+            variants.addAll(all);
             // names kept in OSM only in Latin letters («ibis baku», «Gənclik Mall»): their Latin
-            // spelling right after the Cyrillic name
+            // spelling after the Cyrillic forms (12-29: "aeroport baku" first found a small airfield)
             String forLatin = bare.length() > 0 ? bare : forms.get(0);
             if (!query.matches(".*\\d.*")) {
                 List<String> lc = city != null ? AddressWords.latinForms(city) : new ArrayList<String>();
@@ -209,10 +213,6 @@ final class PlaceFinder {
                     variants.add(lf);
                 }
             }
-            if (city != null) {
-                for (String f : all) variants.add(f + " " + city);
-            }
-            variants.addAll(all);
             variants.add(norm.replace(" dom ", " ").replace(" дом ", " "));
             variants.add(query);
             if (variants.size() > 6) { // Nominatim allows 1 request/s: keep the search under ~15 s
@@ -349,6 +349,18 @@ final class PlaceFinder {
                     return x.dist - y.dist;
                 }
             });
+        }
+        if (airportQuery(query) && found.size() > 1) {
+            // the international airport before small airfields («Qala Aerodromu» was first)
+            List<Place> big = new ArrayList<Place>(), rest = new ArrayList<Place>();
+            for (Place p : found) {
+                String nm = (p.name == null ? "" : p.name).toLowerCase(Locale.ROOT);
+                if (nm.matches(".*(международн|international|beynəlxalq|\\([a-z]{3}\\)|имени|им\\.).*")) big.add(p);
+                else rest.add(p);
+            }
+            found.clear();
+            found.addAll(big);
+            found.addAll(rest);
         }
         int n = Math.min(MAX, found.size());
         // places without a city (OSM address lacks addr:city): use the phone's city if near
