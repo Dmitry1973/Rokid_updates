@@ -19,7 +19,14 @@ final class HorizonView extends View {
     private static final int GREEN = Color.rgb(0, 255, 0);
     private static final float PX_PER_DEG = 6f;
 
+    static final int STYLE_ROUND = 0;
+    static final int STYLE_BOEING = 1;
+    static final int STYLE_AIRBUS = 2;
+    static final int STYLE_GARMIN = 3;
+    static final String[] STYLE_NAMES = {"круглый", "Boeing", "Airbus", "Garmin"};
+
     // State set by the activity.
+    int style = STYLE_ROUND;
     boolean hasData;
     double pitch;            // degrees, zeroed
     double roll;             // degrees, zeroed
@@ -53,6 +60,8 @@ final class HorizonView extends View {
     private final Paint mid = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint small = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ladder = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint roseBig = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint wide = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
 
     HorizonView(Context context) {
@@ -79,6 +88,10 @@ final class HorizonView extends View {
         ladder.setColor(GREEN);
         ladder.setTextSize(20f);
         ladder.setTextAlign(Paint.Align.CENTER);
+        roseBig.set(ladder);
+        roseBig.setTextSize(25f);
+        wide.set(stroke);
+        wide.setStrokeWidth(6f);
     }
 
     @Override
@@ -143,6 +156,13 @@ final class HorizonView extends View {
 
         // ---- attitude indicator, kept high on the screen
         float top = hasPressure ? 200f : 180f;
+        if (style == STYLE_BOEING) drawBoeing(c, cxw, top);
+        else if (style == STYLE_AIRBUS) drawAirbus(c, cxw, top);
+        else if (style == STYLE_GARMIN) drawGarmin(c, cxw, top, w);
+        else drawRound(c, cxw, top, w, h);
+    }
+
+    private void drawRound(Canvas c, float cxw, float top, float w, float h) {
         float r = Math.min(w / 2f - 30f, Math.min(165f, (h - top - 20f) / 2f));
         float cx = cxw;
         float cy = top + r;
@@ -261,6 +281,286 @@ final class HorizonView extends View {
         float t = dx / half;
         float yOff = -sag * t * t; // tube centre line: by at the middle, by - sag at the ends
         c.drawCircle(cx + dx, by + yOff, tubeR - 3f, fill);
+    }
+
+    // ------------------------------------------------------------------ airliner styles
+
+    /**
+     * Boeing 737NG / 777 style: rounded square, fixed bank scale with a moving sky pointer,
+     * slip / skid bar under the pointer, L-shaped wings with a square between them, and the
+     * upper part of a compass rose below.
+     */
+    private void drawBoeing(Canvas c, float cx, float top) {
+        float halfW = 160f, halfH = 150f, corner = 34f;
+        float cy = top + halfH;
+        float scaleR = 124f;
+
+        path.reset();
+        path.moveTo(cx - halfW + corner, cy - halfH);
+        path.lineTo(cx + halfW - corner, cy - halfH);
+        path.quadTo(cx + halfW, cy - halfH, cx + halfW, cy - halfH + corner);
+        path.lineTo(cx + halfW, cy + halfH - corner);
+        path.quadTo(cx + halfW, cy + halfH, cx + halfW - corner, cy + halfH);
+        path.lineTo(cx - halfW + corner, cy + halfH);
+        path.quadTo(cx - halfW, cy + halfH, cx - halfW, cy + halfH - corner);
+        path.lineTo(cx - halfW, cy - halfH + corner);
+        path.quadTo(cx - halfW, cy - halfH, cx - halfW + corner, cy - halfH);
+        path.close();
+        c.drawPath(path, thin); // the sky is transparent: without a frame the shape is lost
+        c.save();
+        c.clipPath(path);
+        drawSphere(c, cx, cy, 240f, scaleR - 36f, false, halfW, halfH, 1000f);
+        c.restore();
+        drawBankTicks(c, cx, cy, scaleR, new int[]{10, 20, 30, 45, 60}, 30);
+        triangleDown(cx, cy - scaleR, 10f, 16f);
+        c.drawPath(path, fill);
+        drawPointer(c, cx, cy, scaleR, (float) -roll, fill, 0f, Math.abs(slip) >= 10 ? fill : thin);
+        drawWings(c, cx, cy, 128f, 72f, 20f);
+
+        drawRose(c, cx, cy + halfH + 20, 190f, halfW);
+    }
+
+    /** Compass rose: only the top of a large circle, current heading under the pointer. */
+    private void drawRose(Canvas c, float cx, float ry, float rr, float halfW) {
+        if (Double.isNaN(heading)) return;
+        float ccy = ry + rr;
+        c.save();
+        c.clipRect(cx - halfW, ry - 4, cx + halfW, ry + 72);
+        c.drawCircle(cx, ccy, rr, thin);
+        for (int d = 0; d < 360; d += 5) {
+            float off = (float) Attitude.wrap180(d - heading);
+            if (Math.abs(off) > 60) continue;
+            c.save();
+            c.rotate(off, cx, ccy);
+            c.drawLine(cx, ry, cx, ry + (d % 10 == 0 ? 14f : 8f), thin);
+            if (d % 30 == 0) c.drawText(String.valueOf(d / 10), cx, ry + 37, roseBig);
+            c.restore();
+        }
+        c.restore();
+        triangleDown(cx, ry, 9f, 15f);
+        c.drawPath(path, fill);
+    }
+
+    /**
+     * Airbus A320 style: ball with cut-off sides, fixed bank scale to 45° outside of it, roll
+     * index with the sideslip trapezoid, heading marks on the horizon line and a heading tape.
+     */
+    private void drawAirbus(Canvas c, float cx, float top) {
+        float r = 148f, side = 128f;
+        float cy = top + 20 + r;
+        float a = (float) Math.toDegrees(Math.acos(side / r));
+
+        path.reset();
+        for (int i = 0; i <= 60; i++) { // top arc, left to right
+            double t = Math.toRadians(180 + a + (180 - 2 * a) * i / 60);
+            float x = cx + (float) (Math.cos(t) * r), y = cy + (float) (Math.sin(t) * r);
+            if (i == 0) path.moveTo(x, y);
+            else path.lineTo(x, y);
+        }
+        for (int i = 0; i <= 60; i++) { // bottom arc, right to left
+            double t = Math.toRadians(a + (180 - 2 * a) * i / 60);
+            path.lineTo(cx + (float) (Math.cos(t) * r), cy + (float) (Math.sin(t) * r));
+        }
+        path.close();
+        c.drawPath(path, thin);
+        c.save();
+        c.clipPath(path);
+        drawSphere(c, cx, cy, 240f, r - 36f, true, side, r, r);
+        c.restore();
+        drawBankTicks(c, cx, cy, r, new int[]{10, 20, 30, 45}, 30);
+        triangleDown(cx, cy - r, 10f, 17f);
+        c.drawPath(path, fill);
+        drawPointer(c, cx, cy, r, (float) -roll, thin, 5f, thin);
+        drawWings(c, cx, cy, 112f, 62f, 20f);
+
+        // heading tape
+        if (Double.isNaN(heading)) return;
+        float ty = cy + r + 16;
+        float tb = ty + 42;
+        c.drawRect(cx - side, ty, cx + side, tb, thin);
+        c.save();
+        c.clipRect(cx - side, ty, cx + side, tb);
+        for (int d = 0; d < 360; d += 5) {
+            float x = cx + (float) (Attitude.wrap180(d - heading) * PX_PER_DEG);
+            if (x < cx - side - 20 || x > cx + side + 20) continue;
+            c.drawLine(x, ty, x, ty + (d % 10 == 0 ? 12f : 7f), thin);
+            if (d % 10 == 0) c.drawText(String.valueOf(d / 10), x, ty + 34, d % 30 == 0 ? roseBig : ladder);
+        }
+        c.restore();
+        c.drawLine(cx, ty - 10, cx, ty + 14, wide);
+    }
+
+    /**
+     * Sky / ground with the horizon line and a 2.5° pitch ladder; the caller sets the clip.
+     * ladderTop: how far above the centre the ladder may reach, so it stays off the pointer.
+     * maxX, maxY, maxR: size of the visible shape around the centre.
+     */
+    private void drawSphere(Canvas c, float cx, float cy, float reach, float ladderTop, boolean airbus,
+                            float maxX, float maxY, float maxR) {
+        c.save();
+        c.rotate((float) -roll, cx, cy);
+        float hy = cy + (float) (pitch * PX_PER_DEG);
+        c.drawRect(cx - reach, Math.max(hy, cy - reach), cx + reach, cy + reach, ground);
+        c.drawLine(cx - reach, hy, cx + reach, hy, stroke);
+        if (airbus && !Double.isNaN(heading)) {
+            for (int d = 0; d < 360; d += 10) {
+                float x = cx + (float) (Attitude.wrap180(d - heading) * PX_PER_DEG);
+                if (Math.abs(x - cx) < reach) c.drawLine(x, hy, x, hy + 9, thin);
+            }
+        }
+        drawLadder(c, cx, cy, hy, 50f, ladderTop, reach, maxX, maxY, maxR);
+        c.restore();
+    }
+
+    /**
+     * Pitch ladder with a mark every 2.5°, in the rolled frame. A number is drawn only when it
+     * fits whole into the visible shape and below ladderTop.
+     */
+    private void drawLadder(Canvas c, float cx, float cy, float hy, float major, float ladderTop, float reach,
+                            float maxX, float maxY, float maxR) {
+        double a = Math.toRadians(-roll);
+        c.save();
+        c.clipRect(cx - reach, cy - ladderTop, cx + reach, cy + reach);
+        for (int i = -36; i <= 36; i++) {
+            if (i == 0) continue;
+            float ly = hy - i * 2.5f * PX_PER_DEG;
+            if (ly < cy - reach || ly > cy + reach) continue;
+            float half = i % 4 == 0 ? major : i % 2 == 0 ? major / 2 : major / 4;
+            c.drawLine(cx - half, ly, cx + half, ly, thin);
+            if (i % 4 != 0 || ly - 9 < cy - ladderTop) continue;
+            String t = String.valueOf(Math.abs(i) * 5 / 2);
+            for (int sign = -1; sign <= 1; sign += 2) {
+                double lx = sign * (half + 20), dy = ly - cy;
+                double sx = lx * Math.cos(a) - dy * Math.sin(a); // where it lands on the screen
+                double sy = lx * Math.sin(a) + dy * Math.cos(a);
+                if (Math.abs(sx) > maxX - 14 || Math.abs(sy) > maxY - 14 || Math.hypot(sx, sy) > maxR - 14) continue;
+                c.drawText(t, cx + (float) lx, ly + 7, ladder);
+            }
+        }
+        c.restore();
+    }
+
+    /**
+     * Garmin G1000 style: no frame, the horizon runs from edge to edge. The bank arc turns with
+     * the sky against a fixed pointer, the slip brick sits under the pointer, a wide chevron is
+     * the aircraft. The ground is only a narrow band under the line, to keep the view clear.
+     */
+    private void drawGarmin(Canvas c, float cx, float top, float w) {
+        float r = 142f;
+        float cy = top + 22 + r;
+        float below = 146f;           // the attitude area ends here, the rose starts
+        float reach = w;
+
+        c.save();
+        c.clipRect(0, top - 4, w, cy + below);
+        c.save();
+        c.rotate((float) -roll, cx, cy);
+        float hy = cy + (float) (pitch * PX_PER_DEG);
+        // past the edge the line stays there, dashed, to show where the horizon is
+        float lim = 128f;
+        float line = Math.max(cy - lim, Math.min(cy + lim, hy));
+        c.drawRect(cx - reach, line, cx + reach, line + 26, ground);
+        if (line == hy) {
+            c.drawLine(cx - reach, line, cx + reach, line, stroke);
+        } else {
+            for (float x = -reach; x < reach; x += 40) c.drawLine(cx + x, line, cx + x + 20, line, stroke);
+        }
+        drawLadder(c, cx, cy, hy, 40f, r - 36f, below, w / 2f, below, 1000f);
+
+        // bank arc, turning with the sky
+        path.reset();
+        for (int d = -60; d <= 60; d += 2) {
+            double t = Math.toRadians(d - 90);
+            float x = cx + (float) (Math.cos(t) * r), y = cy + (float) (Math.sin(t) * r);
+            if (d == -60) path.moveTo(x, y);
+            else path.lineTo(x, y);
+        }
+        c.drawPath(path, thin);
+        drawBankTicks(c, cx, cy, r, new int[]{10, 20, 30, 45, 60}, 30);
+        triangleDown(cx, cy - r, 10f, 17f);
+        c.drawPath(path, fill);
+        c.restore();
+        c.restore();
+
+        drawPointer(c, cx, cy, r, 0f, fill, 4f, fill);
+
+        // aircraft: chevron with its tip at the centre, wing marks at the sides
+        for (int sign = -1; sign <= 1; sign += 2) {
+            path.reset();
+            path.moveTo(cx, cy);
+            path.lineTo(cx + sign * 84, cy + 32);
+            path.lineTo(cx + sign * 40, cy + 32);
+            path.close();
+            c.drawPath(path, fill);
+            c.drawLine(cx + sign * 130, cy, cx + sign * 160, cy, wide);
+        }
+        drawRose(c, cx, cy + below + 20, 150f, 150f);
+    }
+
+    /** Fixed bank marks on both sides, drawn outwards from radius r; longer at multiples of major. */
+    private void drawBankTicks(Canvas c, float cx, float cy, float r, int[] marks, int major) {
+        for (int i = 0; i < marks.length; i++) {
+            float len = marks[i] % major == 0 ? 18f : 11f;
+            for (int sign = -1; sign <= 1; sign += 2) {
+                c.save();
+                c.rotate(sign * marks[i], cx, cy);
+                c.drawLine(cx, cy - r, cx, cy - r - len, thin);
+                c.restore();
+            }
+        }
+    }
+
+    /**
+     * Bank pointer turned by rot degrees, with the slip mark under it (full deflection at 10°).
+     * flare: how much wider the foot of the slip mark is, 0 = plain bar.
+     */
+    private void drawPointer(Canvas c, float cx, float cy, float r, float rot, Paint pointer, float flare, Paint bar) {
+        c.save();
+        c.rotate(rot, cx, cy);
+        float y = cy - r + 3;
+        path.reset();
+        path.moveTo(cx, y);
+        path.lineTo(cx - 11, y + 16);
+        path.lineTo(cx + 11, y + 16);
+        path.close();
+        c.drawPath(path, pointer);
+        float sx = cx + (float) (Math.max(-10, Math.min(10, slip)) * 2.6);
+        path.reset();
+        path.moveTo(sx - 11, y + 20);
+        path.lineTo(sx + 11, y + 20);
+        path.lineTo(sx + 11 + flare, y + 27);
+        path.lineTo(sx - 11 - flare, y + 27);
+        path.close();
+        c.drawPath(path, bar);
+        c.restore();
+    }
+
+    /** Fixed aircraft symbol: L-shaped wings and a centre square, black inside a green outline. */
+    private void drawWings(Canvas c, float cx, float cy, float outer, float inner, float drop) {
+        float t = 5f; // half thickness
+        for (int sign = -1; sign <= 1; sign += 2) {
+            path.reset();
+            path.moveTo(cx + sign * outer, cy - t);
+            path.lineTo(cx + sign * (inner - t), cy - t);
+            path.lineTo(cx + sign * (inner - t), cy + drop);
+            path.lineTo(cx + sign * (inner + t), cy + drop);
+            path.lineTo(cx + sign * (inner + t), cy + t);
+            path.lineTo(cx + sign * outer, cy + t);
+            path.close();
+            c.drawPath(path, black);
+            c.drawPath(path, thin);
+        }
+        c.drawRect(cx - t, cy - t, cx + t, cy + t, black);
+        c.drawRect(cx - t, cy - t, cx + t, cy + t, thin);
+    }
+
+    /** Puts a triangle standing on its tip at (cx, tipY) into the shared path. */
+    private void triangleDown(float cx, float tipY, float half, float height) {
+        path.reset();
+        path.moveTo(cx, tipY);
+        path.lineTo(cx - half, tipY - height);
+        path.lineTo(cx + half, tipY - height);
+        path.close();
     }
 
     private void drawMenu(Canvas c) {

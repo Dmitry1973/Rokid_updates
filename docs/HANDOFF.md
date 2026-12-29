@@ -51,7 +51,7 @@ video had no preview, only a timer.
 | Module | App | ID |
 |---|---|---|
 | `app` | **ZOOM Камера RU** 2.10.2-ru | `io.github.ksuzukigh.rokidzoomincamera.ru` (next to the original) |
-| `horizon` | **Горизонт** 1.5 | `kz.rokid.horizon` |
+| `horizon` | **Горизонт** 1.7 | `kz.rokid.horizon` |
 | `navglasses` | **Навигация** 0.7.12 (glasses) | `kz.rokid.nav` |
 | `navphone` | **Мост навигации** 0.6.12 (phone) | `kz.rokid.navbridge` |
 | `inputtest` | **Тест кнопок и кольца** 1.4 | `kz.rokid.inputtest` |

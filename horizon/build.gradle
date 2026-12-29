@@ -10,8 +10,8 @@ android {
         applicationId 'kz.rokid.horizon'
         minSdk 32
         targetSdk 32
-        versionCode 6
-        versionName '1.5'
+        versionCode 8
+        versionName '1.7'
     }
 
     signingConfigs {
