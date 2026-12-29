@@ -179,9 +179,13 @@ final class TransitData {
      * Timetable options from Transitous (one request, 20 s at most); null when it can't be asked
      * or failed, empty when it has no trip with one ride or one change.
      */
+    /** Minutes on foot from Transitous's last answer (its direct walk), -1 if none. */
+    static volatile int lastWalkMin = -1;
+
     static java.util.List<kz.rokid.navshared.TransitPlanner.Option> transitous(double sLat, double sLon,
             double dLat, double dLon, String userAgent) {
         long t0 = System.currentTimeMillis();
+        lastWalkMin = -1;
         java.net.HttpURLConnection c = null;
         try {
             c = (java.net.HttpURLConnection) new java.net.URL(kz.rokid.navshared.Transitous.url(sLat, sLon, dLat, dLon)).openConnection();
@@ -199,8 +203,9 @@ final class TransitData {
             byte[] b = new byte[16384];
             int n;
             while ((n = in.read(b)) > 0) bo.write(b, 0, n);
-            java.util.List<kz.rokid.navshared.TransitPlanner.Option> o =
-                    kz.rokid.navshared.Transitous.parse(new String(bo.toByteArray(), "UTF-8"), 3);
+            String body = new String(bo.toByteArray(), "UTF-8");
+            java.util.List<kz.rokid.navshared.TransitPlanner.Option> o = kz.rokid.navshared.Transitous.parse(body, 3);
+            lastWalkMin = kz.rokid.navshared.Transitous.walkMinutes(body);
             android.util.Log.i("NavTransit", "transitous: " + o.size() + " options, " + bo.size() / 1024 + " KB in "
                     + (System.currentTimeMillis() - t0) + " ms");
             return o;

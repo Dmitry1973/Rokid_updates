@@ -40,12 +40,33 @@ public class BootReceiver extends BroadcastReceiver {
                 // no permission to read the class: start anyway
             }
         }
+        if (start(context, a)) return;
+        // refused right after an update now and then (12-28: 0.6.15 came up only when the screen
+        // was opened): one more try a few seconds later, inside this broadcast's time
+        final PendingResult pr = goAsync();
+        final Context app = context.getApplicationContext();
+        final String why = a;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (!BridgeService.running) start(app, why + " (retry)");
+                } finally {
+                    pr.finish();
+                }
+            }
+        }, 4000);
+    }
+
+    private static boolean start(Context context, String a) {
         try {
             context.startForegroundService(new Intent(context, BridgeService.class));
             android.util.Log.i("NavBridge", "bridge service started by " + a);
+            return true;
         } catch (RuntimeException e) {
             // ForegroundServiceStartNotAllowedException (API 31+): background start refused
             android.util.Log.w("NavBridge", "bridge start refused after " + a + ": " + e);
+            return false;
         }
     }
 }
