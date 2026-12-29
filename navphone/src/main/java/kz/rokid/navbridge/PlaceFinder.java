@@ -65,6 +65,30 @@ final class PlaceFinder {
      * the search there, asks Nominatim "<place> <city>" first and keeps Nominatim's order.
      */
     static NavMessage find(String query, double lat, double lon, boolean local) {
+        NavMessage m = findOnline(query, lat, lon, local);
+        String err = m.get(NavKeys.ERROR, "");
+        if (err.startsWith("нет сети") && offline != null && kz.rokid.navshared.OfflinePlaces.covers(query, lat, lon)) {
+            // no network: the shipped Baku list (airport, stations, hotels, sights)
+            List<kz.rokid.navshared.OfflinePlaces.Hit> hits = offline.find(query, MAX);
+            Log.i(TAG, "find «" + query + "» offline: " + hits.size() + " in the shipped list");
+            if (!hits.isEmpty()) {
+                NavMessage r = new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, hits.size());
+                for (int i = 0; i < hits.size(); i++) {
+                    kz.rokid.navshared.OfflinePlaces.Hit h = hits.get(i);
+                    r.put(NavKeys.placeName(i), h.name).put(NavKeys.placeAddress(i), "Баку, без сети")
+                            .put(NavKeys.placeLat(i), Geo.e6(h.lat)).put(NavKeys.placeLon(i), Geo.e6(h.lon))
+                            .put(NavKeys.placeDist(i), (lat == 0 && lon == 0) ? 0 : (int) Math.round(Geo.distance(lat, lon, h.lat, h.lon)));
+                }
+                return r;
+            }
+        }
+        return m;
+    }
+
+    /** Shipped place list for searches without network (set by the bridge at start). */
+    static volatile kz.rokid.navshared.OfflinePlaces offline;
+
+    private static NavMessage findOnline(String query, double lat, double lon, boolean local) {
         // speech hears «ибис» as «и без» (12-28: «гостиница и без баку»)
         query = query.replaceAll("(?iu)((?:гостиниц|отел|hotel)\\S*)\\s+и\\s*без(?=\\s|$)", "$1 ибис");
         String q = query.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();

@@ -864,6 +864,26 @@ public class NavSharedTest {
         // the same bus seen at 08:00 UTC: an overnight-like wait, still the only trip → kept, marked
         TransitPlanner.Option b = Transitous.parse(json, 3, now - 460 * 60000L).get(0);
         assertTrue(b.label(), b.label().contains("ждать"));
+        // the trip time stays the trip's own 45 min: the wait is not in MOTIS duration
+        assertTrue(b.label(), b.label().contains("· 45\u00a0мин"));
+    }
+
+    @Test
+    public void offlineBakuPlacesAnswerWithoutNetwork() throws Exception {
+        java.io.File f = new java.io.File("navphone/src/main/res/raw/baku_places.bin");
+        if (!f.exists()) f = new java.io.File("../navphone/src/main/res/raw/baku_places.bin");
+        OfflinePlaces p = OfflinePlaces.load(new java.io.FileInputStream(f));
+        assertTrue(p.size() > 1000);
+        assertTrue(p.find("баку аэропорт", 3).get(0).name.contains("GYD"));
+        assertTrue(p.find("аэропорт", 3).get(0).name.contains("GYD"));
+        assertEquals("Железнодорожный вокзал Баку", p.find("баку вокзал", 3).get(0).name);
+        assertEquals("Железнодорожный вокзал Баку", p.find("от баку вокзал", 3).get(0).name);
+        assertEquals("Ibis Hotel", p.find("гостиница ибис", 3).get(0).name);
+        assertTrue(p.find("генджлик молл", 3).get(0).name.toLowerCase().contains("мол"));
+        assertTrue(p.find("абвгд несуществующее", 3).isEmpty());
+        assertTrue(OfflinePlaces.covers("вокзал", 40.38, 49.85));
+        assertFalse(OfflinePlaces.covers("вокзал", 43.65, 51.17)); // Aktau
+        assertTrue(OfflinePlaces.covers("баку вокзал", 43.65, 51.17));
     }
 
     @Test

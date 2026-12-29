@@ -203,6 +203,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onCreate() {
         super.onCreate();
         running = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    PlaceFinder.offline = kz.rokid.navshared.OfflinePlaces.load(getResources().openRawResource(R.raw.baku_places));
+                    android.util.Log.i("NavRoute", "offline places: " + PlaceFinder.offline.size());
+                } catch (Exception e) {
+                    android.util.Log.i("NavRoute", "offline places not read: " + e);
+                }
+            }
+        }, "places").start();
         publishShareTarget();
         loadShared();
         enterForeground(false);
@@ -455,64 +466,26 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     /**
      * Words typed on the bridge screen. With the glasses connected they go through the voice
      * dialog on the glasses (the same search as spoken words, «от … до …», transit, the choice
-     * on the glasses), with the pressed mode. Without glasses: OsmAnd's own search.
+     * on the glasses), with the pressed mode. Without glasses the words wait for them (10 min):
+     * OsmAnd's blind search ignored «от …» and took a wrong first hit (12-29: 381 km by car).
      */
     private void go(final String query, final String profile) {
         if (query == null || query.trim().length() == 0) return;
-        if (!glassesConnected && System.currentTimeMillis() - startedAt < 60000) {
-            // the bridge has just started (from the screen): the glasses connect in a few seconds
+        if (!glassesConnected) {
+            // the glasses app may be closed or still connecting: the route goes there once it connects
             pendingTyped = query.trim();
             pendingTypedProfile = profile;
             pendingTypedAt = System.currentTimeMillis();
-            statusGuidance = "жду очки, потом ищу: «" + query.trim() + "»";
+            statusGuidance = "очки не подключены: откройте «Навигацию» на очках, маршрут «" + query.trim() + "» уйдёт туда";
             android.util.Log.i("NavRoute", "typed «" + query.trim() + "» kept until the glasses connect");
             return;
         }
-        if (glassesConnected) {
-            NavMessage t = new NavMessage(NavMessage.TYPE_TYPED).put(NavKeys.QUERY, query.trim());
-            if (profile != null) t.put(NavKeys.PROFILE, profile);
-            boolean sent = glasses.send(t);
-            android.util.Log.i("NavRoute", "typed «" + query.trim() + "» " + profile + " to the glasses: " + sent);
-            statusGuidance = sent ? "ищу как голосом: «" + query.trim() + "», выбор на очках"
-                    : "очки не ответили, попробуйте ещё раз";
-            return;
-        }
-        if (NavKeys.PROFILE_TRANSIT.equals(profile)) {
-            statusGuidance = "транспорт: подключите очки (линии и выбор показываются там)";
-            return;
-        }
-        pressMode(profile);
-        if (trip != null) endTrip("route typed on the phone");
-        endPreview();
-        String pkg = osmand.installedPackage();
-        if (pkg == null) {
-            statusGuidance = "OsmAnd не установлен";
-            return;
-        }
-        Location loc = bestLocation();
-        if (loc == null) {
-            statusGuidance = "нет координат телефона, включите геолокацию";
-            return;
-        }
-        final double lat = loc.getLatitude();
-        final double lon = loc.getLongitude();
-        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-        if (launch != null) {
-            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                startActivity(launch);
-            } catch (Exception ignored) {
-                // OsmAnd may already be in front
-            }
-        }
-        statusGuidance = "ищу: " + query;
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                boolean ok = osmand.navigateSearch(query.trim(), profile == null ? "pedestrian" : profile, lat, lon);
-                statusGuidance = ok ? "OsmAnd ищет: " + query.trim() : "OsmAnd не принял запрос";
-            }
-        }, 1500);
+        NavMessage t = new NavMessage(NavMessage.TYPE_TYPED).put(NavKeys.QUERY, query.trim());
+        if (profile != null) t.put(NavKeys.PROFILE, profile);
+        boolean sent = glasses.send(t);
+        android.util.Log.i("NavRoute", "typed «" + query.trim() + "» " + profile + " to the glasses: " + sent);
+        statusGuidance = sent ? "ищу как голосом: «" + query.trim() + "», выбор на очках"
+                : "очки не ответили, попробуйте ещё раз";
     }
 
     /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
@@ -1654,7 +1627,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 statusGlasses = detail;
                 if (connected && pendingTyped != null) {
                     final String pt = pendingTyped, pp = pendingTypedProfile;
-                    boolean fresh = System.currentTimeMillis() - pendingTypedAt < 120000;
+                    boolean fresh = System.currentTimeMillis() - pendingTypedAt < 600000;
                     pendingTyped = null;
                     if (fresh) {
                         handler.postDelayed(new Runnable() {

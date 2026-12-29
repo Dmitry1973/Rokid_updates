@@ -1,5 +1,14 @@
 # Changelog
 
+## Navigation 0.7.18 + Nav bridge 0.6.19 (2026-12-29)
+- Timetable options: the trip time no longer has the wait taken off it (MOTIS duration starts
+  when you leave, so «ждать 37 мин · 62 мин» was really a 94-minute trip).
+- Bridge: a route typed while the glasses app is not connected waits for it (up to 10 min)
+  with «очки не подключены…» on the screen, instead of OsmAnd's blind search from here.
+- Bridge: without network, place searches in and around Baku use a shipped list of 2,337
+  named places from OpenStreetMap (airport, stations, hotels, sights, malls, parks, hospitals;
+  res/raw/baku_places.bin, made by tools/baku-data/places.py).
+
 ## Navigation 0.7.17 + Nav bridge 0.6.18 (2026-12-29)
 - Glasses: a voice or typed route no longer stores its mode as the fixed setting. A fixed mode
   stored that way by older builds goes back to «как в OsmAnd» once; a mode chosen in the menu is kept.

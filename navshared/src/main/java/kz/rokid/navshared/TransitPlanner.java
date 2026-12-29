@@ -74,8 +74,9 @@ public final class TransitPlanner {
 
         /** One short line for the choice list. */
         public String label() {
-            // a long wait counts on its own: «454 мин» was mostly a night at the stop
-            int travel = waitMin > 30 ? Math.max(1, minutes - waitMin) : minutes;
+            // the trip's own time: MOTIS duration runs from leaving the start, the wait is not in
+            // it (12-29: «ждать 37 мин · 62 мин» was a 94-minute trip)
+            int travel = minutes;
             String time = depart != null
                     ? "отпр. " + depart + (waitMin > 30 ? " (ждать " + Fmt.duration(waitMin * 60) + ")" : "") + " · " + travel + "\u00a0мин"
                     : "~" + minutes + "\u00a0мин";
