@@ -49,6 +49,7 @@ final class MapFetcher {
     static final double TILE_M = 1000;
     static final int BLOCK = 2;
     static final long AUTO_TTL_MS = 30L * 24 * 3600 * 1000;
+    static final long EMPTY_TTL_MS = 24L * 3600 * 1000;
 
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String[] SERVERS = {
@@ -112,6 +113,32 @@ final class MapFetcher {
         dir = new File(context.getFilesDir(), "tiles");
         dir.mkdirs();
         this.areas = areas;
+        final File mark = new File(dir, ".recheck-0.6.21");
+        if (!mark.exists()) {
+            // tiles stored before 0.6.21 may hold a timed-out Overpass answer (partial or empty):
+            // looked at again when next used; an old tile is still shown if the server can't answer
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    File[] fs = dir.listFiles();
+                    int n = 0;
+                    if (fs != null) {
+                        for (File f : fs) {
+                            String name = f.getName();
+                            if (!name.startsWith("t_") || !name.endsWith(".txt")) continue;
+                            if (MapFetcher.this.areas.isPinned(name.substring(2, name.length() - 4))) continue;
+                            if (f.setLastModified(System.currentTimeMillis() - AUTO_TTL_MS - 60000)) n++;
+                        }
+                    }
+                    try {
+                        mark.createNewFile();
+                    } catch (java.io.IOException ignored) {
+                        // tried again at the next start
+                    }
+                    android.util.Log.i("NavMap", n + " stored tiles marked for a fresh look");
+                }
+            }, "tiles-recheck").start();
+        }
         // the 0.2 per-cell cache overlapped heavily; drop it
         File old = new File(context.getFilesDir(), "map");
         File[] files = old.listFiles();
@@ -208,8 +235,10 @@ final class MapFetcher {
         for (long[] t : tiles) {
             String id = tileId(t[0], t[1]);
             File f = tileFile(id);
+            long age = System.currentTimeMillis() - f.lastModified();
+            // an empty tile is looked at again after a day: real desert stays empty, a bad answer heals
             boolean stale = f.exists() && !areas.isPinned(id)
-                    && System.currentTimeMillis() - f.lastModified() > AUTO_TTL_MS;
+                    && (age > AUTO_TTL_MS || f.length() == 0 && age > EMPTY_TTL_MS);
             if (!f.exists() && !download) return null;
             if ((!f.exists() || stale) && download) {
                 status = "загружаю карту OSM…";
@@ -278,7 +307,7 @@ final class MapFetcher {
         try {
             ways = parse(json);
         } catch (Exception e) {
-            status = "ошибка разбора карты";
+            status = json.contains("\"remark\"") ? "сервер карты не успел, попробую позже" : "ошибка разбора карты";
             return false;
         }
         for (long i = a; i < a + n; i++) {
@@ -458,7 +487,16 @@ final class MapFetcher {
     }
 
     static List<RawWay> parse(String json) throws Exception {
-        JSONArray els = new JSONObject(json).getJSONArray("elements");
+        JSONObject root = new JSONObject(json);
+        String remark = root.optString("remark", "");
+        if (remark.length() > 0) {
+            // Overpass answers 200 with a remark when the query timed out or ran out of memory;
+            // the elements are then partial or none. Stored, such a tile stayed «desert» for 30
+            // days (12-29, around «Шум» in Aktau). Not stored: the cell is missing and retried.
+            android.util.Log.i("NavMap", "Overpass remark, answer dropped: " + remark);
+            throw new java.io.IOException("Overpass: " + remark);
+        }
+        JSONArray els = root.getJSONArray("elements");
         List<RawWay> out = new ArrayList<RawWay>();
         for (int i = 0; i < els.length(); i++) {
             JSONObject e = els.getJSONObject(i);

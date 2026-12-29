@@ -1,5 +1,12 @@
 # Changelog
 
+## Nav bridge 0.6.21 (2026-12-29; glasses stay 0.7.18)
+- Map: an Overpass answer with a "remark" (query timed out or out of memory; elements partial or
+  none) is no longer stored as a tile. The cell counts as missing and is retried, so it can't stay
+  «desert» for 30 days.
+- Map: an empty tile is checked again after a day. Tiles stored before 0.6.21 (not in saved areas)
+  are checked again once when next used; the old tile stays if the server can't answer.
+
 ## Nav bridge 0.6.20 (2026-12-29; glasses stay 0.7.18)
 - Voice: a new recognizer starts only 0.7 s after the previous one was destroyed (a start right
   after «моё местоположение» got error 11, server disconnected). The old one is cancelled first.
