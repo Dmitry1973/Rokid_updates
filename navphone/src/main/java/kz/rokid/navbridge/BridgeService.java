@@ -1952,7 +1952,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         boolean agreeNow = route != null && agrees(route, lat, lon, left);
         // only a line that matches OsmAnd's route says anything about being off it
         // standing in a yard 50 m from the road must not refetch the line forever (OffRouteRule)
-        boolean offRule = route != null && ownOff.check(route, now, lat, lon, offRoute(route, lat, lon));
+        boolean offRule = route != null && ownOff.check(route, now, lat, lon, posTrusted() ? offRoute(route, lat, lon) : 0);
         boolean off = agreeNow && offRule;
         boolean disagree = route != null && !agreeNow && now - routeAt > 60000;
         double[] os = osmShared;
@@ -2064,7 +2064,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             sharedMismatchAt = 0;
         }
         // left the line for 30 s → a new line for both
-        double offM = offRoute(route, lat, lon);
+        double offM = posTrusted() ? offRoute(route, lat, lon) : 0;
         if (sharedOff.check(route, now, lat, lon, offM)) {
             routeAt = now;
             android.util.Log.i("NavRoute", "off the shared route, new line for both: " + Math.round(offM)
@@ -2780,6 +2780,18 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             }
         }
         return m;
+    }
+
+    /** Worse than this (m), a fix says nothing about leaving the route. */
+    static final int OFF_ROUTE_MAX_ACCURACY_M = 50;
+
+    /**
+     * A position good enough to call him off the route. Indoors fixes of 140-266 m jumped
+     * around with the phone lying still (01-02) and would renew the shared route, which makes
+     * OsmAnd announce it again.
+     */
+    private boolean posTrusted() {
+        return posAcc >= 0 && posAcc <= OFF_ROUTE_MAX_ACCURACY_M;
     }
 
     private static double offRoute(double[] r, double lat, double lon) {
