@@ -268,7 +268,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 lastNav = m;
                 lastNavAt = view.lastAt;
                 view.fusion.onPhoneCompass(m.getInt(NavKeys.PHONE_AZIMUTH, -1), view.lastAt);
-                view.fusion.onCourse(m.getInt(NavKeys.COURSE, -1), m.getInt(NavKeys.SPEED, -1), view.lastAt);
+                view.fusion.onCourse(m.getInt(NavKeys.COURSE, -1), m.getInt(NavKeys.SPEED, -1),
+                        m.getInt(NavKeys.ACCURACY, -1), view.lastAt);
                 view.osmProfile = m.get(NavKeys.OSM_PROFILE);
                 if (modeSetting == MODE_SET_AUTO && NavKeys.isTravelProfile(view.osmProfile)) {
                     // follows OsmAnd: never a change by the user, the bridge already knows

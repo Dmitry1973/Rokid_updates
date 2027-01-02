@@ -121,6 +121,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private volatile double posLon = Double.NaN;
     private volatile long posAt;
     private volatile int course = -1;
+    /** When the course was last measured; older than 5 s it is not sent (standing still). */
+    private volatile long courseAt;
+    private volatile int posAcc = -1;
+    private long gpsLogAt;
     private double courseLat = Double.NaN;
     private double courseLon = Double.NaN;
     private volatile double destLat = Double.NaN;
@@ -1681,7 +1685,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             msg.put(NavKeys.ETA, Guidance.clock(minutes + (msg.getInt(NavKeys.LEFT_TIME, 0) + 30) / 60));
         }
         if (!Double.isNaN(posLat) && now - posAt < 30000) {
-            msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon)).put(NavKeys.COURSE, course);
+            // a course is only news while it is measured: a stale one repeated for 100 s turned the
+            // map on the glasses while he stood at a table (01-02)
+            msg.put(NavKeys.LAT, Geo.e6(posLat)).put(NavKeys.LON, Geo.e6(posLon))
+                    .put(NavKeys.COURSE, now - courseAt < 5000 ? course : -1);
+            if (posAcc >= 0) msg.put(NavKeys.ACCURACY, posAcc);
         }
         android.os.BatteryManager bm = (android.os.BatteryManager) getSystemService(Context.BATTERY_SERVICE);
         if (bm != null) {
@@ -1766,6 +1774,16 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (location.hasSpeed()) guidance.onSpeed(now, location.getSpeed());
         int brg = location.hasBearing() && location.hasSpeed() && location.getSpeed() > 0.8f
                 ? Math.round(location.getBearing()) % 360 : -1;
+        posAcc = location.hasAccuracy() ? Math.round(location.getAccuracy()) : -1;
+        int spd = location.hasSpeed() ? Math.round(location.getSpeed() * 3.6f) : -1;
+        int bAcc = android.os.Build.VERSION.SDK_INT >= 26 && location.hasBearingAccuracy()
+                ? Math.round(location.getBearingAccuracyDegrees()) : -1;
+        if (now - gpsLogAt > 5000 || brg >= 0 && now - gpsLogAt > 1000) {
+            gpsLogAt = now;
+            android.util.Log.i("NavGps", location.getProvider() + " acc=" + posAcc + " speed=" + spd
+                    + " bearing=" + brg + " bearingAcc=" + bAcc + " course=" + course
+                    + " courseAge=" + (courseAt > 0 ? (now - courseAt) : -1));
+        }
         setPosition(location.getLatitude(), location.getLongitude(), now, brg);
     }
 
@@ -1776,12 +1794,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         posAt = now;
         if (bearing >= 0) {
             course = bearing;
+            courseAt = now;
             courseLat = lat;
             courseLon = lon;
         } else if (Double.isNaN(courseLat)) {
             courseLat = lat;
             courseLon = lon;
-        } else if (Geo.distance(courseLat, courseLon, lat, lon) >= 8) {
+        } else if (Geo.distance(courseLat, courseLon, lat, lon) >= Math.max(8, 2 * posAcc)) {
+            // moved more than the position noise
+            courseAt = now;
             double e = Geo.east(courseLat, courseLon, lon);
             double n = Geo.north(courseLat, lat);
             course = (int) Math.round((Math.toDegrees(Math.atan2(e, n)) + 360) % 360);

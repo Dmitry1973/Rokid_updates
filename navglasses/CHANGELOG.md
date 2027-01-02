@@ -3,6 +3,27 @@
 Glasses app «Навигация» (kz.rokid.nav) and phone bridge «Мост навигации» (kz.rokid.navbridge).
 Newest first. Entries up to glasses 0.7.18 / bridge 0.6.19 are in the root [CHANGELOG.md](../CHANGELOG.md).
 
+## Navigation 0.7.21 + Nav bridge 0.6.23 (2027-01-02)
+- Heading: the GPS course aligns the head (first time and the continuous correction) only after
+  proven walking: 5 s (10 s against the current heading) of updates at 3 km/h or more, position
+  accuracy 25 m or better, course steady within 30°. Standing at a table, a stale course with noisy
+  speed had turned the map by about 180°.
+- Bridge: a course is sent only within 5 s of being measured; a course from movement needs more
+  than twice the position accuracy; the accuracy goes to the glasses; new NavGps log line.
+- Heading: the phone compass aligns only after holding within ±12° for 3 s with the head still; a
+  wrong first alignment re-aligns when a settled reading is 45°+ away for 6 s with the head unmoved.
+- Voice: a Latin word next to another Latin word is not a city («holiday inn» found Holiday,
+  Florida); a city farther than 500 km is tried only if nothing is found near you. «до» is stripped
+  at «Куда?» too; «пешком до» cut off by the recognizer asks «Куда?».
+
+## Navigation 0.7.20 (2027-01-02; bridge stays 0.6.22)
+- Voice: a whole command can carry the travel mode at its start or end: «на машине до гостиницы
+  ибис», «из аэропорта до ибиса на автобусе», «пешком до моря», «поеду на такси в аэропорт». The
+  mode question is skipped; a mode pressed on the phone still wins. Only whole phrases at the edges
+  count, so «автовокзал» or «станция метро 28 мая» stay place names.
+- Voice: «до X» at «Откуда?» means from here to X (with a mode also «в X», «к X»); the mode alone
+  («на машине») means from here and asks «Куда?».
+
 ## Navigation 0.7.19 + Nav bridge 0.6.22 (2026-12-29)
 - Overview («Весь маршрут»): the detail tiles already on the phone along the line are added to the
   main roads (streets and paths first, buildings if room, up to 2,000 features), so the whole way

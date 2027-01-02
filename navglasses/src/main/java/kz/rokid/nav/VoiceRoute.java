@@ -141,8 +141,15 @@ final class VoiceRoute implements VoiceInput.Listener {
     /** Mode of the route asked for; applied to the layout when the route is built (not a preview). */
     private String goMode;
 
-    /** Mode pressed on the phone for a typed route; null = ask. */
+    /** Mode pressed on the phone for a typed route, or said in the phrase; null = ask. */
     private String typedProfile;
+
+    private static String modeName(String profile) {
+        if (NavKeys.PROFILE_CAR.equals(profile)) return "на машине";
+        if (NavKeys.PROFILE_BIKE.equals(profile)) return "на велосипеде";
+        if (NavKeys.PROFILE_TRANSIT.equals(profile)) return "транспорт";
+        return "пешком";
+    }
 
     private void askTo() {
         stopAudio();
@@ -424,6 +431,40 @@ final class VoiceRoute implements VoiceInput.Listener {
             android.util.Log.i("NavVoice", "echo of our prompt, listening again");
             retry("", null);
             return;
+        }
+        if (state == ASK_FROM || state == ASK_PLACE) {
+            // a whole command can carry the mode («на машине до гостиницы ибис», «… на автобусе»):
+            // the mode question is skipped later; a pressed mode on the phone wins
+            String[] ms = VoiceWords.splitMode(text);
+            if (ms != null) {
+                if (typedProfile == null) typedProfile = ms[0];
+                android.util.Log.i("NavVoice", "mode in the phrase: " + ms[0] + ", rest «" + ms[1] + "»");
+                if (ms[1].length() == 0) {
+                    // only the mode: from here (at «Откуда?») or ask again (at «Куда?»)
+                    if (state == ASK_FROM) fromHere("mode only");
+                    else retry("способ: " + modeName(typedProfile) + ". Куда?", "Куда?");
+                    return;
+                }
+                text = ms[1];
+            }
+            if (text.trim().toLowerCase(java.util.Locale.ROOT).matches("(?:до|в|во|к|ко|на)")) {
+                // «до» and nothing after it (the recognizer cut the phrase): ask where to
+                if (state == ASK_FROM) fromHere("destination cut off");
+                else retry("", "Куда?");
+                return;
+            }
+            {
+                // «до гостиницы ибис» alone: the destination, from here
+                String to = VoiceWords.destinationOnly(text, ms != null);
+                if (to != null) {
+                    if (state == ASK_FROM) {
+                        pendingTo = to;
+                        fromHere("destination only");
+                        return;
+                    }
+                    text = to;
+                }
+            }
         }
         if (state == ASK_FROM) {
             if (VoiceWords.isHere(text)) {
