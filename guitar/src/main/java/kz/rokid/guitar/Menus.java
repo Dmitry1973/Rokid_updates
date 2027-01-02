@@ -6,22 +6,22 @@ final class Menus {
 
     static final class Home extends MenuScreen {
         Home(MainActivity a) {
-            super(a, "Гитара");
+            super(a, "Guitar");
         }
 
         @Override void build() {
-            add(0, "Тюнер", a.tuning.name);
-            add(1, "Аккорды", "");
-            add(2, "Бой и смена аккордов", "");
-            add(3, "Табы", "");
-            add(4, "Снять мелодию / соло", "");
-            add(5, "Загрузить таб", "");
-            add(6, "Настройки", "");
+            add(0, Lang.t("Тюнер", "Tuner"), a.tuning.title());
+            add(1, Lang.t("Аккорды", "Chords"), "");
+            add(2, Lang.t("Бой и смена аккордов", "Strumming and changes"), "");
+            add(3, Lang.t("Табы", "Tabs"), "");
+            add(4, Lang.t("Снять мелодию / соло", "Transcribe melody / solo"), "");
+            add(5, Lang.t("Загрузить таб", "Load a tab"), "");
+            add(6, Lang.t("Настройки", "Settings"), "");
         }
 
         @Override void refresh() {
             super.refresh();
-            items.set(items.size() - 1, "Выход");
+            items.set(items.size() - 1, Lang.t("Выход", "Exit"));
         }
 
         @Override void pick(int id) {
@@ -50,15 +50,15 @@ final class Menus {
         private final Tuning now;
 
         Tunings(MainActivity a, Tuning now, OnTuning target) {
-            super(a, "Строй");
+            super(a, Lang.t("Строй", "Tuning"));
             this.now = now;
             this.target = target;
             for (int i = 0; i < Tuning.ALL.length; i++) if (Tuning.ALL[i].same(now)) index = i;
         }
 
         @Override void build() {
-            for (int i = 0; i < Tuning.ALL.length; i++) add(i, Tuning.ALL[i].name, Tuning.ALL[i].letters());
-            add(100, "Свой строй…", "");
+            for (int i = 0; i < Tuning.ALL.length; i++) add(i, Tuning.ALL[i].title(), Tuning.ALL[i].letters());
+            add(100, Lang.t("Свой строй…", "Custom tuning…"), "");
         }
 
         @Override void pick(int id) {
@@ -78,7 +78,7 @@ final class Menus {
         private boolean change;
 
         Custom(MainActivity a, Tuning from, OnTuning target) {
-            super(a, "Свой строй");
+            super(a, Lang.t("Свой строй", "Custom tuning"));
             m = from.midi.clone();
             this.target = target;
         }
@@ -86,9 +86,9 @@ final class Menus {
         @Override void build() {
             for (int i = 0; i < 6; i++) {
                 String v = Tuning.noteOctave(m[i]);
-                add(i, (6 - i) + "-я струна", change && i == index ? "‹ " + v + " ›" : v);
+                add(i, Lang.t((6 - i) + "-я струна", "String " + (6 - i)), change && i == index ? "‹ " + v + " ›" : v);
             }
-            add(10, "Готово", "");
+            add(10, Lang.t("Готово", "Done"), "");
         }
 
         @Override void wheel(int dir) {
@@ -114,13 +114,18 @@ final class Menus {
 
     static final class Settings extends MenuScreen {
         Settings(MainActivity a) {
-            super(a, "Настройки");
+            super(a, name());
+        }
+
+        private static String name() {
+            return Lang.t("Настройки", "Settings");
         }
 
         @Override void build() {
-            add(0, "Строй", a.tuning.name);
-            add(1, "Эталон ля (A4)", Math.round(a.a4) + " Гц");
-            add(2, "Схемы для левши", a.lefty ? "да" : "нет");
+            add(0, Lang.t("Строй", "Tuning"), a.tuning.title());
+            add(1, Lang.t("Эталон ля (A4)", "Reference A4"), Math.round(a.a4) + Lang.t(" Гц", " Hz"));
+            add(2, Lang.t("Схемы для левши", "Left-handed diagrams"), a.lefty ? Lang.t("да", "yes") : Lang.t("нет", "no"));
+            add(3, Lang.menuLabel(), Lang.current());
         }
 
         @Override void pick(int id) {
@@ -129,9 +134,13 @@ final class Menus {
             } else if (id == 1) {
                 a.a4 = a.a4 >= 446 ? 432 : a.a4 + 1;
                 a.save();
-            } else {
+            } else if (id == 2) {
                 a.lefty = !a.lefty;
                 a.save();
+            } else {
+                Lang.english = !Lang.english;
+                a.save();
+                title = name();
             }
         }
     }
@@ -140,7 +149,7 @@ final class Menus {
         private java.util.List<Store.Entry> list;
 
         Tabs(MainActivity a) {
-            super(a, "Табы");
+            super(a, Lang.t("Табы", "Tabs"));
         }
 
         @Override void build() {
@@ -151,40 +160,43 @@ final class Menus {
         @Override void pick(int id) {
             Store.Entry e = list.get(id);
             Tab t = a.store.load(e);
-            if (t == null) a.flash("Таб не читается");
+            if (t == null) a.flash(Lang.t("Таб не читается", "Can't read this tab"));
             else a.push(new TabScreen(a, t, e.file));
         }
     }
 
-    static final String[] RANGE = {"весь гриф", "соло от A3", "соло от E4", "соло от A4"};
     static final int[] RANGE_MIDI = {0, 57, 64, 69};
+
+    static String range(int i) {
+        return i == 0 ? Lang.t("весь гриф", "whole neck") : Lang.t("соло от ", "solo from ") + Tuning.noteOctave(RANGE_MIDI[i]);
+    }
 
     static final class RecordMenu extends MenuScreen {
         RecordMenu(MainActivity a) {
-            super(a, "Снять мелодию / соло");
+            super(a, Lang.t("Снять мелодию / соло", "Transcribe melody / solo"));
         }
 
         @Override void build() {
-            add(0, "Начать запись", "");
-            add(1, "Слушать", a.recordPlayback ? "звук в очках" : "микрофон");
-            add(2, "Искать", RANGE[a.recordRange]);
-            add(3, "Строй", a.tuning.name);
+            add(0, Lang.t("Начать запись", "Start recording"), "");
+            add(1, Lang.t("Слушать", "Listen to"), a.recordPlayback ? Lang.t("звук в очках", "glasses audio") : Lang.t("микрофон", "microphone"));
+            add(2, Lang.t("Искать", "Look in"), range(a.recordRange));
+            add(3, Lang.t("Строй", "Tuning"), a.tuning.title());
         }
 
         @Override void pick(int id) {
             if (id == 0) a.push(new RecordScreen(a));
             else if (id == 1) a.recordPlayback = !a.recordPlayback;
-            else if (id == 2) a.recordRange = (a.recordRange + 1) % RANGE.length;
+            else if (id == 2) a.recordRange = (a.recordRange + 1) % RANGE_MIDI.length;
             else a.chooseTuning();
             a.save();
         }
 
         @Override void draw(Ui u) {
             super.draw(u);
-            u.text("До 90 секунд. Лучше всего снимается", 20, 370, 21, 1, Ui.LEFT);
-            u.text("одиночная мелодия без аккордов.", 20, 398, 21, 1, Ui.LEFT);
-            u.text("Соло поверх группы: «соло от…»,", 20, 434, 21, 1, Ui.LEFT);
-            u.text("это черновик, его можно править.", 20, 462, 21, 1, Ui.LEFT);
+            u.text(Lang.t("До 90 секунд. Лучше всего снимается", "Up to 90 seconds. Works best with"), 20, 370, 21, 1, Ui.LEFT);
+            u.text(Lang.t("одиночная мелодия без аккордов.", "a single melody, no chords."), 20, 398, 21, 1, Ui.LEFT);
+            u.text(Lang.t("Соло поверх группы: «соло от…»,", "Solo over a band: “solo from…”,"), 20, 434, 21, 1, Ui.LEFT);
+            u.text(Lang.t("это черновик, его можно править.", "gives a draft you can edit."), 20, 462, 21, 1, Ui.LEFT);
         }
     }
 }

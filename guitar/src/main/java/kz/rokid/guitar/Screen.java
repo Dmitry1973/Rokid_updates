@@ -18,6 +18,16 @@ abstract class Screen {
         a.pop();
     }
 
+    /** Swipe on the temple. */
+    void templeTurn(int dir) {
+        wheel(dir);
+    }
+
+    /** Tap on the temple. */
+    void templeTap() {
+        ok();
+    }
+
     /** false = not used here: leave the screen. */
     boolean back() {
         return false;

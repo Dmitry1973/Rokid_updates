@@ -73,6 +73,21 @@ public class GuitarTest {
         assertNull(Tab.parseAscii("x", "just - a - text\n\n\n\n\n\n\n", Tuning.STANDARD));
     }
 
+    @Test public void everyTuningHasAnEnglishName() {
+        try {
+            for (Tuning t : Tuning.ALL) {
+                Lang.english = true;
+                assertFalse(t.title(), t.title().equals("Custom tuning") || t.title().matches(".*[\\u0400-\\u04ff].*"));
+                // the saved form stays the same whichever language is on
+                assertTrue(t.encode().startsWith(t.name + ";"));
+                Lang.english = false;
+                assertEquals(t.name, t.title());
+            }
+        } finally {
+            Lang.english = false;
+        }
+    }
+
     @Test public void movedKeepsMusic() {
         for (Tab t : Library.all()) {
             Tab m = t.moved(0, Tuning.ALL[6]);

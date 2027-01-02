@@ -3,7 +3,7 @@ package kz.rokid.guitar;
 import java.util.List;
 
 /** Chord book for the current tuning; the microphone says whether the chord sounds. */
-final class ChordScreen extends Screen {
+final class ChordScreen extends ControlScreen {
     private int field; // 0 root, 1 type, 2 fingering
     private int root, type, variant;
     private List<Chord.Shape> shapes;
@@ -67,9 +67,9 @@ final class ChordScreen extends Screen {
 
     @Override void draw(Ui u) {
         long now = System.currentTimeMillis();
-        u.title("Аккорды", a.tuning.name);
+        u.title(Lang.t("Аккорды", "Chords"), a.tuning.title());
         String[] f = {Tuning.NOTE[root], type == 0 ? "maj" : Chord.TYPES[type],
-                shapes.isEmpty() ? "–" : (variant + 1) + " из " + shapes.size()};
+                shapes.isEmpty() ? "–" : (variant + 1) + Lang.t(" из ", " of ") + shapes.size()};
         float[] x = {70, 210, 380};
         for (int i = 0; i < 3; i++) {
             float w = Math.max(60, u.width(f[i], 34) + 30);
@@ -77,8 +77,8 @@ final class ChordScreen extends Screen {
             u.text(f[i], x[i], 99, 34, i == field ? 2 : 1, Ui.CENTER);
         }
         if (shapes.isEmpty()) {
-            u.text("В этом строе удобной", 240, 260, 26, 2, Ui.CENTER);
-            u.text("аппликатуры не нашлось", 240, 294, 26, 2, Ui.CENTER);
+            u.text(Lang.t("В этом строе удобной", "No comfortable fingering"), 240, 260, 26, 2, Ui.CENTER);
+            u.text(Lang.t("аппликатуры не нашлось", "in this tuning"), 240, 294, 26, 2, Ui.CENTER);
         } else {
             u.chord(shapes.get(variant), a.tuning, 120, 158, 240, 250, a.lefty, true);
         }
@@ -86,25 +86,41 @@ final class ChordScreen extends Screen {
         boolean sound = a.ear.working && a.ear.chromaLevel > 0.15;
         if (sound && Chord.heard(c, root, type)) heardAt = now;
         if (now - heardAt < 1500) {
-            String s = Chord.name(root, type) + " звучит";
+            String s = Chord.name(root, type) + Lang.t(" звучит", " sounds right");
             u.text(s, 256, 480, 30, 2, Ui.CENTER);
             u.tick(236 - u.width(s, 30) / 2, 478, 28, 2);
         } else if (sound) {
             int[] g = Chord.guess(c);
-            u.text("похоже на " + Chord.name(g[0], g[1]), 240, 480, 24, 1, Ui.CENTER);
+            u.text(Lang.t("похоже на ", "sounds like ") + Chord.name(g[0], g[1]), 240, 480, 24, 1, Ui.CENTER);
         } else {
             a.earState(u, 478);
         }
-        u.hint("колесо: сменить · нажать: нота/тип/вариант");
+        bottom(u, Lang.t("колесо: сменить · нажать: нота/тип/вариант", "wheel: change · press: root/type/shape"));
+    }
+
+    @Override String[] controls() {
+        return new String[] {Lang.t("Нота", "Root"), Lang.t("Тип", "Type"), Lang.t("Вариант", "Shape"), Lang.t("Меню", "Menu")};
+    }
+
+    @Override boolean adjustable(int i) {
+        return i < 3;
+    }
+
+    @Override void run(int i) {
+        menu();
+    }
+
+    @Override void focused(int i) {
+        if (i < 3) field = i;
     }
 
     @Override void menu() {
         a.push(new MenuScreen(a, Chord.name(root, type)) {
             @Override void build() {
-                add(0, "Послушать", "");
-                add(1, "Строй", a.tuning.name);
-                add(2, "Схемы для левши", a.lefty ? "да" : "нет");
-                add(3, "Выйти из аккордов", "");
+                add(0, Lang.t("Послушать", "Hear it"), "");
+                add(1, Lang.t("Строй", "Tuning"), a.tuning.title());
+                add(2, Lang.t("Схемы для левши", "Left-handed diagrams"), a.lefty ? Lang.t("да", "yes") : Lang.t("нет", "no"));
+                add(3, Lang.t("Выйти из аккордов", "Leave chords"), "");
             }
 
             @Override void pick(int id) {

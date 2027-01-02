@@ -32,7 +32,7 @@ abstract class MenuScreen extends Screen {
         values.clear();
         ids.clear();
         build();
-        add(-1, "‹ Назад", "");
+        add(-1, Lang.t("‹ Назад", "‹ Back"), "");
         index = Math.max(0, Math.min(index, items.size() - 1));
     }
 

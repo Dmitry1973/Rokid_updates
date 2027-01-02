@@ -4,6 +4,7 @@ package kz.rokid.guitar;
 final class Tuning {
     static final String[] NOTE = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 
+    /** Russian name; also the one written to files and settings. On screen: title(). */
     final String name;
     final int[] midi;
 
@@ -36,6 +37,13 @@ final class Tuning {
             new Tuning("Open C", 36, 43, 48, 55, 60, 64),
     };
 
+    /** In the order of ALL. */
+    private static final String[] ENGLISH = {
+            "Standard E", "Half step down Eb", "Whole step down D", "1.5 steps down C#", "2 steps down C", "Baritone B",
+            "Drop D", "Drop C#", "Drop C", "Drop B", "Drop A#", "Drop A", "Double Drop D", "DADGAD",
+            "Open G", "Open D", "Open E", "Open A", "Open C",
+    };
+
     static int pc(int midi) {
         return ((midi % 12) + 12) % 12;
     }
@@ -65,6 +73,13 @@ final class Tuning {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 6; i++) sb.append(i > 0 ? " " : "").append(noteName(midi[i]));
         return sb.toString();
+    }
+
+    /** Name in the current language. */
+    String title() {
+        if (!Lang.english) return name;
+        for (int i = 0; i < ALL.length; i++) if (ALL[i].same(this)) return ENGLISH[i];
+        return "Custom tuning";
     }
 
     String encode() {

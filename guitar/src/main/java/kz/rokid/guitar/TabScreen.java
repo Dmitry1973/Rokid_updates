@@ -8,9 +8,8 @@ import java.io.IOException;
  * Running tab. Three ways to play: wait for the right note, in time with the sound of a guitar,
  * or along the recording the tab was made from (slowed down, same pitch).
  */
-final class TabScreen extends Screen implements Ear.Listener {
+final class TabScreen extends ControlScreen implements Ear.Listener {
     private static final int WAIT = 0, TEMPO = 1, ORIGINAL = 2;
-    private static final String[] MODE = {"ждёт ноту", "в темпе", "запись"};
     private static final float NOW_X = 130;
 
     private Tab tab;
@@ -37,6 +36,10 @@ final class TabScreen extends Screen implements Ear.Listener {
         mode = tab.recorded ? ORIGINAL : WAIT;
         pos = first();
         shown = pos;
+    }
+
+    private String modeName() {
+        return mode == WAIT ? Lang.t("ждёт ноту", "waits for the note") : mode == TEMPO ? Lang.t("в темпе", "in tempo") : Lang.t("запись", "recording");
     }
 
     void setPcm(short[] p) {
@@ -216,7 +219,7 @@ final class TabScreen extends Screen implements Ear.Listener {
         step(1);
         if (pos == was || loopB > 0 && pos >= loopB - 1e-6) {
             pos = loopA >= 0 ? nearest(loopA) : first();
-            a.flash("Пройдено! Сначала");
+            a.flash(Lang.t("Пройдено! Сначала", "Done! From the top"));
         }
     }
 
@@ -247,14 +250,14 @@ final class TabScreen extends Screen implements Ear.Listener {
         try {
             a.store.save(tab, file);
         } catch (IOException e) {
-            a.flash("Не сохранилось: нет места?");
+            a.flash(Lang.t("Не сохранилось: нет места?", "Not saved: out of space?"));
         }
     }
 
     private void change(int newKey, Tuning t) {
         Tab r = source.moved(newKey, t);
         if (r == null) {
-            a.flash("На этот гриф не помещается");
+            a.flash(Lang.t("На этот гриф не помещается", "Doesn't fit this neck"));
             return;
         }
         key = newKey;
@@ -275,16 +278,17 @@ final class TabScreen extends Screen implements Ear.Listener {
         if (on) shown = now();
         else shown += (pos - shown) * 0.35;
         float scale = tab.recorded ? 190 : 84;
-        u.title(tab.name, tab.tuning.name);
+        u.title(tab.name, tab.tuning.title());
 
         Tab.Note cur = null;
         for (Tab.Note n : tab.notes) if (n.t <= shown + (on ? 0.02 : 0.4) && (cur == null || n.t > cur.t)) cur = n;
         if (!on) cur = current();
         if (cur != null && cur.fret >= 0) {
             u.text(Tuning.noteOctave(tab.midi(cur)), 14, 112, 44, 2, Ui.LEFT);
-            u.text((6 - cur.string) + "-я струна, " + (cur.fret == 0 ? "открытая" : cur.fret + "-й лад"), 130, 106, 24, 1, Ui.LEFT, 336);
+            u.text(Lang.t((6 - cur.string) + "-я струна, " + (cur.fret == 0 ? "открытая" : cur.fret + "-й лад"),
+                    "string " + (6 - cur.string) + ", " + (cur.fret == 0 ? "open" : "fret " + cur.fret)), 130, 106, 24, 1, Ui.LEFT, 336);
         } else if (tab.notes.isEmpty()) {
-            u.text("Нот нет, есть запись", 14, 108, 28, 2, Ui.LEFT);
+            u.text(Lang.t("Нот нет, есть запись", "No notes, recording only"), 14, 108, 28, 2, Ui.LEFT);
         }
         float top = 190, gap = 40;
         for (int s = 0; s < 6; s++) {
@@ -328,24 +332,29 @@ final class TabScreen extends Screen implements Ear.Listener {
         }
 
         if (edit) {
-            u.text(editPitch ? "Колесо меняет высоту" : "Колесо выбирает ноту", 240, 455, 26, 2, Ui.CENTER);
-            u.hint("нажать: " + (editPitch ? "к выбору" : "менять высоту") + " · меню: удалить, готово");
+            if (a.ringLast) {
+                u.text(editPitch ? Lang.t("Колесо меняет высоту", "Wheel changes the pitch") : Lang.t("Колесо выбирает ноту", "Wheel picks the note"), 240, 455, 26, 2, Ui.CENTER);
+            } else {
+                u.text(!adjusting() ? Lang.t("Правка нот", "Editing notes") : editPitch ? Lang.t("Смахните: выше, ниже", "Swipe: higher, lower")
+                        : Lang.t("Смахните: другая нота", "Swipe: another note"), 240, 455, 26, 2, Ui.CENTER);
+            }
+            bottom(u, Lang.t("нажать: ", "press: ") + (editPitch ? Lang.t("к выбору", "pick notes") : Lang.t("менять высоту", "change pitch")) + Lang.t(" · меню: удалить, готово", " · menu: delete, done"));
             return;
         }
         if (slowing) {
-            u.text("Замедляю…", 240, 455, 28, 2, Ui.CENTER);
+            u.text(Lang.t("Замедляю…", "Slowing down…"), 240, 455, 28, 2, Ui.CENTER);
         } else if (mode == WAIT) {
             if (!a.ear.working || a.ear.error != null) a.earState(u, 450);
             else if (System.currentTimeMillis() - hitAt < 500) u.tick(240, 462, 46, 2);
-            else u.text(heard.length() > 0 ? "слышу " + heard : "сыграйте ноту в рамке", 240, 455, 26, 1, Ui.CENTER);
+            else u.text(heard.length() > 0 ? Lang.t("слышу ", "I hear ") + heard : Lang.t("сыграйте ноту в рамке", "play the framed note"), 240, 455, 26, 1, Ui.CENTER);
         } else if (on && a.player.beat() < 0) {
             u.text("" + (int) Math.ceil(-a.player.beat()), 240, 465, 46, 2, Ui.CENTER);
         } else {
-            u.text(MODE[mode] + " · " + (tab.bar > 0 ? Math.round(tab.bpm * speed / 100f) + " уд/мин" : speed + "%"),
+            u.text(modeName() + " · " + (tab.bar > 0 ? Math.round(tab.bpm * speed / 100f) + Lang.t(" уд/мин", " bpm") : speed + "%"),
                     240, 455, 28, 2, Ui.CENTER);
         }
-        u.hint(mode == WAIT ? "колесо: по нотам · нажать: звук · меню"
-                : on ? "колесо: скорость · нажать: стоп" : "нажать: играть · колесо: по нотам · меню");
+        bottom(u, mode == WAIT ? Lang.t("колесо: по нотам · нажать: звук · меню", "wheel: notes · press: sound · menu")
+                : on ? Lang.t("колесо: скорость · нажать: стоп", "wheel: speed · press: stop") : Lang.t("нажать: играть · колесо: по нотам · меню", "press: play · wheel: notes · menu"));
     }
 
     private void mark(Ui u, double t, String s, float scale, float top, float gap) {
@@ -369,25 +378,48 @@ final class TabScreen extends Screen implements Ear.Listener {
     @Override boolean back() {
         if (!edit) return false;
         edit = false;
+        resetControls();
         sync();
         return true;
+    }
+
+    @Override String[] controls() {
+        String menu = Lang.t("Меню", "Menu");
+        if (edit) return new String[] {Lang.t("Нота", "Note"), Lang.t("Высота", "Pitch"), menu};
+        boolean on = mode != WAIT && a.player.playing();
+        return new String[] {mode == WAIT ? Lang.t("Звук", "Sound") : on ? Lang.t("Стоп", "Stop") : Lang.t("Играть", "Play"),
+                on ? Lang.t("Скорость", "Speed") : Lang.t("По нотам", "Notes"), menu};
+    }
+
+    @Override boolean adjustable(int i) {
+        return i == 1 || edit && i == 0;
+    }
+
+    @Override void focused(int i) {
+        if (edit && i < 2) editPitch = i == 1;
+    }
+
+    @Override void run(int i) {
+        if (i == 0) ok();
+        else menu();
     }
 
     @Override void menu() {
         stop();
         if (edit) {
-            a.push(new MenuScreen(a, "Правка ноты") {
+            a.push(new MenuScreen(a, Lang.t("Правка ноты", "Edit note")) {
                 @Override void build() {
-                    add(0, "Готово", "");
-                    add(1, "Удалить ноту", "");
-                    add(2, "На струну толще", "");
-                    add(3, "На струну тоньше", "");
+                    add(0, Lang.t("Готово", "Done"), "");
+                    add(1, Lang.t("Удалить ноту", "Delete note"), "");
+                    add(2, Lang.t("На струну толще", "To a thicker string"), "");
+                    add(3, Lang.t("На струну тоньше", "To a thinner string"), "");
                 }
 
                 @Override void pick(int id) {
                     Tab.Note n = current();
                     if (id == 0) {
                         edit = false;
+                        resetControls();
                     } else if (n != null && id == 1) {
                         tab.notes.remove(n);
                         pos = nearest(pos);
@@ -396,7 +428,7 @@ final class TabScreen extends Screen implements Ear.Listener {
                         int s = n.string + (id == 2 ? -1 : 1);
                         int f = s < 0 || s > 5 ? -1 : tab.midi(n) - tab.tuning.midi[s];
                         if (n.fret < 0 || f < 0 || f > 24) {
-                            a.flash("Там этой ноты нет");
+                            a.flash(Lang.t("Там этой ноты нет", "That string can't play it"));
                             return;
                         }
                         n.string = s;
@@ -412,18 +444,18 @@ final class TabScreen extends Screen implements Ear.Listener {
             private boolean sure;
 
             @Override void build() {
-                add(0, "Режим", MODE[mode]);
-                add(1, "Скорость", speed + "%");
-                if (mode == TEMPO) add(2, "Звук гитары", sound ? "да" : "нет");
-                add(3, "Начало петли здесь", loopA >= 0 ? "есть" : "");
-                add(4, "Конец петли здесь", loopB >= 0 ? "есть" : "");
-                if (loopA >= 0 || loopB >= 0) add(5, "Убрать петлю", "");
-                add(6, "Тональность", key == 0 ? "исходная" : (key > 0 ? "+" : "") + key + " полутон.");
-                add(7, "Переложить на строй", tab.tuning.name);
-                if (pcm != null) add(8, "Искать заново", Menus.RANGE[a.recordRange]);
-                if (file != null && !tab.notes.isEmpty()) add(9, "Править ноты", "");
-                if (file != null) add(10, sure ? "Точно удалить?" : "Удалить таб", "");
-                add(11, "Выйти из таба", "");
+                add(0, Lang.t("Режим", "Mode"), modeName());
+                add(1, Lang.t("Скорость", "Speed"), speed + "%");
+                if (mode == TEMPO) add(2, Lang.t("Звук гитары", "Guitar sound"), sound ? Lang.t("да", "yes") : Lang.t("нет", "no"));
+                add(3, Lang.t("Начало петли здесь", "Loop starts here"), loopA >= 0 ? Lang.t("есть", "set") : "");
+                add(4, Lang.t("Конец петли здесь", "Loop ends here"), loopB >= 0 ? Lang.t("есть", "set") : "");
+                if (loopA >= 0 || loopB >= 0) add(5, Lang.t("Убрать петлю", "Remove the loop"), "");
+                add(6, Lang.t("Тональность", "Key"), key == 0 ? Lang.t("исходная", "original") : (key > 0 ? "+" : "") + key + Lang.t(" полутон.", " semit."));
+                add(7, Lang.t("Переложить на строй", "Move to tuning"), tab.tuning.title());
+                if (pcm != null) add(8, Lang.t("Искать заново", "Transcribe again"), Menus.range(a.recordRange));
+                if (file != null && !tab.notes.isEmpty()) add(9, Lang.t("Править ноты", "Edit notes"), "");
+                if (file != null) add(10, sure ? Lang.t("Точно удалить?", "Really delete?") : Lang.t("Удалить таб", "Delete tab"), "");
+                add(11, Lang.t("Выйти из таба", "Leave the tab"), "");
             }
 
             @Override void pick(int id) {
@@ -458,7 +490,7 @@ final class TabScreen extends Screen implements Ear.Listener {
                         }));
                         break;
                     case 8:
-                        a.recordRange = (a.recordRange + 1) % Menus.RANGE.length;
+                        a.recordRange = (a.recordRange + 1) % Menus.RANGE_MIDI.length;
                         a.save();
                         again();
                         break;
@@ -468,6 +500,7 @@ final class TabScreen extends Screen implements Ear.Listener {
                         key = 0;
                         edit = true;
                         editPitch = false;
+                        resetControls();
                         store();
                         a.pop();
                         break;
@@ -495,7 +528,7 @@ final class TabScreen extends Screen implements Ear.Listener {
         final Tuning t = tab.tuning;
         final int low = Menus.RANGE_MIDI[a.recordRange];
         final double a4 = a.a4;
-        a.flash("Разбираю заново…");
+        a.flash(Lang.t("Разбираю заново…", "Transcribing again…"));
         new Thread(new Runnable() {
             @Override public void run() {
                 final Tab r = Transcriber.transcribe(in, in.length, t, a4, low);
@@ -507,7 +540,7 @@ final class TabScreen extends Screen implements Ear.Listener {
                         key = 0;
                         pos = first();
                         store();
-                        a.flash("Готово, нот: " + r.notes.size());
+                        a.flash(Lang.t("Готово, нот: ", "Done, notes: ") + r.notes.size());
                     }
                 });
             }

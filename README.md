@@ -1,7 +1,7 @@
 # Apps for Rokid Glasses RV101
 
-Three separate apps for the Rokid Glasses RV101 (monochrome green display). Camera and
-Horizon have Russian and English text on the glasses (menu item «Язык / Language», Russian by
+Four separate apps for the Rokid Glasses RV101 (monochrome green display). Camera,
+Horizon and Guitar have Russian and English text on the glasses (menu item «Язык / Language», Russian by
 default); Navigation is in Russian only.
 
 | App | What it does | Installs on | Download |
@@ -9,9 +9,10 @@ default); Navigation is in Russian only.
 | 📷 [**Camera**](app/README.md) | photo and video with smooth zoom, controlled by the ring | glasses | [ZoomCamera.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/ZoomCamera.apk) |
 | ✈️ [**Horizon**](horizon/README.md) | artificial horizon from the glasses' own sensors | glasses | [Horizon.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Horizon.apk) |
 | 🧭 [**Navigation**](navglasses/README.md) (test version) | turns and a map from OsmAnd on the phone | glasses **and** phone | [Navigation-GLASSES.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-GLASSES.apk)<br>[Navigation-PHONE.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Navigation-PHONE.apk) |
+| 🎸 [**Guitar**](guitar/README.md) (test version) | tuner, chords, strumming, tabs, transcription by ear | glasses | [Guitar.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Guitar.apk) |
 
 The download links never change: they always give the newest published version.
-Now published: Camera 2.11.1, Horizon 1.8, Navigation 0.7.12 (phone app 0.6.12).
+Now published: Camera 2.11.1, Horizon 1.8, Navigation 0.7.12 (phone app 0.6.12), Guitar 0.2.
 
 ## 📷 Camera
 
@@ -50,6 +51,13 @@ This is a **test version**: it changes often.
 
 <br clear="right">
 
+## 🎸 Guitar
+
+Tuner for 19 tunings and custom ones, chord fingerings for the chosen tuning, strumming with a metronome,
+running tabs that wait for the right note, and transcription of a melody into a tab. This is a **test version**.
+
+**[Download and guide](guitar/README.md)**
+
 ## Installing
 
 **On the glasses.** In the Hi Rokid phone app: **Home → Tools → Glasses app management → Install new app** → pick the
@@ -64,6 +72,7 @@ installing from this source when asked.
 |---|---|
 | `app` | Camera |
 | `horizon` | Horizon |
+| `guitar` | Guitar |
 | `navglasses`, `navphone`, `navshared` | Navigation: glasses app, phone app, code used by both |
 | `downloads` | the published APKs |
 | `inputtest` | small test app that shows what the temple, button and ring send |

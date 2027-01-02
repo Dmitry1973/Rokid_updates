@@ -3,7 +3,7 @@ package kz.rokid.guitar;
 import java.util.Locale;
 
 /** Tuner for any tuning: finds the string by itself, or holds the one chosen with the wheel. */
-final class TunerScreen extends Screen {
+final class TunerScreen extends ControlScreen {
     private int hold = -1; // -1 = auto
     private int string = -1;
     private double cents;
@@ -71,13 +71,13 @@ final class TunerScreen extends Screen {
 
     @Override void draw(Ui u) {
         update();
-        u.title("Тюнер", a.tuning.name);
+        u.title(Lang.t("Тюнер", "Tuner"), a.tuning.title());
         boolean fresh = System.currentTimeMillis() - heardAt < 2500 && string >= 0 && hz > 0;
         if (string >= 0) {
             u.text(Tuning.noteName(a.tuning.midi[string]), 240, 180, 120, 2, Ui.CENTER);
-            u.text((6 - string) + "-я струна", 240, 218, 24, 1, Ui.CENTER);
+            u.text(Lang.t((6 - string) + "-я струна", "string " + (6 - string)), 240, 218, 24, 1, Ui.CENTER);
         } else {
-            u.text("Сыграйте струну", 240, 160, 34, 2, Ui.CENTER);
+            u.text(Lang.t("Сыграйте струну", "Play a string"), 240, 160, 34, 2, Ui.CENTER);
         }
         float y = 290;
         u.line(40, y, 440, y, 2, 0);
@@ -86,11 +86,11 @@ final class TunerScreen extends Screen {
             float x = 240 + (float) Math.max(-50, Math.min(50, cents)) * 4;
             boolean ok = Math.abs(cents) <= 4;
             u.dot(x, y, ok ? 17 : 13, 2);
-            String s = ok ? "ТОЧНО" : cents < 0 ? "Подтяните" : "Ослабьте";
+            String s = ok ? Lang.t("ТОЧНО", "IN TUNE") : cents < 0 ? Lang.t("Подтяните", "Tighten") : Lang.t("Ослабьте", "Loosen");
             u.text(s, 240, 358, 34, 2, Ui.CENTER);
-            String d = Math.abs(cents) >= 100 ? String.format(Locale.US, "%+.1f полутона", cents / 100)
-                    : String.format(Locale.US, "%+.0f центов", cents);
-            u.text(d + String.format(Locale.US, "  ·  %.1f Гц", hz), 240, 390, 21, 1, Ui.CENTER);
+            String d = Math.abs(cents) >= 100 ? String.format(Locale.US, Lang.t("%+.1f полутона", "%+.1f semitones"), cents / 100)
+                    : String.format(Locale.US, Lang.t("%+.0f центов", "%+.0f cents"), cents);
+            u.text(d + String.format(Locale.US, Lang.t("  ·  %.1f Гц", "  ·  %.1f Hz"), hz), 240, 390, 21, 1, Ui.CENTER);
         } else {
             a.earState(u, 358);
         }
@@ -102,7 +102,7 @@ final class TunerScreen extends Screen {
             if (done[i]) u.tick(x, 471, 18, 2);
             else u.text("" + (6 - i), x, 471, 18, 1, Ui.CENTER);
         }
-        u.hint(hold < 0 ? "колесо: струна · нажать: звук · меню: строй" : "струна закреплена · нажать: её звук");
+        bottom(u, hold < 0 ? Lang.t("колесо: струна · нажать: звук · меню: строй", "wheel: string · press: sound · menu: tuning") : Lang.t("струна закреплена · нажать: её звук", "string held · press: its sound"));
     }
 
     @Override void wheel(int dir) {
@@ -115,7 +115,10 @@ final class TunerScreen extends Screen {
     }
 
     @Override void ok() {
-        if (string < 0) return;
+        if (string < 0) {
+            a.flash(Lang.t("Сначала выберите струну", "Choose a string first"));
+            return;
+        }
         Player.Seq q = new Player.Seq();
         q.add(0, a.tuning.midi[string], 1);
         q.length = 2;
@@ -123,12 +126,25 @@ final class TunerScreen extends Screen {
         a.player.play(q, 0, 60, false);
     }
 
+    @Override String[] controls() {
+        return new String[] {Lang.t("Звук", "Sound"), Lang.t("Струна", "String"), Lang.t("Меню", "Menu")};
+    }
+
+    @Override boolean adjustable(int i) {
+        return i == 1;
+    }
+
+    @Override void run(int i) {
+        if (i == 0) ok();
+        else menu();
+    }
+
     @Override void menu() {
-        a.push(new MenuScreen(a, "Тюнер") {
+        a.push(new MenuScreen(a, Lang.t("Тюнер", "Tuner")) {
             @Override void build() {
-                add(0, "Строй", a.tuning.name);
-                add(1, "Эталон ля (A4)", Math.round(a.a4) + " Гц");
-                add(2, "Выйти из тюнера", "");
+                add(0, Lang.t("Строй", "Tuning"), a.tuning.title());
+                add(1, Lang.t("Эталон ля (A4)", "Reference A4"), Math.round(a.a4) + Lang.t(" Гц", " Hz"));
+                add(2, Lang.t("Выйти из тюнера", "Leave the tuner"), "");
             }
 
             @Override void pick(int id) {

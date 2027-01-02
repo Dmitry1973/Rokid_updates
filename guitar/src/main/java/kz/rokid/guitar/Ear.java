@@ -161,7 +161,7 @@ final class Ear {
     private void loop(int id) {
         AudioRecord r = open(id);
         if (r == null) {
-            if (id == session) error = "Микрофон не запустился";
+            if (id == session) error = Lang.t("Микрофон не запустился", "Microphone didn't start");
             return;
         }
         working = true;
@@ -182,7 +182,7 @@ final class Ear {
                 while (got < in.length && id == session) {
                     int n = r.read(in, got, in.length - got);
                     if (n <= 0) {
-                        if (id == session) error = "Микрофон отключился";
+                        if (id == session) error = Lang.t("Микрофон отключился", "Microphone stopped");
                         return;
                     }
                     got += n;
@@ -237,7 +237,7 @@ final class Ear {
             }
         } catch (RuntimeException e) {
             Log.w(TAG, e);
-            if (id == session) error = "Ошибка микрофона";
+            if (id == session) error = Lang.t("Ошибка микрофона", "Microphone error");
         } finally {
             close(r);
             if (id == session) working = false;

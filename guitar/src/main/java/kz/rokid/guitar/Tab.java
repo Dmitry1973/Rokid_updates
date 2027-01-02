@@ -274,7 +274,7 @@ final class Tab {
     String toAscii() {
         double unit = 0.25;
         if (recorded) unit = 0.12;
-        StringBuilder out = new StringBuilder(name + "\n" + tuning.name + ": " + tuning.letters() + "\n\n");
+        StringBuilder out = new StringBuilder(name + "\n" + tuning.title() + ": " + tuning.letters() + "\n\n");
         StringBuilder[] r = new StringBuilder[6];
         for (int k = 0; k < 6; k++) r[k] = new StringBuilder();
         double last = -1, t = 0;

@@ -20,10 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * "Гитара" for Rokid Glasses: tuner, chords, strumming, tabs and transcription by ear.
+ * "Guitar" for Rokid Glasses: tuner, chords, strumming, tabs and transcription by ear.
  *
  * Input as in the camera (docs/HANDOFF.md): wheel press or temple tap = action, right ring button =
- * menu, wheel turn or swipe = change, Back = back.
+ * menu, wheel turn or swipe = change, Back = back. The temple has only a tap and a swipe:
+ * there the controls are in the bottom row (ControlScreen), the menu among them.
  *
  * No lambdas on purpose: the project must also build with plain javac + dx.
  */
@@ -44,6 +45,7 @@ public class MainActivity extends Activity {
     private final List<Screen> stack = new ArrayList<Screen>();
     private GuitarView view;
     private MediaSession mediaSession;
+    boolean ringLast; // the last key came from the ring
     private boolean resumed, micAsked;
     private String flash;
     private long flashUntil;
@@ -53,6 +55,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences("guitar", MODE_PRIVATE);
+        Lang.english = prefs.getBoolean("english", false); // Russian by default
         tuning = Tuning.decode(prefs.getString("tuning", Tuning.STANDARD.encode()));
         a4 = prefs.getInt("a4", 440);
         lefty = prefs.getBoolean("lefty", false);
@@ -69,7 +72,8 @@ public class MainActivity extends Activity {
     void save() {
         ear.a4 = player.a4 = a4;
         prefs.edit().putString("tuning", tuning.encode()).putInt("a4", (int) Math.round(a4)).putBoolean("lefty", lefty)
-                .putBoolean("recordPlayback", recordPlayback).putInt("recordRange", recordRange).apply();
+                .putBoolean("recordPlayback", recordPlayback).putInt("recordRange", recordRange)
+                .putBoolean("english", Lang.english).apply();
     }
 
     // ---- screens ---------------------------------------------------------------------------
@@ -147,19 +151,19 @@ public class MainActivity extends Activity {
             micAsked = true;
             requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         } else {
-            ear.error = "Нет доступа к микрофону";
+            ear.error = Lang.t("Нет доступа к микрофону", "No microphone access");
         }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         // the screen's enter() runs in onResume and starts the microphone if it was allowed
-        if (r.length > 0 && r[0] != PackageManager.PERMISSION_GRANTED) ear.error = "Нет доступа к микрофону";
+        if (r.length > 0 && r[0] != PackageManager.PERMISSION_GRANTED) ear.error = Lang.t("Нет доступа к микрофону", "No microphone access");
     }
 
     /** One line about the microphone: an error, or its level. */
     void earState(Ui u, float y) {
         if (ear.error != null) u.text(ear.error, 240, y, 25, 2, Ui.CENTER);
-        else if (!ear.working) u.text("включаю микрофон…", 240, y, 22, 1, Ui.CENTER);
+        else if (!ear.working) u.text(Lang.t("включаю микрофон…", "starting the microphone…"), 240, y, 22, 1, Ui.CENTER);
         else u.level(ear.level, y - 6);
     }
 
@@ -216,11 +220,13 @@ public class MainActivity extends Activity {
         long now = SystemClock.elapsedRealtime();
         if (!resumed || now - lastPress < 350) return;
         lastPress = now;
-        top().ok();
+        if (ringLast) top().ok();
+        else top().templeTap();
         view.invalidate();
     }
 
     private void wheelPress() {
+        ringLast = true;
         handler.removeCallbacks(rightButton);
         enterOffUntil = SystemClock.elapsedRealtime() + 450; // PLAY_PAUSE brings an ENTER with it
         press();
@@ -231,7 +237,8 @@ public class MainActivity extends Activity {
         // one wheel click or swipe = two keys (RIGHT + DOWN): count it once
         if (now - lastTurn < 110) return;
         lastTurn = now;
-        top().wheel(dir);
+        if (ringLast) top().wheel(dir);
+        else top().templeTurn(dir);
         view.invalidate();
     }
 
@@ -240,6 +247,8 @@ public class MainActivity extends Activity {
             android.util.Log.i("GuitarKeys", code + (isRing(e) ? " ring" : ""));
         }
         boolean first = e.getRepeatCount() == 0;
+        // the ENTER right after PLAY_PAUSE belongs to the ring whatever its device says
+        if (code != KeyEvent.KEYCODE_NOTIFICATION && SystemClock.elapsedRealtime() >= enterOffUntil) ringLast = isRing(e) || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_DPAD_DOWN:

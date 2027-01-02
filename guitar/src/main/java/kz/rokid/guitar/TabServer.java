@@ -101,13 +101,13 @@ final class TabServer {
         }
         String[] r = request.split(" ");
         if (r.length < 2 || !r[1].equals("/" + code)) {
-            send(c, "404 Not Found", "<p>Проверьте адрес: в конце должен быть код с экрана очков.</p>");
+            send(c, "404 Not Found", Lang.t("<p>Проверьте адрес: в конце должен быть код с экрана очков.</p>", "<p>Check the address: it must end with the code shown on the glasses.</p>"));
             return;
         }
         String note = "";
         if (r[0].equals("POST")) {
             if (length <= 0 || length > MAX_BODY) {
-                note = "Слишком большой текст.";
+                note = Lang.t("Слишком большой текст.", "The text is too long.");
             } else {
                 byte[] b = new byte[length];
                 int got = 0;
@@ -142,11 +142,14 @@ final class TabServer {
     private String page(String note) {
         StringBuilder sb = new StringBuilder();
         if (note.length() > 0) sb.append("<p class=note>").append(esc(note)).append("</p>");
-        sb.append("<form method=post><label>Название<input name=name maxlength=60></label>")
-                .append("<label>Таб текстом, по 6 строк<textarea name=text rows=14 spellcheck=false ")
-                .append("placeholder='e|--0--2--3--|'></textarea></label><button>Отправить на очки</button></form>");
+        sb.append("<form method=post><label>").append(Lang.t("Название", "Name"))
+                .append("<input name=name maxlength=60></label>")
+                .append("<label>").append(Lang.t("Таб текстом, по 6 строк", "Tab as text, 6 lines at a time"))
+                .append("<textarea name=text rows=14 spellcheck=false ")
+                .append("placeholder='e|--0--2--3--|'></textarea></label><button>")
+                .append(Lang.t("Отправить на очки", "Send to the glasses")).append("</button></form>");
         List<Store.Entry> l = store.list();
-        sb.append("<h2>Табы на очках</h2>");
+        sb.append("<h2>").append(Lang.t("Табы на очках", "Tabs on the glasses")).append("</h2>");
         for (Store.Entry e : l) {
             Tab t = store.load(e);
             if (t != null) sb.append("<details><summary>").append(esc(e.title)).append("</summary><pre>")
@@ -160,12 +163,12 @@ final class TabServer {
     }
 
     private static void send(Socket c, String status, String body) throws IOException {
-        byte[] b = ("<!DOCTYPE html><html lang=ru><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                + "<title>Гитара: табы</title><style>body{font:17px sans-serif;max-width:44em;margin:1em auto;padding:0 1em;"
+        byte[] b = ("<!DOCTYPE html><html lang=" + Lang.t("ru", "en") + "><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                + "<title>Guitar: " + Lang.t("табы", "tabs") + "</title><style>body{font:17px sans-serif;max-width:44em;margin:1em auto;padding:0 1em;"
                 + "background:#101410;color:#dfe8df}label{display:block;margin:1em 0}input,textarea{display:block;width:100%;"
                 + "box-sizing:border-box;margin-top:.3em;font:16px monospace;background:#1b221b;color:inherit;border:1px solid #567;"
                 + "padding:.5em}button{font:inherit;padding:.7em 1.2em}pre{overflow-x:auto;font-size:13px}summary{padding:.5em 0}"
-                + ".note{border:1px solid #6c6;padding:.7em}</style><h1>Гитара на очках</h1>" + body).getBytes("UTF-8");
+                + ".note{border:1px solid #6c6;padding:.7em}</style><h1>" + Lang.t("Guitar на очках", "Guitar on the glasses") + "</h1>" + body).getBytes("UTF-8");
         String h = "HTTP/1.1 " + status + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length
                 + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
         c.getOutputStream().write(h.getBytes("UTF-8"));

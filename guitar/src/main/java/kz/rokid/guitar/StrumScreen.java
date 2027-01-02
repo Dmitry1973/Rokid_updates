@@ -3,14 +3,13 @@ package kz.rokid.guitar;
 import java.util.List;
 
 /** Chord changes with a strumming or picking pattern and a metronome. */
-final class StrumScreen extends Screen {
+final class StrumScreen extends ControlScreen {
     // root:type pairs, one bar each
     private static final int[][] PROG = {
             {4, 1, 9, 1}, {9, 1, 2, 1, 4, 0, 9, 1}, {7, 0, 4, 1, 0, 0, 2, 0}, {9, 1, 5, 0, 0, 0, 7, 0},
             {0, 0, 9, 1, 5, 0, 7, 0}, {2, 0, 9, 0, 11, 1, 7, 0}, {4, 1, 0, 0, 7, 0, 2, 0}, {9, 1, 7, 0, 5, 0, 4, 0},
             {4, 5, 7, 5, 9, 5, 7, 5},
             {9, 2, 9, 2, 9, 2, 9, 2, 2, 2, 2, 2, 9, 2, 9, 2, 4, 2, 2, 2, 9, 2, 4, 2}};
-    private static final String[] PATTERN_NAME = {"Бой вниз", "Восьмёрка", "Шестёрка", "Восьмые вниз", "Перебор"};
     /** Eight eighths: D down, U up, B bass string, 1-3 string, '.' pause. */
     private static final String[] PATTERN = {"D.D.D.D.", "D.DUDUDU", "D.DU.UDU", "DDDDDDDD", "B3231323"};
 
@@ -63,10 +62,20 @@ final class StrumScreen extends Screen {
         good = bars = 0;
     }
 
+    private String patternName() {
+        switch (pattern) {
+            case 0: return Lang.t("Бой вниз", "Down strums");
+            case 1: return Lang.t("Восьмёрка", "Pattern of 8");
+            case 2: return Lang.t("Шестёрка", "Pattern of 6");
+            case 3: return Lang.t("Восьмые вниз", "Down eighths");
+            default: return Lang.t("Перебор", "Picking");
+        }
+    }
+
     private String progName() {
         StringBuilder sb = new StringBuilder();
         int n = PROG[prog].length / 2;
-        if (n > 8) return "Блюз 12 тактов, " + Tuning.NOTE[(9 + key) % 12];
+        if (n > 8) return Lang.t("Блюз 12 тактов, ", "12-bar blues, ") + Tuning.NOTE[(9 + key) % 12];
         for (int i = 0; i < n; i++) {
             sb.append(i > 0 ? " " : "").append(Chord.name((PROG[prog][2 * i] + key) % 12, PROG[prog][2 * i + 1]));
         }
@@ -143,17 +152,17 @@ final class StrumScreen extends Screen {
             if (beat - bar * 4 > 1.5 && a.ear.chromaLevel > 0.15
                     && Chord.heard(a.ear.chromaNow(), chordRoot[cur], chordType[cur])) heardInBar = true;
         }
-        u.title(progName(), bpm + " уд/мин");
+        u.title(progName(), bpm + Lang.t(" уд/мин", " bpm"));
         u.text(Chord.name(chordRoot[cur], chordType[cur]), 145, 112, 50, 2, Ui.CENTER, 230);
         if (shape[cur] != null) u.chord(shape[cur], a.tuning, 50, 150, 190, 205, a.lefty, true);
-        u.text("дальше", 375, 92, 19, 1, Ui.CENTER);
+        u.text(Lang.t("дальше", "next"), 375, 92, 19, 1, Ui.CENTER);
         u.text(Chord.name(chordRoot[next], chordType[next]), 375, 130, 34, 1, Ui.CENTER, 160);
         if (shape[next] != null) u.chord(shape[next], a.tuning, 315, 164, 120, 130, a.lefty, false);
         if (heardInBar) u.tick(285, 112, 40, 2);
         if (on && beat < 0) {
             u.text("" + (int) Math.ceil(-beat), 375, 372, 60, 2, Ui.CENTER);
         } else if (!guitar && bars > 0) {
-            u.text("чисто " + good + " из " + bars, 375, 350, 22, 1, Ui.CENTER);
+            u.text(Lang.t("чисто " + good + " из " + bars, "clean " + good + " of " + bars), 375, 350, 22, 1, Ui.CENTER);
         }
         int slot = on && beat >= 0 ? (int) Math.floor((beat - bar * 4) * 2) : -1;
         String p = PATTERN[pattern];
@@ -168,20 +177,34 @@ final class StrumScreen extends Screen {
                 int s = shape[cur] == null ? -1 : string(shape[cur], c);
                 u.text(s < 0 ? "–" : "" + (6 - s), x, 444, 34, now ? 2 : 1, Ui.CENTER);
             }
-            u.text(i % 2 == 0 ? "" + (i / 2 + 1) : "и", x, 477, 17, now ? 2 : 1, Ui.CENTER);
+            u.text(i % 2 == 0 ? "" + (i / 2 + 1) : Lang.t("и", "&"), x, 477, 17, now ? 2 : 1, Ui.CENTER);
         }
-        u.hint("нажать: " + (on ? "стоп" : "старт") + " · колесо: темп · меню: аккорды, бой");
+        bottom(u, Lang.t("нажать: ", "press: ") + (on ? Lang.t("стоп", "stop") : Lang.t("старт", "start")) + Lang.t(" · колесо: темп · меню: аккорды, бой", " · wheel: tempo · menu: chords, strum"));
+    }
+
+    @Override String[] controls() {
+        return new String[] {a.player.playing() ? Lang.t("Стоп", "Stop") : Lang.t("Старт", "Start"), Lang.t("Темп", "Tempo"),
+                Lang.t("Меню", "Menu")};
+    }
+
+    @Override boolean adjustable(int i) {
+        return i == 1;
+    }
+
+    @Override void run(int i) {
+        if (i == 0) ok();
+        else menu();
     }
 
     @Override void menu() {
-        a.push(new MenuScreen(a, "Бой и смена") {
+        a.push(new MenuScreen(a, Lang.t("Бой и смена", "Strumming")) {
             @Override void build() {
-                add(0, "Аккорды", progName());
-                add(1, "Рисунок", PATTERN_NAME[pattern]);
-                add(2, "Тональность", key == 0 ? "исходная" : "+" + key + " полутон.");
-                add(3, "Звук гитары", guitar ? "да" : "нет, слушать меня");
-                add(4, "Строй", a.tuning.name);
-                add(5, "Выйти", "");
+                add(0, Lang.t("Аккорды", "Chords"), progName());
+                add(1, Lang.t("Рисунок", "Pattern"), patternName());
+                add(2, Lang.t("Тональность", "Key"), key == 0 ? Lang.t("исходная", "original") : "+" + key + Lang.t(" полутон.", " semit."));
+                add(3, Lang.t("Звук гитары", "Guitar sound"), guitar ? Lang.t("да", "yes") : Lang.t("нет, слушать меня", "no, listen to me"));
+                add(4, Lang.t("Строй", "Tuning"), a.tuning.title());
+                add(5, Lang.t("Выйти", "Leave"), "");
             }
 
             @Override void pick(int id) {

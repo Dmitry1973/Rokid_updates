@@ -7,7 +7,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /** Records a phrase, then turns it into a tab. */
-final class RecordScreen extends Screen implements Ear.Listener {
+final class RecordScreen extends ControlScreen implements Ear.Listener {
     private boolean recording, busy, gone;
     private final StringBuilder heard = new StringBuilder();
 
@@ -45,7 +45,7 @@ final class RecordScreen extends Screen implements Ear.Listener {
             return;
         }
         if (a.recordPlayback && !a.ear.hasPlayback()) {
-            a.flash("Звук очков недоступен, берите микрофон");
+            a.flash(Lang.t("Звук очков недоступен, берите микрофон", "No glasses audio, use the microphone"));
             return;
         }
         heard.setLength(0);
@@ -57,7 +57,7 @@ final class RecordScreen extends Screen implements Ear.Listener {
         final short[] pcm = a.ear.stopRecording();
         recording = false;
         if (pcm.length < Dsp.RATE / 2) {
-            a.flash("Слишком коротко");
+            a.flash(Lang.t("Слишком коротко", "Too short"));
             return;
         }
         busy = true;
@@ -68,7 +68,7 @@ final class RecordScreen extends Screen implements Ear.Listener {
         new Thread(new Runnable() {
             @Override public void run() {
                 final Tab tab = Transcriber.transcribe(pcm, pcm.length, t, a4, lowest);
-                tab.name = "Снято " + new SimpleDateFormat("dd.MM HH:mm", Locale.US).format(new Date());
+                tab.name = Lang.t("Снято ", "Recorded ") + new SimpleDateFormat("dd.MM HH:mm", Locale.US).format(new Date());
                 File f = null;
                 try {
                     // also kept without notes: the recording itself can be slowed down and looped
@@ -82,8 +82,8 @@ final class RecordScreen extends Screen implements Ear.Listener {
                     @Override public void run() {
                         busy = false;
                         if (gone) return;
-                        if (file == null) a.flash("Не сохранилось: нет места?");
-                        else if (tab.notes.isEmpty()) a.flash("Нот не нашёл, но запись есть");
+                        if (file == null) a.flash(Lang.t("Не сохранилось: нет места?", "Not saved: out of space?"));
+                        else if (tab.notes.isEmpty()) a.flash(Lang.t("Нот не нашёл, но запись есть", "No notes found, recording kept"));
                         TabScreen s = new TabScreen(a, tab, file);
                         s.setPcm(pcm);
                         a.replace(s);
@@ -93,6 +93,19 @@ final class RecordScreen extends Screen implements Ear.Listener {
         }, "transcribe").start();
     }
 
+    @Override String[] controls() {
+        return new String[] {recording ? Lang.t("Стоп", "Stop") : Lang.t("Запись", "Record"), Lang.t("Выйти", "Leave")};
+    }
+
+    @Override boolean adjustable(int i) {
+        return false;
+    }
+
+    @Override void run(int i) {
+        if (i == 0) ok();
+        else a.pop();
+    }
+
     @Override void menu() {
         if (recording) ok();
         else a.pop();
@@ -100,9 +113,9 @@ final class RecordScreen extends Screen implements Ear.Listener {
 
     @Override void draw(Ui u) {
         if (recording && a.ear.recordingFull()) finish();
-        u.title("Снять мелодию", a.recordPlayback ? "звук в очках" : "микрофон");
+        u.title(Lang.t("Снять мелодию", "Transcribe"), a.recordPlayback ? Lang.t("звук в очках", "glasses audio") : Lang.t("микрофон", "microphone"));
         if (busy) {
-            u.text("Разбираю на ноты…", 240, 230, 34, 2, Ui.CENTER);
+            u.text(Lang.t("Разбираю на ноты…", "Working out the notes…"), 240, 230, 34, 2, Ui.CENTER);
             return;
         }
         if (recording) {
@@ -111,13 +124,13 @@ final class RecordScreen extends Screen implements Ear.Listener {
             u.text(String.format(Locale.US, "%d:%04.1f", (int) s / 60, s % 60), 165, 168, 54, 2, Ui.LEFT);
             u.text(heard.toString(), 240, 290, 32, 2, Ui.CENTER);
             u.level(a.ear.level, 340);
-            u.hint("нажать: стоп и разобрать");
+            bottom(u, Lang.t("нажать: стоп и разобрать", "press: stop and transcribe"));
             return;
         }
-        u.text("Нажмите и играйте", 240, 160, 36, 2, Ui.CENTER);
-        u.text(a.recordPlayback ? "Включите музыку на телефоне," : "Сыграйте сами или поднесите", 240, 230, 23, 1, Ui.CENTER);
-        u.text(a.recordPlayback ? "звук должен идти через очки" : "очки к колонке", 240, 260, 23, 1, Ui.CENTER);
+        u.text(Lang.t("Нажмите и играйте", "Press and play"), 240, 160, 36, 2, Ui.CENTER);
+        u.text(a.recordPlayback ? Lang.t("Включите музыку на телефоне,", "Play music on the phone,") : Lang.t("Сыграйте сами или поднесите", "Play it yourself or bring"), 240, 230, 23, 1, Ui.CENTER);
+        u.text(a.recordPlayback ? Lang.t("звук должен идти через очки", "with sound through the glasses") : Lang.t("очки к колонке", "the glasses to a speaker"), 240, 260, 23, 1, Ui.CENTER);
         a.earState(u, 340);
-        u.hint("нажать: запись · назад: выйти");
+        bottom(u, Lang.t("нажать: запись · назад: выйти", "press: record · back: leave"));
     }
 }
