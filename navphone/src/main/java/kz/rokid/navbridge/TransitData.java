@@ -288,7 +288,7 @@ final class TransitData {
                 .format(new java.util.Date(ok.lastModified())) : "";
         if (bundled == null) return Lang.t("Линии Баку: проверяю встроенные данные…", "Baku lines: checking built-in data…");
         if (bundled.isEmpty()) return Lang.t("Встроенные линии Баку не прочитались. Остались только скачанные", "Built-in Baku lines unreadable. Only downloaded ones remain");
-        return Lang.t("Линии Баку встроены: ", "Built-in Baku lines: ") + bundled.size() + Lang.t(" (данные OSM от ", " (OSM data of ") + BUNDLED_DATE + upd + "). © участники OpenStreetMap, ODbL";
+        return Lang.t("Линии Баку встроены: ", "Built-in Baku lines: ") + bundled.size() + Lang.t(" (данные OSM от ", " (OSM data of ") + BUNDLED_DATE + upd + Lang.t("). © участники OpenStreetMap, ODbL", "). © OpenStreetMap contributors, ODbL");
     }
 
     static File dir(Context c) {

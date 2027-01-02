@@ -141,19 +141,6 @@ final class NavView extends View {
             }
         }
         if ((voice == null || !voice.isOpen()) && !menu) drawBattery(c, now);
-        if (note != null && now - noteAt < 5000 && !menu && (voice == null || !voice.isOpen())) {
-            java.util.List<String> nl = breakLines(note, 22, 448, normal);
-            float ny = 84;
-            Paint nb = new Paint();
-            nb.setColor(Color.BLACK); // over whatever the screen shows there («Маршрута нет»)
-            c.drawRect(0, ny - 24, 480, ny - 24 + nl.size() * 28 + 8, nb);
-            text.setColor(GREEN);
-            for (String l : nl) {
-                c.drawText(l, 16, ny, text);
-                ny += 28;
-            }
-            postInvalidateDelayed(1000);
-        }
         if (voice != null && voice.isOpen()) {
             drawVoice(c);
         } else if (menu) {
@@ -197,8 +184,6 @@ final class NavView extends View {
                     line(c, Lang.t("«Мост навигации» → «Моя позиция»", "«Мост навигации» → «My location»"), 148, 22, DIM, false);
                 } else if ("wait".equals(osm)) {
                     big(c, Lang.t("Жду OsmAnd…", "Waiting for OsmAnd…"), 84);
-                } else if (note != null && now - noteAt < 5000) {
-                    // a note («маршрут сброшен») is up: one or the other, never both
                 } else {
                     big(c, Lang.t("Маршрута нет", "No route"), 100);
                     line(c, Lang.t("Постройте маршрут в OsmAnd", "Plan a route in OsmAnd"), 130, 22, DIM, false);
@@ -208,6 +193,22 @@ final class NavView extends View {
             } else {
                 drawGuidance(c, modeName, stale);
             }
+        }
+        if (note != null && now - noteAt < 5000 && !menu && (voice == null || !voice.isOpen())) {
+            // at the top of the map window, under the arrow, distance and texts (it lay over them)
+            text.setTypeface(normal);
+            text.setTextSize(22);
+            java.util.List<String> nl = breakLines(note, 22, 448, normal);
+            float ny = MAP_TOP + 30;
+            Paint nb = new Paint();
+            nb.setColor(Color.BLACK);
+            c.drawRect(0, ny - 26, 480, ny - 26 + nl.size() * 28 + 10, nb);
+            text.setColor(GREEN);
+            for (String l : nl) {
+                c.drawText(l, 16, ny, text);
+                ny += 28;
+            }
+            postInvalidateDelayed(1000);
         }
         c.restore();
         // keep the clock-based fields (stale marker) fresh
@@ -401,7 +402,7 @@ final class NavView extends View {
             // the line, start and finish at once; the main roads join when they arrive
             renderer.startLabel = Lang.t("старт", "start");
             renderer.drawOverview(c, store, previewLat, previewLon, MAP_TOP, -1);
-            renderer.startLabel = Lang.t("я", "me");
+            renderer.startLabel = null;
             return store.overview != null;
         }
         kz.rokid.navshared.PreviewStages.Stage st = previewStages.get(Math.min(k, previewStages.size()) - 1);
@@ -444,7 +445,7 @@ final class NavView extends View {
         renderer.startLabel = Lang.t("здесь", "here");
         renderer.draw(c, store, MapRenderer.VIEW_TOP, st.lat, st.lon, st.heading, mode == MODE_DRIVE, MAP_TOP, true, houseNumbers,
                 mode == MODE_DRIVE ? zoomDrive : zoomWalk, false, 0, kz.rokid.navshared.HeadingFusion.SRC_COURSE);
-        renderer.startLabel = Lang.t("я", "me");
+        renderer.startLabel = null;
         renderer.scaleOverride = 0;
         renderer.stopPts = new double[0];
         renderer.stopNames = new String[0];
@@ -739,6 +740,7 @@ final class NavView extends View {
                 : Lang.t("листать — выбор · нажать — да · назад — отмена", "scroll — choose · press — yes · back — cancel");
         if (voiceOverflow > 0 || start > 0) hint = (voiceOverflow > 0 ? Lang.t("▼ листать — дальше · ", "▼ scroll — more · ") : Lang.t("▲ листать — назад · ", "▲ scroll — back · "))
                 + (voice.items.isEmpty() ? Lang.t("нажать — закрыть", "press — close") : Lang.t("нажать — да", "press — yes"));
+        for (int sz = 20; sz > 14 && text.measureText(hint) > 440; sz--) text.setTextSize(sz - 1); // never cut at the right
         c.drawText(hint, 16, Math.min(y + 14, kz.rokid.navshared.MapLayout.WINDOW_BOTTOM - 6), text);
     }
 

@@ -107,21 +107,18 @@ public final class HeadingFusion {
 
     /** The compass counts only after it held still this long (a phone just put down swings). */
     static final long COMPASS_SETTLE_MS = 3000;
-    /** A settled compass this far from the one that aligned, head unmoved: the first was wrong. */
-    static final double COMPASS_REALIGN_DEG = 45;
 
     private int compassRef = -1;
     private long compassSince;
     private double compassYaw = Double.NaN;
-    private int alignedAz = -1;
-    private double alignedYaw = Double.NaN;
 
     /**
      * Phone compass while its screen is on (held in the hand, roughly where the head looks).
      * Aligns the head yaw when there is no recent GPS alignment, so the map turns with the head
      * also before walking. Only a settled reading counts: within ±12° for 3 s with the head still.
-     * A later settled reading far from the aligning one, with the head where it was then, means
-     * the first was wrong (01-02: az 89, then 239…316 on a table) and re-aligns.
+     * No automatic re-align after that (01-02: picking the phone up from the table and holding it
+     * 6 s turned the map 129° with the glasses lying still): a wrong first alignment is fixed by
+     * the menu item or by the GPS course once walking is proven.
      */
     public void onPhoneCompass(int azimuth, long now) {
         if (azimuth < 0 || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > STEADY_RATE) {
@@ -139,19 +136,13 @@ public final class HeadingFusion {
         // only give the first alignment (or one asked for in the menu), never pull it continuously:
         // that dragged the map back to the phone direction after each head turn.
         boolean first = Double.isNaN(offset) || compassWanted;
-        boolean wrongFirst = !first && !offsetFromGps && alignedAz >= 0
-                && Math.abs(wrap(azimuth - alignedAz)) > COMPASS_REALIGN_DEG
-                && !Double.isNaN(alignedYaw) && Math.abs(wrap(yaw - alignedYaw)) < 15
-                && now - compassSince >= 2 * COMPASS_SETTLE_MS;
-        if (!first && !wrongFirst) return;
+        if (!first) return;
         if (!compassWanted && offsetFromGps) return;
         compassWanted = false;
         offset = wrap(azimuth - yaw);
         offsetAt = now;
         offsetFromGps = false;
-        alignedAz = azimuth;
-        alignedYaw = yaw;
-        event = (wrongFirst ? "realign compass az=" : "align compass az=") + azimuth
+        event = "align compass az=" + azimuth
                 + " settled=" + (now - compassSince) + "ms offset=" + Math.round(offset);
     }
 

@@ -86,7 +86,8 @@ final class MapRenderer {
     /** Lowest visible row of the map in layout pixels (set by the view from its real height). */
     float viewBottom = 640;
     /** Overview label of the start point: «я», or «старт» in a preview of a far start. */
-    String startLabel = Lang.t("я", "me");
+    /** Label at the start point; null = the own position ("я"/"me" in the current language). */
+    String startLabel;
     /** Preview: px per metre chosen by the view (0 = the zoom setting). */
     /** A preview stage draws its own cell, not the one around him. */
     MapStore.Region regionOverride;
@@ -638,6 +639,7 @@ final class MapRenderer {
         drawFlag(c, fx, fy);
         text.setColor(GREEN);
         text.setTextSize(19);
+        String startLabel = this.startLabel != null ? this.startLabel : Lang.t("я", "me");
         float sw = text.measureText(startLabel);
         float sx = mx + 12 + sw > 474 ? mx - 12 - sw : mx + 12; // never cut at the right edge
         c.drawText(startLabel, Math.max(6, sx), Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
@@ -662,7 +664,7 @@ final class MapRenderer {
         c.drawText(Lang.t("цель", "goal"), lx, ly, text);
         text.setColor(LABEL);
         text.setTextSize(20);
-        if (!startLabel.equals(Lang.t("старт", "start"))) { // the preview says it in its own header
+        if (!Lang.t("старт", "start").equals(startLabel)) { // the preview says it in its own header
             String head = Lang.t("весь маршрут", "whole route") + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + Lang.t(" · север вверху", " · north up");
             c.drawRect(10, top + 6, 22 + text.measureText(head), top + 33, bg); // never over the roads
             c.drawText(head, 16, top + 26, text);

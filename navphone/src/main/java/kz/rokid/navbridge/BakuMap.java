@@ -30,6 +30,11 @@ final class BakuMap {
 
     static final String AREA_ID = "baku-osm";
     static final String NAME = "Баку (весь город)";
+
+    /** The built-in area's name on the screen (the stored name stays Russian). */
+    static String shownName() {
+        return Lang.t(NAME, "Baku (whole city)");
+    }
     static final String DATE = "27.12.2026";
     static String credit() {
         return Lang.t("встроена, данные OSM от ", "built in, OSM data of ") + DATE + Lang.t(", © участники OpenStreetMap, ODbL", ", © OpenStreetMap contributors, ODbL");

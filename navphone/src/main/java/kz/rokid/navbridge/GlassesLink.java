@@ -70,6 +70,9 @@ final class GlassesLink {
     }
 
     /** Sends one message; returns false if not connected. Safe from any thread. */
+    /** Name of the glasses on the current connection (for the status text); null if unknown. */
+    volatile String connectedName;
+
     boolean send(NavMessage m) {
         OutputStream o = out;
         if (o == null) return false;
@@ -110,6 +113,7 @@ final class GlassesLink {
             name = null;
         }
         clientName = name;
+        connectedName = name;
         try {
             out = s.getOutputStream();
             listener.onGlassesState(true, Lang.t("подключены", "connected") + (name != null ? " (" + name + ")" : ""));

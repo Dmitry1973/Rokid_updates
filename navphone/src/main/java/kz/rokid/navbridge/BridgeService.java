@@ -64,6 +64,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** Snapshot for the status screen; written on the main thread. */
     static volatile String statusOsmAnd = "—";
+    /** OsmAnd link works (the screen's check mark; not read from the text, which has a language). */
+    static volatile boolean osmandOk;
     static volatile String statusGlasses = "—";
     static volatile String statusGuidance = "—";
     /** OsmAnd data channels for the status screen. */
@@ -1462,6 +1464,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     @Override
     public void onOsmAndState(String state) {
         guidance.setOsmAndState(state);
+        osmandOk = OsmAndLink.STATE_OK.equals(state);
         if (OsmAndLink.STATE_OK.equals(state)) statusOsmAnd = Lang.t("подключён (", "connected (") + osmand.packageName() + ")";
         else if (OsmAndLink.STATE_NONE.equals(state)) statusOsmAnd = Lang.t("не найден, установите OsmAnd+", "not found, install OsmAnd+");
         else if (OsmAndLink.STATE_OFF.equals(state)) {
@@ -1482,6 +1485,19 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 Lang.english = en;
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("english", en).apply();
                 android.util.Log.i("NavRoute", "language from the glasses: " + (en ? "English" : "Russian"));
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() { // texts made before the switch, in the new language
+                        onOsmAndState(osmand.state());
+                        if (glassesConnected) {
+                            String n = glasses.connectedName;
+                            statusGlasses = Lang.t("подключены", "connected") + (n != null ? " (" + n + ")" : "");
+                        }
+                        statusMap = Lang.t("карта обновится", "map will refresh");
+                        statusGuidance = "—";
+                        updateNotification();
+                    }
+                });
             }
         }
         if (NavMessage.TYPE_ASR_START.equals(type) || NavMessage.TYPE_ASR_DATA.equals(type)
@@ -2795,7 +2811,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void updateNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID, buildNotification("Очки: " + (glassesConnected ? Lang.t("подключены", "connected") : Lang.t("нет связи", "no link"))
+            nm.notify(NOTIFICATION_ID, buildNotification(Lang.t("Очки: ", "Glasses: ") + (glassesConnected ? Lang.t("подключены", "connected") : Lang.t("нет связи", "no link"))
                     + " · OsmAnd: " + (OsmAndLink.STATE_OK.equals(osmand.state()) ? Lang.t("подключён", "connected") : Lang.t("нет", "no"))));
         }
     }

@@ -59,9 +59,15 @@ public class MainActivity extends Activity {
     private long areaListAt;
     private EditText query;
 
+    private boolean shownEnglish;
+
     private final Runnable refresh = new Runnable() {
         @Override
         public void run() {
+            if (Lang.english != shownEnglish) { // switched on the glasses while this screen is open
+                recreate();
+                return;
+            }
             renderStatus();
             renderTransit();
             handler.postDelayed(this, 1000);
@@ -72,7 +78,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // the language is chosen on the glasses; the bridge keeps the last one
-        Lang.english = getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).getBoolean("english", false);
+        if (!BridgeService.running) Lang.english = getSharedPreferences(BridgeService.PREFS, MODE_PRIVATE).getBoolean("english", false);
+        shownEnglish = Lang.english;
+        setTitle(Lang.t("Мост навигации", "Navigation bridge"));
         int pad = dp(16);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -399,7 +407,7 @@ public class MainActivity extends Activity {
             t.setTextSize(15);
             String date = new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.ROOT).format(new java.util.Date(a.created));
             boolean builtin = BakuMap.AREA_ID.equals(a.id);
-            t.setText(a.name + (builtin ? "" : Lang.t(" — радиус ", " — radius ") + a.radiusKm + Lang.t(" км", " km")) + ", " + have + Lang.t(" из ", " of ") + a.tiles.size() + Lang.t(" км², ", " km², ")
+            t.setText((builtin ? BakuMap.shownName() : a.name) + (builtin ? "" : Lang.t(" — радиус ", " — radius ") + a.radiusKm + Lang.t(" км", " km")) + ", " + have + Lang.t(" из ", " of ") + a.tiles.size() + Lang.t(" км², ", " km², ")
                     + String.format(Locale.US, "%.1f", bytes / 1048576.0) + Lang.t(" МБ, ", " MB, ")
                     + (builtin ? BakuMap.credit() : date)
                     + (a.complete ? "" : builtin ? Lang.t(" (распаковывается)", " (unpacking)") : Lang.t(" (не докачан)", " (incomplete)")));
@@ -428,7 +436,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onClick(View v) {
                     new AlertDialog.Builder(MainActivity.this)
-                            .setMessage(Lang.t("Удалить офлайн-карту «", "Delete the offline map «") + a.name + "»?")
+                            .setMessage(Lang.t("Удалить офлайн-карту «", "Delete the offline map «") + (builtin ? BakuMap.shownName() : a.name) + "»?")
                             .setPositiveButton(Lang.t("Удалить", "Delete"), new DialogInterface.OnClickListener() {
                                 @Override
                                 public void onClick(DialogInterface d, int w) {
@@ -479,10 +487,10 @@ public class MainActivity extends Activity {
         overlay.setVisibility(canOverlay ? View.GONE : View.VISIBLE);
         if (BridgeService.running) {
             check(sb, BridgeService.glassesConnected, Lang.t("Очки: ", "Glasses: ") + BridgeService.statusGlasses);
-            boolean osmOk = BridgeService.statusOsmAnd.startsWith(Lang.t("подключён", "connected"));
+            boolean osmOk = BridgeService.osmandOk;
             check(sb, osmOk, "OsmAnd: " + BridgeService.statusOsmAnd);
             if (osmOk) {
-                boolean dataOk = !BridgeService.statusOsmAndData.contains(Lang.t("НЕТ ДОСТУПА", "NO ACCESS"));
+                boolean dataOk = !(BridgeService.statusOsmAndData.contains("НЕТ ДОСТУПА") || BridgeService.statusOsmAndData.contains("NO ACCESS"));
                 check(sb, dataOk, BridgeService.statusOsmAndData);
             }
             sb.append(Lang.t("\nПодсказка: ", "\nGuidance: ")).append(BridgeService.statusGuidance);

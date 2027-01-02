@@ -379,11 +379,16 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 e.putInt("modeSetting", modeSetting);
                 e.putBoolean("modeByMenu", modeSetting != MODE_SET_AUTO); // his own choice: kept
                 view.modeAuto = modeSetting == MODE_SET_AUTO;
-                // a fixed mode chosen here rebuilds a running route with that profile
-                if (modeSetting == MODE_SET_WALK) applyMode(NavView.MODE_WALK, false, true);
-                else if (modeSetting == MODE_SET_BIKE) applyMode(NavView.MODE_WALK, true, true);
-                else if (modeSetting == MODE_SET_DRIVE) applyMode(NavView.MODE_DRIVE, false, true);
-                else if (NavKeys.isTravelProfile(view.osmProfile)) applyOsm(false);
+                // browsing through the steps changes nothing yet (each step used to rebuild the
+                // route, and car stuck after coming back to «как в OsmAnd»): the choice is applied
+                // 2.5 s after the last press
+                final int gen = ++modeApplyGen;
+                view.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (gen == modeApplyGen) applyModeSetting();
+                    }
+                }, 2500);
                 break;
             case ITEM_SHARED:
                 e.putBoolean("sharedRoute", !sharedRoute());
@@ -505,6 +510,16 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         boolean bike = NavKeys.PROFILE_BIKE.equals(profile);
         // only this route's layout: the setting itself (menu) stays as he chose it
         applyMode(drive ? NavView.MODE_DRIVE : NavView.MODE_WALK, bike, false);
+    }
+
+    private int modeApplyGen;
+
+    /** The «Режим» menu choice, once he stopped browsing: a fixed mode rebuilds a running route. */
+    private void applyModeSetting() {
+        if (modeSetting == MODE_SET_WALK) applyMode(NavView.MODE_WALK, false, true);
+        else if (modeSetting == MODE_SET_BIKE) applyMode(NavView.MODE_WALK, true, true);
+        else if (modeSetting == MODE_SET_DRIVE) applyMode(NavView.MODE_DRIVE, false, true);
+        else if (NavKeys.isTravelProfile(view.osmProfile)) applyOsm(true); // back to OsmAnd's own
     }
 
     private void applyOsm(boolean changed) {

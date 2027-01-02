@@ -3,6 +3,21 @@
 Glasses app «Навигация» (kz.rokid.nav) and phone bridge «Мост навигации» (kz.rokid.navbridge).
 Newest first. Entries up to glasses 0.7.18 / bridge 0.6.19 are in the root [CHANGELOG.md](../CHANGELOG.md).
 
+## Navigation 0.7.23 + Nav bridge 0.6.25 (2027-01-02)
+- Heading: no automatic compass re-align any more. Picking the phone up from the table and holding
+  it 6 s turned the map by 129° while the glasses lay still. After the first alignment only
+  «Выровнять по телефону» or the GPS course in proven walking changes it.
+- Menu «Режим»: browsing through the steps no longer rebuilds the route at each step; the choice
+  is applied 2.5 s after the last press, and «как в OsmAnd» goes back to OsmAnd's own mode.
+- Short hints (e.g. after «Выровнять по телефону») now sit at the top of the map window instead of
+  over the arrow and the distance.
+- Place list: the bottom hint shrinks to fit instead of being cut at the right edge.
+- The own-position label («я» / «me») follows a language switch at once.
+- Bridge: the OsmAnd check mark no longer depends on the language of the status text (false ❌ in
+  English); statuses made before a switch are redone in the new language; the phone screen
+  redraws itself when the language is switched on the glasses; title, built-in Baku map name and
+  OSM credits in English; notification «Glasses:».
+
 ## Navigation 0.7.22 + Nav bridge 0.6.24 (2027-01-02)
 - English: new glasses menu item «Язык / Language». Russian stays the default; the choice is saved
   and sent to the phone with every message, so one switch on the glasses changes both apps: glasses

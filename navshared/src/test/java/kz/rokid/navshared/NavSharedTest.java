@@ -230,7 +230,8 @@ public class NavSharedTest {
         }
         f.onHead(-90, t);
         assertEquals(316, f.heading(HeadingFusion.MODE_HEAD, t));
-        // a wrong first compass alignment heals: head unmoved, compass settles far away for 6 s
+        // no automatic re-align: the phone picked up and held elsewhere (glasses still) keeps the map;
+        // only the menu request takes the new reading
         HeadingFusion g = new HeadingFusion();
         int u = 0;
         for (; u <= 4000; u += 100) {
@@ -242,7 +243,13 @@ public class NavSharedTest {
             g.onHead(-90, u);
             if (u % 500 == 0) g.onPhoneCompass(316, u);
         }
-        assertEquals(316, g.heading(HeadingFusion.MODE_HEAD, 12000));
+        assertEquals(89, g.heading(HeadingFusion.MODE_HEAD, 12000));
+        g.requestCompass();
+        for (; u <= 16000; u += 100) {
+            g.onHead(-90, u);
+            if (u % 500 == 0) g.onPhoneCompass(316, u);
+        }
+        assertEquals(316, g.heading(HeadingFusion.MODE_HEAD, 16000));
     }
 
     @Test
