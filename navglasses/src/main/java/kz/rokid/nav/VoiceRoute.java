@@ -447,7 +447,13 @@ final class VoiceRoute implements VoiceInput.Listener {
                 }
                 text = ms[1];
             }
-            if (state == ASK_FROM || kz.rokid.navshared.AddressWords.fromTo(text) == null) {
+            if (text.trim().toLowerCase(java.util.Locale.ROOT).matches("(?:до|в|во|к|ко|на)")) {
+                // «до» and nothing after it (the recognizer cut the phrase): ask where to
+                if (state == ASK_FROM) fromHere("destination cut off");
+                else retry("", "Куда?");
+                return;
+            }
+            {
                 // «до гостиницы ибис» alone: the destination, from here
                 String to = VoiceWords.destinationOnly(text, ms != null);
                 if (to != null) {

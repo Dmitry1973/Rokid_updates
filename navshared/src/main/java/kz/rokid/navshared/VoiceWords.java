@@ -111,11 +111,17 @@ public final class VoiceWords {
         s = s.replaceFirst("^" + LEAD_VERBS + "\\s+", "");
         for (String[] m : MODE_PHRASES) {
             java.util.regex.Matcher a = java.util.regex.Pattern.compile("^(?:" + m[1] + ")(?:\\s+|$)").matcher(s);
-            if (a.find()) return new String[] {m[0], s.substring(a.end()).replaceFirst("^" + LEAD_VERBS + "\\s+", "").trim()};
+            if (a.find()) return new String[] {m[0], bare(s.substring(a.end()).replaceFirst("^" + LEAD_VERBS + "\\s+", ""))};
             java.util.regex.Matcher z = java.util.regex.Pattern.compile("(?:^|\\s+)(?:" + m[1] + ")$").matcher(s);
-            if (z.find()) return new String[] {m[0], s.substring(0, z.start()).trim()};
+            if (z.find()) return new String[] {m[0], bare(s.substring(0, z.start()))};
         }
         return null;
+    }
+
+    /** A lone preposition left over («пешком до», the rest cut off by the recognizer) is nothing. */
+    private static String bare(String rest) {
+        String r = rest.trim();
+        return r.matches("(?:до|в|во|к|ко|на|из|от)") ? "" : r;
     }
 
     /**

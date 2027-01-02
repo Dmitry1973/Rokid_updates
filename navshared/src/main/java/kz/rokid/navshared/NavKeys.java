@@ -39,6 +39,8 @@ public final class NavKeys {
     public static final String ETA = "eta";
     /** Ground speed from the phone GPS, km/h (-1 unknown). */
     public static final String SPEED = "spd";
+    /** Position accuracy of the phone, meters. */
+    public static final String ACCURACY = "acc";
     /** 1 right after the navigator reported arrival. */
     public static final String ARRIVED = "arr";
     /** State of the link to OsmAnd: ok, none (not installed), off (not allowed), wait. */

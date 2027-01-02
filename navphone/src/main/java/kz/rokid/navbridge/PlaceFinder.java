@@ -113,6 +113,10 @@ final class PlaceFinder {
             boolean asked = false;
             for (int k : new int[] {w.length - 1, 0}) {
                 if (!cityCandidate(w[k])) continue;
+                // a Latin word next to another Latin word is part of a name («holiday inn»: the
+                // town of Holiday, Florida won, 01-02)
+                int nb = k == 0 ? 1 : k - 1;
+                if (w[k].matches("[a-z-]+") && nb >= 0 && nb < w.length && w[nb].matches("[a-z-]+")) continue;
                 if (asked) sleepQuietly(1100); // Nominatim: one request a second
                 asked = true;
                 // a city or town only: «ibis» is also a village in the Philippines
@@ -121,6 +125,14 @@ final class PlaceFinder {
                 if (best == null || cc[3] > best[3] || cc[3] == best[3] && cc[2] > best[2]) {
                     best = cc;
                     bestK = k;
+                }
+            }
+            if (best != null && Geo.distance(lat, lon, best[0], best[1]) > 500000) {
+                // a far city: the words may be a place near him after all («самал»); look here first
+                NavMessage near = findAt(query, lat, lon, false, null);
+                if (near.getInt(NavKeys.COUNT, 0) > 0) {
+                    Log.i(TAG, "«" + q + "»: city " + w[bestK] + " is far, found near him instead");
+                    return near;
                 }
             }
             if (best != null) {

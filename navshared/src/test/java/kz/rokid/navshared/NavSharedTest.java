@@ -178,9 +178,12 @@ public class NavSharedTest {
         f.onCourse(90, 0, 0); // standing: course held, no alignment
         assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 0));
         assertEquals(HeadingFusion.SRC_COURSE, f.source());
-        // walking east while the gyro says 10 deg: offset 80
-        for (int t = 0; t <= 4000; t += 100) f.onHead(10, t);
-        f.onCourse(90, 5, 4000);
+        // walking east while the gyro says 10 deg: offset 80 (after 5 s of proven walking)
+        for (int t = 0; t <= 6000; t += 100) {
+            f.onHead(10, t);
+            if (t % 1000 == 0) f.onCourse(90, 5, 8, t);
+        }
+        f.onHead(10, 4000 + 2000); // keep the yaw fresh
         assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 4000));
         assertEquals(HeadingFusion.SRC_HEAD, f.source());
         // standing, head turned 30 deg right
@@ -191,6 +194,55 @@ public class NavSharedTest {
         // wrap around north
         f.onHead(-100, 4200);
         assertEquals(340, f.heading(HeadingFusion.MODE_HEAD, 4200));
+    }
+
+    @Test
+    public void standingStillNeverAlignsByGpsAndABadCompassHeals() {
+        // 01-02 on the table: compass first said 89 (not settled), then about 316; a stale GPS
+        // course 209 with noisy speed and poor accuracy came for 100 s
+        HeadingFusion f = new HeadingFusion();
+        int t = 0;
+        for (; t <= 1000; t += 100) {
+            f.onHead(-90, t);
+            if (t % 500 == 0) f.onPhoneCompass(89, t); // swinging: only 1 s
+        }
+        for (; t <= 2500; t += 100) {
+            f.onHead(-90, t);
+            if (t % 500 == 0) f.onPhoneCompass(239 + (t / 500) * 20, t); // 259, 279…: not settled
+        }
+        assertFalse(f.aligned());
+        for (; t <= 7000; t += 100) {
+            f.onHead(-90, t);
+            if (t % 500 == 0) f.onPhoneCompass(316, t);
+        }
+        assertEquals(316, f.heading(HeadingFusion.MODE_HEAD, t - 100));
+        for (; t <= 110000; t += 100) {
+            f.onHead(-90, t);
+            if (t % 1000 == 0) f.onCourse(209, 4, 40, t); // stale course, indoor accuracy
+        }
+        assertEquals(316, f.heading(HeadingFusion.MODE_HEAD, t - 100));
+        // a course jumping around at walking speed proves nothing either
+        int[] jump = {16, 1, 46, 8, 20, 25, 190, 200};
+        for (int i = 0; i < 40; i++) {
+            f.onHead(-90, t);
+            f.onCourse(jump[i % jump.length], 4, 10, t);
+            t += 1000;
+        }
+        f.onHead(-90, t);
+        assertEquals(316, f.heading(HeadingFusion.MODE_HEAD, t));
+        // a wrong first compass alignment heals: head unmoved, compass settles far away for 6 s
+        HeadingFusion g = new HeadingFusion();
+        int u = 0;
+        for (; u <= 4000; u += 100) {
+            g.onHead(-90, u);
+            if (u % 500 == 0) g.onPhoneCompass(89, u);
+        }
+        assertEquals(89, g.heading(HeadingFusion.MODE_HEAD, 4000));
+        for (; u <= 12000; u += 100) {
+            g.onHead(-90, u);
+            if (u % 500 == 0) g.onPhoneCompass(316, u);
+        }
+        assertEquals(316, g.heading(HeadingFusion.MODE_HEAD, 12000));
     }
 
     @Test
@@ -220,29 +272,39 @@ public class NavSharedTest {
     @Test
     public void phoneCompassAlignsHeadWhileStanding() {
         HeadingFusion f = new HeadingFusion();
-        for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
-        f.onPhoneCompass(200, 2000); // standing, phone in hand points 200
-        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 2000));
-        f.onHead(40, 2100); // head turns right 30
-        assertEquals(230, f.heading(HeadingFusion.MODE_HEAD, 2100));
-        // walking: GPS course wins and the compass may not override it for a minute
-        for (int t = 2200; t <= 5000; t += 100) f.onHead(40, t);
-        f.onCourse(100, 5, 4900);
-        f.onCourse(100, 5, 5000);
-        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 5000));
-        f.onPhoneCompass(300, 6000);
-        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 6000));
+        for (int t = 0; t <= 4000; t += 100) {
+            f.onHead(10, t);
+            if (t % 500 == 0) f.onPhoneCompass(200, t); // standing, phone in hand points 200, settled
+        }
+        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 4000));
+        f.onHead(40, 4100); // head turns right 30
+        assertEquals(230, f.heading(HeadingFusion.MODE_HEAD, 4100));
+        // walking: GPS course wins (after proven walking) and the compass may not override it
+        for (int t = 4200; t <= 16000; t += 100) {
+            f.onHead(40, t);
+            if (t % 1000 == 0) f.onCourse(100, 5, 6, t);
+        }
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 16000));
+        for (int t = 16100; t <= 24000; t += 100) {
+            f.onHead(40, t);
+            if (t % 500 == 0) f.onPhoneCompass(300, t);
+        }
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 24000));
     }
 
     @Test
     public void compassAlignsOnceAndTouchHoldsHeading() {
         HeadingFusion f = new HeadingFusion();
-        for (int t = 0; t <= 2000; t += 100) f.onHead(10, t);
-        f.onPhoneCompass(200, 2000);
-        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 2000));
+        for (int t = 0; t <= 4000; t += 100) {
+            f.onHead(10, t);
+            if (t % 500 == 0) f.onPhoneCompass(200, t);
+        }
+        assertEquals(200, f.heading(HeadingFusion.MODE_HEAD, 4000));
         // head turns, phone stays: the compass must not pull the map back
-        for (int t = 2100; t <= 6000; t += 100) f.onHead(70, t);
-        f.onPhoneCompass(200, 6000);
+        for (int t = 4100; t <= 6000; t += 100) {
+            f.onHead(70, t);
+            if (t % 500 == 0) f.onPhoneCompass(200, t);
+        }
         assertEquals(260, f.heading(HeadingFusion.MODE_HEAD, 6000));
         // a temple swipe nudges the glasses by 8 deg: map holds, then the nudge stays out
         f.hold(6100);
@@ -889,6 +951,8 @@ public class NavSharedTest {
         assertEquals(NavKeys.PROFILE_WALK, VoiceWords.splitMode("пешком")[0]);
         assertEquals("", VoiceWords.splitMode("пешком")[1]);
         // place names with such words keep them
+        assertEquals("", VoiceWords.splitMode("пешком до")[1]); // the rest cut off by the recognizer
+        assertEquals("holiday inn самал", VoiceWords.destinationOnly(VoiceWords.splitMode("пешком до holiday inn самал")[1], true));
         assertNull(VoiceWords.splitMode("автовокзал"));
         assertNull(VoiceWords.splitMode("станция метро 28 мая"));
         assertNull(VoiceWords.splitMode("до станции метро"));
