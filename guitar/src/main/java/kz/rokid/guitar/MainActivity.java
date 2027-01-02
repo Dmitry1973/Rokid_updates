@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * "Guitar" for Rokid Glasses: tuner, chords, strumming, tabs and transcription by ear.
+ * "Guitar Muster" for Rokid Glasses: tuner, chords, strumming, tabs and transcription by ear.
  *
  * Input as in the camera (docs/HANDOFF.md): wheel press or temple tap = action, right ring button =
  * menu, wheel turn or swipe = change, Back = back. The temple has only a tap and a swipe:

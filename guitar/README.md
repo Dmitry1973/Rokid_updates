@@ -1,12 +1,12 @@
-# Guitar
+# Guitar Muster
 
 Tuner, chords, strumming, running tabs and transcription by ear on the Rokid Glasses RV101. No phone
-needed, except to send tabs. Version 0.2, a **test version**: the screens were checked on the glasses in 0.1,
+needed, except to send tabs. Version 0.3, a **test version**: the screens were checked on the glasses in 0.2,
 listening with the microphone has not been tried on them yet.
 
 Russian by default; English: Settings → «Язык / Language».
 
-**[Download Guitar.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/Guitar.apk)** · [changes](CHANGELOG.md) · [all apps](../README.md)
+**[Download GuitarMuster.apk](https://github.com/Dmitry1973/Rokid_updates/raw/main/downloads/GuitarMuster.apk)** · [changes](CHANGELOG.md) · [all apps](../README.md)
 
 | Screen | What it does |
 |---|---|

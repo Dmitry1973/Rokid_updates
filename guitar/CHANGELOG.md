@@ -1,4 +1,8 @@
-# Guitar: changes
+# Guitar Muster: changes
+
+## 0.3 (2027-01-02)
+
+- The app is now called Guitar Muster, in both languages. It installs over 0.2; saved tabs and settings stay.
 
 ## 0.2 (2027-01-02)
 

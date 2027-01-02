@@ -6,7 +6,7 @@ final class Menus {
 
     static final class Home extends MenuScreen {
         Home(MainActivity a) {
-            super(a, "Guitar");
+            super(a, "Guitar Muster");
         }
 
         @Override void build() {

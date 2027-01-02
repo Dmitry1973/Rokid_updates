@@ -164,11 +164,11 @@ final class TabServer {
 
     private static void send(Socket c, String status, String body) throws IOException {
         byte[] b = ("<!DOCTYPE html><html lang=" + Lang.t("ru", "en") + "><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                + "<title>Guitar: " + Lang.t("табы", "tabs") + "</title><style>body{font:17px sans-serif;max-width:44em;margin:1em auto;padding:0 1em;"
+                + "<title>Guitar Muster: " + Lang.t("табы", "tabs") + "</title><style>body{font:17px sans-serif;max-width:44em;margin:1em auto;padding:0 1em;"
                 + "background:#101410;color:#dfe8df}label{display:block;margin:1em 0}input,textarea{display:block;width:100%;"
                 + "box-sizing:border-box;margin-top:.3em;font:16px monospace;background:#1b221b;color:inherit;border:1px solid #567;"
                 + "padding:.5em}button{font:inherit;padding:.7em 1.2em}pre{overflow-x:auto;font-size:13px}summary{padding:.5em 0}"
-                + ".note{border:1px solid #6c6;padding:.7em}</style><h1>" + Lang.t("Guitar на очках", "Guitar on the glasses") + "</h1>" + body).getBytes("UTF-8");
+                + ".note{border:1px solid #6c6;padding:.7em}</style><h1>" + Lang.t("Guitar Muster на очках", "Guitar Muster on the glasses") + "</h1>" + body).getBytes("UTF-8");
         String h = "HTTP/1.1 " + status + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length
                 + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
         c.getOutputStream().write(h.getBytes("UTF-8"));
