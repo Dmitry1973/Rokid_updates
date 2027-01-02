@@ -33,6 +33,8 @@ public final class NavMessage {
     public static final String TYPE_ROUTE = "rt";
     /** Glasses to phone: walk or drive mode, so the phone picks the routing profile. */
     public static final String TYPE_MODE = "mode";
+    /** Glasses → phone: the language switched (the value rides in every message as NavKeys.LANG). */
+    public static final String TYPE_LANG = "lang";
 
     /** Glasses to phone: voice audio starts (16 kHz mono PCM16), phone recognizes it. */
     public static final String TYPE_ASR_START = "as";

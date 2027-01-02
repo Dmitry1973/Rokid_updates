@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -41,17 +43,17 @@ final class RouteFetcher {
     static String words(String type, String mod, int exit) {
         if (type.equals("depart") || type.equals("arrive") || type.equals("new name")) return null;
         if (type.equals("roundabout") || type.equals("rotary") || type.equals("roundabout turn")) {
-            return exit > 0 ? "Круг, " + exit + "-й съезд" : "Круг";
+            return exit > 0 ? Lang.t("Круг, ", "Roundabout, exit ") + exit + Lang.t("-й съезд", "") : Lang.t("Круг", "Roundabout");
         }
         if ("straight".equals(mod) || mod.length() == 0) return null;
         boolean keep = type.equals("fork") || type.equals("merge") || type.equals("off ramp") || type.equals("on ramp");
-        if (mod.equals("uturn")) return "Разворот";
-        if (mod.equals("left")) return keep ? "Держитесь левее" : "Налево";
-        if (mod.equals("right")) return keep ? "Держитесь правее" : "Направо";
-        if (mod.equals("slight left")) return keep ? "Держитесь левее" : "Плавно налево";
-        if (mod.equals("slight right")) return keep ? "Держитесь правее" : "Плавно направо";
-        if (mod.equals("sharp left")) return "Резко налево";
-        if (mod.equals("sharp right")) return "Резко направо";
+        if (mod.equals("uturn")) return Lang.t("Разворот", "U-turn");
+        if (mod.equals("left")) return keep ? Lang.t("Держитесь левее", "Keep left") : Lang.t("Налево", "Left");
+        if (mod.equals("right")) return keep ? Lang.t("Держитесь правее", "Keep right") : Lang.t("Направо", "Right");
+        if (mod.equals("slight left")) return keep ? Lang.t("Держитесь левее", "Keep left") : Lang.t("Плавно налево", "Slight left");
+        if (mod.equals("slight right")) return keep ? Lang.t("Держитесь правее", "Keep right") : Lang.t("Плавно направо", "Slight right");
+        if (mod.equals("sharp left")) return Lang.t("Резко налево", "Sharp left");
+        if (mod.equals("sharp right")) return Lang.t("Резко направо", "Sharp right");
         return null;
     }
 
@@ -102,7 +104,7 @@ final class RouteFetcher {
             c.setReadTimeout(30000);
             c.setRequestProperty("User-Agent", "RokidNavBridge/0.2");
             if (c.getResponseCode() != 200) {
-                status = "сервер маршрута ответил " + c.getResponseCode();
+                status = Lang.t("сервер маршрута ответил ", "routing server answered ") + c.getResponseCode();
                 return null;
             }
             JSONObject root = new JSONObject(MapFetcher.readAll(c.getInputStream()));
@@ -142,13 +144,13 @@ final class RouteFetcher {
             lastSteps = steps(routes.getJSONObject(pick));
             android.util.Log.i("NavRoute", "picked alternative " + pick);
             JSONArray coords = routes.getJSONObject(pick).getJSONObject("geometry").getJSONArray("coordinates");
-            status = "линия маршрута: " + coords.length() + " точек";
+            status = Lang.t("линия маршрута: ", "route line: ") + coords.length() + Lang.t(" точек", " points");
             return out;
         } catch (IOException e) {
-            status = "нет интернета для линии маршрута";
+            status = Lang.t("нет интернета для линии маршрута", "no internet for the route line");
             return null;
         } catch (Exception e) {
-            status = "ошибка линии маршрута";
+            status = Lang.t("ошибка линии маршрута", "route line error");
             return null;
         } finally {
             if (c != null) c.disconnect();

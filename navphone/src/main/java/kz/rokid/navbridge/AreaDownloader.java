@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -91,8 +93,8 @@ final class AreaDownloader {
                 if (done.contains(id) || fetcher.hasTile(id)) continue;
                 long a = t[0];
                 long b = t[1];
-                status = "«" + name + "»: " + (total - missing) + " из " + total + " км², не хватает " + missing
-                        + (round > 0 ? " (докачка, попытка " + (round + 1) + ")" : "") + "…";
+                status = "«" + name + "»: " + (total - missing) + Lang.t(" из ", " of ") + total + Lang.t(" км², не хватает ", " km², missing ") + missing
+                        + (round > 0 ? Lang.t(" (докачка, попытка ", " (resuming, try ") + (round + 1) + ")" : "") + "…";
                 boolean got = fetcher.downloadTiles(a, b, MapFetcher.BLOCK, null);
                 for (long i = a; i < a + MapFetcher.BLOCK; i++) {
                     for (long j = b; j < b + MapFetcher.BLOCK; j++) {
@@ -108,18 +110,18 @@ final class AreaDownloader {
             if (cancel || failed == 0) continue; // re-count at the top
             long pause = pauses[Math.min(round, pauses.length - 1)];
             round++;
-            String err = MapFetcher.lastError.length() > 0 ? MapFetcher.lastError : "серверы не ответили";
+            String err = MapFetcher.lastError.length() > 0 ? MapFetcher.lastError : Lang.t("серверы не ответили", "servers didn't answer");
             android.util.Log.i("NavMap", "area " + name + ": " + failed + " km² missing after round " + round + " (" + err + "), retry in " + pause / 1000 + " s");
             for (long w = 0; w < pause && !cancel; w += 5000) {
-                status = "«" + name + "»: есть " + (total - failed) + " из " + total + " км², не хватает " + failed
-                        + ". " + err + ". Повторю сам через " + Math.max(1, (pause - w + 59999) / 60000) + " мин";
+                status = "«" + name + Lang.t("»: есть ", "»: have ") + (total - failed) + Lang.t(" из ", " of ") + total + Lang.t(" км², не хватает ", " km², missing ") + failed
+                        + ". " + err + Lang.t(". Повторю сам через ", ". Will retry in ") + Math.max(1, (pause - w + 59999) / 60000) + Lang.t(" мин", " min");
                 MapFetcher.sleep(5000);
             }
         }
         boolean complete = !cancel && missing == 0;
         store.put(new AreaStore.Area(areaId, name, lat, lon, radiusKm, created, ids, complete));
-        if (complete) status = "«" + name + "» сохранён: " + total + " км²";
-        else status = "«" + name + "»: остановлено, есть " + (total - missing) + " из " + total + " км² (можно докачать)";
+        if (complete) status = "«" + name + Lang.t("» сохранён: ", "» saved: ") + total + Lang.t(" км²", " km²");
+        else status = "«" + name + Lang.t("»: остановлено, есть ", "»: stopped, have ") + (total - missing) + Lang.t(" из ", " of ") + total + Lang.t(" км² (можно докачать)", " km² (can resume)");
         busy = false;
     }
 }

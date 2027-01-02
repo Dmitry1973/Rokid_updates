@@ -3,6 +3,20 @@
 Glasses app «Навигация» (kz.rokid.nav) and phone bridge «Мост навигации» (kz.rokid.navbridge).
 Newest first. Entries up to glasses 0.7.18 / bridge 0.6.19 are in the root [CHANGELOG.md](../CHANGELOG.md).
 
+## Navigation 0.7.22 + Nav bridge 0.6.24 (2027-01-02)
+- English: new glasses menu item «Язык / Language». Russian stays the default; the choice is saved
+  and sent to the phone with every message, so one switch on the glasses changes both apps: glasses
+  screens and menu, the bridge texts shown on the glasses, the phone screen and notification,
+  spoken prompts (phone TTS in en-US) and speech recognition (en-US).
+- English voice commands: «by car to the Ibis hotel», «take me to the airport on foot», «from the
+  airport to the Ibis hotel in Baku», «from here», «my location», yes / no / first / second / third,
+  and mode answers (on foot, by bike, by car, by bus, transit). Russian phrases keep working in both
+  languages. Place search asks Nominatim for names in the chosen language.
+- Place search without a city or a nearby start tries ±0.15°, ±1.5° and ±6° around you before the
+  whole world, so the Ibis in Baku is found from Aktau instead of one in Yerevan.
+- A travel mode said in the phrase wins over the button pressed on the phone.
+- «телефон ищет адрес…» no longer stays under the list of found places.
+
 ## Navigation 0.7.21 + Nav bridge 0.6.23 (2027-01-02)
 - Heading: the GPS course aligns the head (first time and the continuous correction) only after
   proven walking: 5 s (10 s against the current heading) of updates at 3 km/h or more, position

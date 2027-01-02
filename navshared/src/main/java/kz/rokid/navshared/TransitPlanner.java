@@ -78,17 +78,17 @@ public final class TransitPlanner {
             // it (12-29: «ждать 37 мин · 62 мин» was a 94-minute trip)
             int travel = minutes;
             String time = depart != null
-                    ? "отпр. " + depart + (waitMin > 30 ? " (ждать " + Fmt.duration(waitMin * 60) + ")" : "") + " · " + travel + "\u00a0мин"
-                    : "~" + minutes + "\u00a0мин";
+                    ? Lang.t("отпр. ", "dep. ") + depart + (waitMin > 30 ? Lang.t(" (ждать ", " (wait ") + Fmt.duration(waitMin * 60) + ")" : "") + " · " + travel + Lang.t("\u00a0мин", "\u00a0min")
+                    : "~" + minutes + Lang.t("\u00a0мин", "\u00a0min");
             if (depart != null) {
                 // timetable: the time first, so a long line name can't push it out of sight
                 return time + " · " + route.title() + (route2 != null ? " → " + route2.title() : "")
-                        + " · пешком " + Fmt.distance(walk1 + walkX + walk2);
+                        + Lang.t(" · пешком ", " · walk ") + Fmt.distance(walk1 + walkX + walk2);
             }
             if (route2 != null) {
-                return route.title() + " → " + route2.title() + " · пересадка «" + route.name(to) + "» · " + time;
+                return route.title() + " → " + route2.title() + Lang.t(" · пересадка «", " · change «") + route.name(to) + "» · " + time;
             }
-            return route.title() + (route.to.isEmpty() ? "" : " → " + route.to) + " · " + time + " · пешком "
+            return route.title() + (route.to.isEmpty() ? "" : " → " + route.to) + " · " + time + Lang.t(" · пешком ", " · walk ")
                     + Fmt.distance(walk1 + walk2);
         }
     }

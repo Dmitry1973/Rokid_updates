@@ -2,7 +2,7 @@ package kz.rokid.navshared;
 
 import java.util.Locale;
 
-/** Understands the short Russian answers of the voice route dialog. */
+/** Understands the short answers of the voice route dialog, Russian or English. */
 public final class VoiceWords {
 
     /** parseChoice result: the user wants to stop. */
@@ -17,10 +17,12 @@ public final class VoiceWords {
     public static String parseMode(String said) {
         String s = norm(said);
         if (s.isEmpty()) return null;
-        boolean walk = has(s, "пешк", "пеший", "пешеход", "иду", "ногами", "пройд", "прогул");
-        boolean transit = has(s, "транспорт", "автобус", "метро", "трамва", "троллейбус", "маршрутк", "электричк", "общ");
-        boolean bike = has(s, "велосипед", "велик", "вело", "байк");
-        boolean car = has(s, "машин", "автомоб", "такси", "рул", "колес") || word(s, "авто")
+        boolean walk = has(s, "пешк", "пеший", "пешеход", "иду", "ногами", "пройд", "прогул", "walk", "foot")
+                || word(s, "feet");
+        boolean transit = has(s, "транспорт", "автобус", "метро", "трамва", "троллейбус", "маршрутк", "электричк", "общ",
+                "transit", "transport", "public", "subway", "tram", "train", "metro") || word(s, "bus", "buses");
+        boolean bike = has(s, "велосипед", "велик", "вело", "байк", "bike", "bicycl", "cycl");
+        boolean car = has(s, "машин", "автомоб", "такси", "рул", "колес", "driv", "taxi") || word(s, "авто", "car", "cab")
                 || (!bike && has(s, "еду", "поеду"));
         // more than one mode = an echo of our own question («пешком, на машине или…»): no answer
         int count = (walk ? 1 : 0) + (transit ? 1 : 0) + (car ? 1 : 0) + (bike ? 1 : 0);
@@ -51,12 +53,15 @@ public final class VoiceWords {
     public static int parseChoice(String said, int n) {
         String s = norm(said);
         if (s.isEmpty()) return UNKNOWN;
-        if (has(s, "отмен", "стоп", "не надо", "выход", "нет")) return CANCEL;
+        if (has(s, "отмен", "стоп", "не надо", "выход", "нет", "cancel") || word(s, "no", "nope", "stop", "exit", "close"))
+            return CANCEL;
         int i = UNKNOWN;
-        if (has(s, "перв", "один") || word(s, "1")) i = 0;
-        else if (has(s, "втор") || word(s, "два", "2")) i = 1;
-        else if (has(s, "трет") || word(s, "три", "3")) i = 2;
-        else if (word(s, "да", "ага", "правильно", "ок", "окей", "подходит", "поехали", "пошли"))
+        // ordinals first: "the second one" is 2, not "one"
+        if (has(s, "втор", "second") || word(s, "два", "2", "two")) i = 1;
+        else if (has(s, "трет", "third") || word(s, "три", "3", "three")) i = 2;
+        else if (has(s, "перв", "один", "first") || word(s, "1", "one")) i = 0;
+        else if (word(s, "да", "ага", "правильно", "ок", "окей", "подходит", "поехали", "пошли",
+                "yes", "yeah", "yep", "ok", "okay", "right", "correct", "sure", "go"))
             i = 0;
         return i < n ? i : UNKNOWN;
     }
@@ -86,17 +91,22 @@ public final class VoiceWords {
     public static boolean isHere(String text) {
         if (text == null) return false;
         String t = text.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е').replaceAll("[^а-яa-z ]", " ").trim();
-        return t.matches("(?:.*\\s)?(?:отсюда|здесь|тут|с места|от меня|мое местоположение|местоположение|где я|с текущего|текущее)(?:\\s.*)?");
+        return t.matches("(?:.*\\s)?(?:отсюда|здесь|тут|с места|от меня|мое местоположение|местоположение|где я|с текущего|текущее"
+                + "|here|my location|current location|my position|where i am)(?:\\s.*)?");
     }
 
-    private static final String LEAD_VERBS = "(?:построй маршрут|проложи маршрут|маршрут|поехали|поеду|поедем|едем|еду|иду|пойду|пойдем|хочу)";
+    private static final String LEAD_VERBS = "(?:построй маршрут|проложи маршрут|маршрут|поехали|поеду|поедем|едем|еду|иду|пойду|пойдем|хочу"
+            + "|take me|navigate|route|let s go|lets go|i want to go|i m going|get me|go)";
     private static final String[][] MODE_PHRASES = {
-            {NavKeys.PROFILE_WALK, "пешком|пешочком|на своих двоих"},
-            {NavKeys.PROFILE_BIKE, "на велосипеде|на велике|на велосипед"},
-            {NavKeys.PROFILE_CAR, "на машине|на автомобиле|на авто|на такси|машиной|на машину"},
+            {NavKeys.PROFILE_WALK, "пешком|пешочком|на своих двоих|on foot|by foot|walking|walk"},
+            {NavKeys.PROFILE_BIKE, "на велосипеде|на велике|на велосипед|by bike|by bicycle|on a bike|on bike|cycling"},
+            {NavKeys.PROFILE_CAR, "на машине|на автомобиле|на авто|на такси|машиной|на машину|by car|in a car|in the car|by taxi"
+                    + "|driving|drive"},
             {NavKeys.PROFILE_TRANSIT, "на общественном транспорте|общественным транспортом|на транспорте|транспортом"
                     + "|на автобусе|автобусом|на метро|на трамвае|трамваем|на троллейбусе|троллейбусом"
-                    + "|на маршрутке|маршруткой|на электричке|электричкой|на поезде|поездом"},
+                    + "|на маршрутке|маршруткой|на электричке|электричкой|на поезде|поездом"
+                    + "|by public transport|by public transit|public transport|by transit|by bus|by metro|by subway"
+                    + "|by tram|by train|on the bus|on a bus"},
     };
 
     /**
@@ -107,7 +117,7 @@ public final class VoiceWords {
      */
     public static String[] splitMode(String said) {
         if (said == null) return null;
-        String s = said.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
+        String s = said.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?']", " ").replaceAll("\\s+", " ").trim();
         s = s.replaceFirst("^" + LEAD_VERBS + "\\s+", "");
         for (String[] m : MODE_PHRASES) {
             java.util.regex.Matcher a = java.util.regex.Pattern.compile("^(?:" + m[1] + ")(?:\\s+|$)").matcher(s);
@@ -121,7 +131,7 @@ public final class VoiceWords {
     /** A lone preposition left over («пешком до», the rest cut off by the recognizer) is nothing. */
     private static String bare(String rest) {
         String r = rest.trim();
-        return r.matches("(?:до|в|во|к|ко|на|из|от)") ? "" : r;
+        return r.matches("(?:до|в|во|к|ко|на|из|от|to|into|from)") ? "" : r;
     }
 
     /**
@@ -131,11 +141,11 @@ public final class VoiceWords {
     public static String destinationOnly(String phrase, boolean modeSaid) {
         if (phrase == null) return null;
         String s = phrase.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(modeSaid ? "^(?:до|ко|к|в|во|на)\\s+(.+)$" : "^(?:до)\\s+(.+)$").matcher(s);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(modeSaid ? "^(?:до|ко|к|в|во|на|to|into|towards)\\s+(.+)$" : "^(?:до|to)\\s+(.+)$").matcher(s);
         if (!m.find()) return null;
         String to = m.group(1).trim();
-        if (to.matches(".*\\s(?:от|из|с)\\s.*")) return null; // «до X от Y»: a whole trip, fromTo reads it
-        return AddressWords.nominative(to);
+        if (to.matches(".*\\s(?:от|из|с|from)\\s.*")) return null; // «до X от Y»: a whole trip, fromTo reads it
+        return AddressWords.nominative(to.replaceFirst("^the\\s+", ""));
     }
 
     /**

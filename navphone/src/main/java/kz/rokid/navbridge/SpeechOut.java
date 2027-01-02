@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.content.Context;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
@@ -45,8 +47,7 @@ final class SpeechOut {
                     Log.i("NavVoice", "phone TTS init failed " + status);
                     return;
                 }
-                int r = tts.setLanguage(new Locale("ru", "RU"));
-                ready = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                ready = setLang(Lang.english);
                 Log.i("NavVoice", "phone TTS ready " + ready);
             }
         });
@@ -65,6 +66,15 @@ final class SpeechOut {
         });
     }
 
+    private volatile boolean voiceEnglish;
+
+    /** Voice in the language set on the glasses; false if the phone has no such voice. */
+    private boolean setLang(boolean en) {
+        int r = tts.setLanguage(en ? Locale.US : new Locale("ru", "RU"));
+        voiceEnglish = en;
+        return r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+    }
+
     /** Request from the glasses (Bluetooth thread). */
     void say(String text, String id) {
         if (text == null || text.length() == 0) return;
@@ -76,9 +86,14 @@ final class SpeechOut {
             sink.sendToGlasses(copyWithId(cached, id));
             return;
         }
+        if (ready && voiceEnglish != Lang.english) {
+            ready = setLang(Lang.english);
+            Log.i("NavVoice", "phone TTS language " + (Lang.english ? "en" : "ru") + " ready " + ready);
+            if (!ready) ready = setLang(!Lang.english); // keep the other voice rather than none
+        }
         if (!ready) {
             sink.sendToGlasses(new NavMessage(NavMessage.TYPE_SAY_AUDIO).put(NavKeys.MAP_ID, id)
-                    .put(NavKeys.ERROR, "нет голоса на телефоне"));
+                    .put(NavKeys.ERROR, Lang.t("нет голоса на телефоне", "no voice on the phone")));
             return;
         }
         String u = "say" + System.nanoTime();
@@ -113,7 +128,7 @@ final class SpeechOut {
         f.delete();
         if (out == null) {
             sink.sendToGlasses(new NavMessage(NavMessage.TYPE_SAY_AUDIO).put(NavKeys.MAP_ID, req[1])
-                    .put(NavKeys.ERROR, "синтез не удался"));
+                    .put(NavKeys.ERROR, Lang.t("синтез не удался", "speech synthesis failed")));
             return;
         }
         synchronized (cache) {

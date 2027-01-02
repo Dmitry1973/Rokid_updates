@@ -131,18 +131,18 @@ public final class OsmAndGpx {
         String u = tt.toUpperCase(java.util.Locale.ROOT);
         if (u.startsWith("RNDB") || u.startsWith("RNLB")) {
             String n = u.substring(4).replaceAll("[^0-9].*$", "");
-            return n.length() > 0 ? "Круг, " + n + "-й съезд" : "Круг";
+            return n.length() > 0 ? Lang.t("Круг, ", "Roundabout, exit ") + n + Lang.t("-й съезд", "") : Lang.t("Круг", "Roundabout");
         }
         if (u.equals("C")) return null;
-        if (u.equals("TL")) return "Налево";
-        if (u.equals("TSLL")) return "Плавно налево";
-        if (u.equals("TSHL")) return "Резко налево";
-        if (u.equals("TR")) return "Направо";
-        if (u.equals("TSLR")) return "Плавно направо";
-        if (u.equals("TSHR")) return "Резко направо";
-        if (u.equals("KL")) return "Держитесь левее";
-        if (u.equals("KR")) return "Держитесь правее";
-        if (u.equals("TU") || u.equals("TRU")) return "Разворот";
+        if (u.equals("TL")) return Lang.t("Налево", "Left");
+        if (u.equals("TSLL")) return Lang.t("Плавно налево", "Slight left");
+        if (u.equals("TSHL")) return Lang.t("Резко налево", "Sharp left");
+        if (u.equals("TR")) return Lang.t("Направо", "Right");
+        if (u.equals("TSLR")) return Lang.t("Плавно направо", "Slight right");
+        if (u.equals("TSHR")) return Lang.t("Резко направо", "Sharp right");
+        if (u.equals("KL")) return Lang.t("Держитесь левее", "Keep left");
+        if (u.equals("KR")) return Lang.t("Держитесь правее", "Keep right");
+        if (u.equals("TU") || u.equals("TRU")) return Lang.t("Разворот", "U-turn");
         if (u.equals("OFFR")) return null;
         return null;
     }

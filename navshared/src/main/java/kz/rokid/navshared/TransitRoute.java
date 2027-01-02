@@ -33,7 +33,7 @@ public final class TransitRoute {
     }
 
     public String name(int i) {
-        return names[i] == null || names[i].isEmpty() ? "остановка " + (i + 1) : names[i];
+        return names[i] == null || names[i].isEmpty() ? Lang.t("остановка ", "stop ") + (i + 1) : names[i];
     }
 
     public boolean metro() {
@@ -43,12 +43,12 @@ public final class TransitRoute {
     /** "Автобус 65", "Метро M1", "Троллейбус 3", "Маршрутка 120". */
     public String title() {
         String r = ref == null ? "" : ref;
-        if ("subway".equals(mode)) return "Метро" + (r.isEmpty() ? "" : " " + r);
-        if ("trolleybus".equals(mode)) return "Троллейбус " + r;
-        if ("tram".equals(mode)) return "Трамвай " + r;
-        if ("minibus".equals(mode) || "share_taxi".equals(mode)) return "Маршрутка " + r;
-        if ("train".equals(mode) || "light_rail".equals(mode)) return "Поезд " + r;
-        return "Автобус " + r;
+        if ("subway".equals(mode)) return Lang.t("Метро", "Metro") + (r.isEmpty() ? "" : " " + r);
+        if ("trolleybus".equals(mode)) return Lang.t("Троллейбус ", "Trolleybus ") + r;
+        if ("tram".equals(mode)) return Lang.t("Трамвай ", "Tram ") + r;
+        if ("minibus".equals(mode) || "share_taxi".equals(mode)) return Lang.t("Маршрутка ", "Minibus ") + r;
+        if ("train".equals(mode) || "light_rail".equals(mode)) return Lang.t("Поезд ", "Train ") + r;
+        return Lang.t("Автобус ", "Bus ") + r;
     }
 
     /** The line along its streets / tracks {lat, lon, …} (OSM way members), or null. */

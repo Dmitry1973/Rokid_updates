@@ -1032,4 +1032,43 @@ public class NavSharedTest {
         p.result("de", -1, 0); // no answer
         assertEquals("coffee", p.order(5).get(0));
     }
+
+    @Test
+    public void englishVoiceCommands() {
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.splitMode("by car to the Ibis hotel")[0]);
+        assertEquals("ibis hotel", VoiceWords.destinationOnly(VoiceWords.splitMode("by car to the Ibis hotel")[1], true));
+        String[] w = VoiceWords.splitMode("take me to the airport on foot");
+        assertEquals(NavKeys.PROFILE_WALK, w[0]);
+        assertEquals("airport", VoiceWords.destinationOnly(w[1], true));
+        assertEquals(NavKeys.PROFILE_TRANSIT, VoiceWords.splitMode("from the airport to Ibis hotel by bus")[0]);
+        String[] ft = AddressWords.fromTo("from the airport to the ibis hotel in baku");
+        assertEquals("airport", ft[0]);
+        assertEquals("ibis hotel", ft[1]);
+        assertEquals("baku", ft[2]);
+        assertTrue(VoiceWords.isHere("from here"));
+        assertTrue(VoiceWords.isHere("My location"));
+        assertFalse(VoiceWords.isHere("Hilton hotel"));
+        assertEquals(0, VoiceWords.parseChoice("yes", 3));
+        assertEquals(1, VoiceWords.parseChoice("the second one", 3));
+        assertEquals(VoiceWords.CANCEL, VoiceWords.parseChoice("no", 3));
+        assertEquals(NavKeys.PROFILE_BIKE, VoiceWords.parseMode("by bike"));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.parseMode("driving"));
+        assertEquals(NavKeys.PROFILE_TRANSIT, VoiceWords.parseMode("bus"));
+        assertNull(VoiceWords.parseMode("on foot, by bike, by car, or by transit?"));
+        // Russian still works alongside
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.splitMode("на машине до гостиницы ибис")[0]);
+    }
+
+    @Test
+    public void languageSwitch() {
+        try {
+            Lang.english = true;
+            assertEquals("1.5\u00a0km", Fmt.distance(1500));
+            assertEquals("left", Maneuver.text(Maneuver.TL, 0));
+            assertEquals("en-US", Lang.speechTag());
+        } finally {
+            Lang.english = false;
+        }
+        assertEquals("налево", Maneuver.text(Maneuver.TL, 0));
+    }
 }

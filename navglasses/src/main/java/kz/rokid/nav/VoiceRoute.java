@@ -1,5 +1,7 @@
 package kz.rokid.nav;
 
+import kz.rokid.navshared.Lang;
+
 import android.os.Handler;
 import android.os.Looper;
 
@@ -38,9 +40,9 @@ final class VoiceRoute implements VoiceInput.Listener {
     private boolean timedOut;
     private static final int IDLE = 0, ASK_PLACE = 1, SEARCH = 2, PICK = 3, ASK_MODE = 4, START = 5, RESULT = 6,
             CONFIRM_FAR = 7, ASK_FROM = 8, PICK_TRANSIT = 9;
-    private static final String GOOGLE_ITEM = "Google Карты на телефоне";
-    private static final String HERE = "Моё местоположение";
-    private static final String SAY_FROM = "Сказать другое место";
+    private static String GOOGLE_ITEM;
+    private static String HERE;
+    private static String SAY_FROM;
     /** Silence in «Откуда» = from here (Dmitry agreed 12-28: tap at once, ~5 s silence). */
     private static final long FROM_SILENCE_MS = 5000;
     /** Start chosen in «Откуда»; null = the current position. */
@@ -50,7 +52,23 @@ final class VoiceRoute implements VoiceInput.Listener {
     private String pendingTo;
     /** Places farther than this need an explicit "да". */
     private static final int FAR_M = 50000;
-    private static final String[] MODE_ITEMS = {"Пешком", "На велосипеде", "На машине", "Транспорт"};
+    private static String[] MODE_ITEMS;
+
+    static {
+        refreshLabels();
+    }
+
+    /** Fixed dialog labels in the current language (called when a dialog opens). */
+    static void refreshLabels() {
+        MODE_ITEMS = new String[] {Lang.t("Пешком", "On foot"), Lang.t("На велосипеде", "By bike"), Lang.t("На машине", "By car"),
+                Lang.t("Транспорт", "Transit")};
+        GOOGLE_ITEM = Lang.t("Google Карты на телефоне", "Google Maps on the phone");
+        HERE = Lang.t("Моё местоположение", "My location");
+        SAY_FROM = Lang.t("Сказать другое место", "Say another place");
+        AGAIN = Lang.t("Сказать заново", "Say it again");
+        TYPED_AGAIN = Lang.t("Закрыть: ввести заново на телефоне", "Close: type again on the phone");
+        OSMAND_ITEM = Lang.t("Пусть OsmAnd найдёт сам (без проверки)", "Let OsmAnd search by itself (unchecked)");
+    }
     private static final String[] MODE_PROFILES = {NavKeys.PROFILE_WALK, NavKeys.PROFILE_BIKE, NavKeys.PROFILE_CAR,
             NavKeys.PROFILE_TRANSIT};
 
@@ -63,10 +81,10 @@ final class VoiceRoute implements VoiceInput.Listener {
     /** When the current choice appeared; a press right after it is a stray one and ignored. */
     private long shownAt;
     private static final long STRAY_MS = 1200;
-    private static final String AGAIN = "Сказать заново";
+    private static String AGAIN;
     /** In a typed dialog the «again» item closes it: new words are typed on the phone. */
-    private static final String TYPED_AGAIN = "Закрыть: ввести заново на телефоне";
-    private static final String OSMAND_ITEM = "Пусть OsmAnd найдёт сам (без проверки)";
+    private static String TYPED_AGAIN;
+    private static String OSMAND_ITEM;
     private int misses;
     private String query;
     /** Last spoken prompt, to drop the mic hearing our own speaker. */
@@ -95,6 +113,7 @@ final class VoiceRoute implements VoiceInput.Listener {
 
     /** «Откуда?»: a tap or ~5 s of silence = from here; spoken words = another start. */
     void start() {
+        refreshLabels();
         stopAudio();
         typedProfile = null;
         typed = false;
@@ -104,14 +123,14 @@ final class VoiceRoute implements VoiceInput.Listener {
         pendingTo = null;
         misses = 0;
         places.clear();
-        title = "Откуда?";
+        title = Lang.t("Откуда?", "Where from?");
         items.clear();
         items.add(HERE);
         items.add(SAY_FROM);
         sel = 0;
         shownAt = System.currentTimeMillis();
-        status = "нажмите: отсюда · или скажите место";
-        askAndListen("Откуда?");
+        status = Lang.t("нажмите: отсюда · или скажите место", "press: from here · or say a place");
+        askAndListen(Lang.t("Откуда?", "Where from?"));
     }
 
     /**
@@ -120,6 +139,7 @@ final class VoiceRoute implements VoiceInput.Listener {
      */
     void typed(String text, String profile) {
         if (text == null || text.trim().length() == 0) return;
+        refreshLabels();
         stopAudio();
         from = null;
         pickingFrom = false;
@@ -145,10 +165,10 @@ final class VoiceRoute implements VoiceInput.Listener {
     private String typedProfile;
 
     private static String modeName(String profile) {
-        if (NavKeys.PROFILE_CAR.equals(profile)) return "на машине";
-        if (NavKeys.PROFILE_BIKE.equals(profile)) return "на велосипеде";
-        if (NavKeys.PROFILE_TRANSIT.equals(profile)) return "транспорт";
-        return "пешком";
+        if (NavKeys.PROFILE_CAR.equals(profile)) return Lang.t("на машине", "by car");
+        if (NavKeys.PROFILE_BIKE.equals(profile)) return Lang.t("на велосипеде", "by bike");
+        if (NavKeys.PROFILE_TRANSIT.equals(profile)) return Lang.t("транспорт", "transit");
+        return Lang.t("пешком", "on foot");
     }
 
     private void askTo() {
@@ -168,10 +188,10 @@ final class VoiceRoute implements VoiceInput.Listener {
         pickingFrom = false;
         misses = 0;
         places.clear();
-        title = from == null ? "Куда?" : "Куда? (от: " + from[0] + ")";
+        title = from == null ? Lang.t("Куда?", "Where to?") : Lang.t("Куда? (от: ", "Where to? (from: ") + from[0] + ")";
         items.clear();
         status = "";
-        askAndListen("Куда?");
+        askAndListen(Lang.t("Куда?", "Where to?"));
     }
 
     private void fromHere(String why) {
@@ -201,7 +221,7 @@ final class VoiceRoute implements VoiceInput.Listener {
                 && state != PICK_TRANSIT)) return;
         stopAudio();
         sel = (sel + dir + items.size()) % items.size();
-        status = "нажмите, чтобы выбрать";
+        status = Lang.t("нажмите, чтобы выбрать", "press to choose");
         changed();
     }
 
@@ -218,7 +238,7 @@ final class VoiceRoute implements VoiceInput.Listener {
                     // say another place: listen again (silence no longer means "here")
                     stopAudio();
                     misses = 0;
-                    status = "говорите, откуда…";
+                    status = Lang.t("говорите, откуда…", "say where from…");
                     listenNow();
                 } else {
                     stopAudio();
@@ -282,34 +302,34 @@ final class VoiceRoute implements VoiceInput.Listener {
         String nt = m.get(NavKeys.NOTE, "");
         android.util.Log.i("NavVoice", "transit options: " + n + (nt.length() > 0 ? ", " + nt : ""));
         if (n == 0) {
-            title = nt.length() > 0 ? nt : "Маршрутов транспортом нет";
-            status = "нажмите: Google Карты на телефоне";
+            title = nt.length() > 0 ? nt : Lang.t("Маршрутов транспортом нет", "No transit routes");
+            status = Lang.t("нажмите: Google Карты на телефоне", "press: Google Maps on the phone");
             changed();
-            speaker.say("Маршрутов транспортом нет.", null);
+            speaker.say(Lang.t("Маршрутов транспортом нет.", "No transit routes."), null);
             return;
         }
-        title = nt.length() > 0 ? nt : "На чём ехать?";
+        title = nt.length() > 0 ? nt : Lang.t("На чём ехать?", "How to go?");
         status = "";
-        askAndListen(n == 1 ? items.get(0).split(" · ")[0] + ". Едем?" : "Вариантов " + n + ". Какой?");
+        askAndListen(n == 1 ? items.get(0).split(" · ")[0] + Lang.t(". Едем?", ". Go?") : Lang.t("Вариантов ", "Options: ") + n + Lang.t(". Какой?", ". Which one?"));
     }
 
     private void chooseTransit(int i) {
         int n = items.size() - 1; // without Google Maps
         android.util.Log.i("NavVoice", "transit choice " + i + " of " + n);
         state = START;
-        title = i < n ? items.get(i).split(" · ")[0] + ": готовлю…" : "Открываю Google Карты…";
+        title = i < n ? items.get(i).split(" · ")[0] + Lang.t(": готовлю…", ": preparing…") : Lang.t("Открываю Google Карты…", "Opening Google Maps…");
         items.clear();
         status = "";
         changed();
         NavMessage tg = new NavMessage(NavMessage.TYPE_TRANSIT_GO).put(NavKeys.INDEX, i < n ? i : -1)
                 .put(NavKeys.REQUEST, String.valueOf(goAttempt));
-        if (!link.send(tg)) failed("Нет связи с телефоном");
+        if (!link.send(tg)) failed(Lang.t("Нет связи с телефоном", "No link to the phone"));
         final int attempt = goAttempt;
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
                 if (state == START && attempt == goAttempt) {
-                    failed("Телефон не ответил");
+                    failed(Lang.t("Телефон не ответил", "The phone didn't answer"));
                     timedOut = true;
                 }
             }
@@ -343,34 +363,34 @@ final class VoiceRoute implements VoiceInput.Listener {
         String err = m.get(NavKeys.ERROR);
         android.util.Log.i("NavVoice", "places for «" + query + "»: " + places.size() + (err != null ? ", " + err : ""));
         if (places.isEmpty() && pickingFrom) {
-            title = "Не нашёл, откуда: " + query;
-            status = err != null ? err : typed ? "введите иначе на телефоне или выберите" : "скажите иначе или выберите";
+            title = Lang.t("Не нашёл, откуда: ", "Start not found: ") + query;
+            status = err != null ? err : typed ? Lang.t("введите иначе на телефоне или выберите", "type it differently on the phone or choose") : Lang.t("скажите иначе или выберите", "say it differently or choose");
             sel = items.size() - 1;
             changed();
-            speaker.say(typed ? "Не нашёл, откуда." : "Не нашёл, откуда. Скажите иначе.", null);
+            speaker.say(typed ? Lang.t("Не нашёл, откуда.", "Start not found.") : Lang.t("Не нашёл, откуда. Скажите иначе.", "Start not found. Say it differently."), null);
             return;
         }
         if (places.isEmpty()) {
             // nothing to confirm: never preselect a route; OsmAnd's blind search only when offline
-            title = "Не нашёл: " + query;
+            title = Lang.t("Не нашёл: ", "Not found: ") + query;
             if (err != null) items.add(OSMAND_ITEM);
             items.add(typed ? TYPED_AGAIN : AGAIN);
             sel = items.size() - 1;
-            status = err != null ? err : typed ? "введите адрес иначе на телефоне" : "скажите адрес иначе";
+            status = err != null ? err : typed ? Lang.t("введите адрес иначе на телефоне", "type the address differently on the phone") : Lang.t("скажите адрес иначе", "say the address differently");
             changed();
-            speaker.say(typed ? "Не нашёл." : "Не нашёл. Скажите иначе.", null);
+            speaker.say(typed ? Lang.t("Не нашёл.", "Not found.") : Lang.t("Не нашёл. Скажите иначе.", "Not found. Say it differently."), null);
             return;
         }
         if (pickingFrom) {
-            title = places.size() == 1 ? "Отсюда начать?" : "Откуда именно?";
-            askAndListen(places.size() == 1 ? places.get(0)[0] + ". Отсюда?" : "Нашёл " + places.size() + ". Какое?");
+            title = places.size() == 1 ? Lang.t("Отсюда начать?", "Start here?") : Lang.t("Откуда именно?", "Which start?");
+            askAndListen(places.size() == 1 ? places.get(0)[0] + Lang.t(". Отсюда?", ". From here?") : Lang.t("Нашёл ", "Found ") + places.size() + Lang.t(". Какое?", ". Which one?"));
             return;
         }
         String nt = m.get(NavKeys.NOTE);
-        title = nt != null ? nt : places.size() == 1 ? "Это место?" : "Какое место?";
+        title = nt != null ? nt : places.size() == 1 ? Lang.t("Это место?", "This place?") : Lang.t("Какое место?", "Which place?");
         int d0 = parse(places.get(0)[4]);
-        String far = d0 > FAR_M ? ", это далеко, " + Fmt.distance(d0) : "";
-        String ask = places.size() == 1 ? places.get(0)[0] + far + ". Это оно?" : "Нашёл " + places.size() + ". Какое?";
+        String far = d0 > FAR_M ? Lang.t(", это далеко, ", ", that is far, ") + Fmt.distance(d0) : "";
+        String ask = places.size() == 1 ? places.get(0)[0] + far + Lang.t(". Это оно?", ". Is that it?") : Lang.t("Нашёл ", "Found ") + places.size() + Lang.t(". Какое?", ". Which one?");
         askAndListen(nt != null ? nt + " " + ask : ask);
     }
 
@@ -380,7 +400,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         if ("share".equals(rq) && m.getBool(NavKeys.PREVIEW)) {
             // a route OsmAnd sent («Отправить на очки»): shown whatever the glasses were doing
             if (isOpen()) close();
-            speaker.say("Маршрут из OsmAnd. Листайте по шагам", null);
+            speaker.say(Lang.t("Маршрут из OsmAnd. Листайте по шагам", "Route from OsmAnd. Scroll through the steps"), null);
             host.voicePreview(kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LAT, 0)), kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LON, 0)), m.get(NavKeys.TEXT, ""),
                     m.get(NavKeys.STAGES, ""), m.get(NavKeys.PREVIEW_WHY, ""));
             return;
@@ -398,7 +418,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         if (m.getBool(NavKeys.OK) && m.getBool(NavKeys.PREVIEW)) {
             // far start: nothing is guided; the route shows as a still picture until a tap
             close();
-            speaker.say("Просмотр. Листайте колесом или свайпом по шагам маршрута", null);
+            speaker.say(Lang.t("Просмотр. Листайте колесом или свайпом по шагам маршрута", "Preview. Scroll with the wheel or swipe through the route steps"), null);
             host.voicePreview(kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LAT, 0)), kz.rokid.navshared.Geo.fromE6(m.getInt(NavKeys.LON, 0)), m.get(NavKeys.TEXT, ""),
                     m.get(NavKeys.STAGES, ""), m.get(NavKeys.PREVIEW_WHY, ""));
             return;
@@ -408,10 +428,10 @@ final class VoiceRoute implements VoiceInput.Listener {
         boolean ok = m.getBool(NavKeys.OK);
         if (ok && goMode != null) host.voiceSetMode(goMode);
         goMode = null;
-        title = ok ? "Маршрут построен" : "Не получилось";
+        title = ok ? Lang.t("Маршрут построен", "Route ready") : Lang.t("Не получилось", "Didn't work");
         status = m.get(NavKeys.TEXT, "");
         changed();
-        speaker.say(ok ? "Маршрут построен" : "Не получилось", null);
+        speaker.say(ok ? Lang.t("Маршрут построен", "Route ready") : Lang.t("Не получилось", "Didn't work"), null);
         if (ok) {
             main.postDelayed(new Runnable() {
                 @Override
@@ -445,15 +465,15 @@ final class VoiceRoute implements VoiceInput.Listener {
                 if (ms[1].length() == 0) {
                     // only the mode: from here (at «Откуда?») or ask again (at «Куда?»)
                     if (state == ASK_FROM) fromHere("mode only");
-                    else retry("способ: " + modeName(typedProfile) + ". Куда?", "Куда?");
+                    else retry(Lang.t("способ: ", "mode: ") + modeName(typedProfile) + Lang.t(". Куда?", ". Where to?"), Lang.t("Куда?", "Where to?"));
                     return;
                 }
                 text = ms[1];
             }
-            if (text.trim().toLowerCase(java.util.Locale.ROOT).matches("(?:до|в|во|к|ко|на)")) {
+            if (text.trim().toLowerCase(java.util.Locale.ROOT).matches("(?:до|в|во|к|ко|на|to|into|towards)")) {
                 // «до» and nothing after it (the recognizer cut the phrase): ask where to
                 if (state == ASK_FROM) fromHere("destination cut off");
-                else retry("", "Куда?");
+                else retry("", Lang.t("Куда?", "Where to?"));
                 return;
             }
             {
@@ -486,11 +506,11 @@ final class VoiceRoute implements VoiceInput.Listener {
                 query = text;
                 pickingFrom = true;
                 state = SEARCH;
-                title = "Ищу, откуда: " + text;
-                status = "телефон ищет…";
+                title = Lang.t("Ищу, откуда: ", "Searching start: ") + text;
+                status = Lang.t("телефон ищет…", "the phone is searching…");
                 changed();
                 if (!link.send(new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text))) {
-                    failed("Нет связи с телефоном");
+                    failed(Lang.t("Нет связи с телефоном", "No link to the phone"));
                 }
                 return;
             }
@@ -498,13 +518,13 @@ final class VoiceRoute implements VoiceInput.Listener {
         if (state == ASK_PLACE) {
             query = text;
             state = SEARCH;
-            title = "Ищу: " + text;
-            status = "телефон ищет адрес…";
+            title = Lang.t("Ищу: ", "Searching: ") + text;
+            status = Lang.t("телефон ищет адрес…", "the phone is searching…");
             changed();
             NavMessage f = new NavMessage(NavMessage.TYPE_FIND).put(NavKeys.QUERY, text);
             if (from != null) f.put(NavKeys.FROM_LAT, from[2]).put(NavKeys.FROM_LON, from[3]);
             if (!link.send(f)) {
-                failed("Нет связи с телефоном");
+                failed(Lang.t("Нет связи с телефоном", "No link to the phone"));
             }
         } else if (state == PICK) {
             int c = VoiceWords.parseChoice(text, places.size());
@@ -517,26 +537,26 @@ final class VoiceRoute implements VoiceInput.Listener {
             } else if ((c = byName(text)) >= 0) {
                 choosePlace(c);
             } else {
-                retry("не понял: «" + text + "»", "Скажите да, или номер");
+                retry(Lang.t("не понял: «", "didn't get: «") + text + "»", Lang.t("Скажите да, или номер", "Say yes, or a number"));
             }
         } else if (state == CONFIRM_FAR) {
             int c = VoiceWords.parseChoice(text, 1);
             // only a clear "да" goes on; anything else is not a yes
             if (c == 0) confirmedPlace();
             else if (c == VoiceWords.CANCEL) start();
-            else retry("не понял: «" + text + "»", "Скажите да или нет");
+            else retry(Lang.t("не понял: «", "didn't get: «") + text + "»", Lang.t("Скажите да или нет", "Say yes or no"));
         } else if (state == PICK_TRANSIT) {
             int c = VoiceWords.parseChoice(text, items.size());
             if (c == VoiceWords.CANCEL) close();
             else if (c >= 0) chooseTransit(c);
-            else if (text.toLowerCase(java.util.Locale.ROOT).contains("гугл")) chooseTransit(items.size() - 1);
-            else retry("не понял: «" + text + "»", "Скажите номер варианта");
+            else if (text.toLowerCase(java.util.Locale.ROOT).matches(".*(гугл|google).*")) chooseTransit(items.size() - 1);
+            else retry(Lang.t("не понял: «", "didn't get: «") + text + "»", Lang.t("Скажите номер варианта", "Say the option number"));
         } else if (state == ASK_MODE) {
             String p = VoiceWords.parseMode(text);
             int i = -1;
             for (int k = 0; k < MODE_PROFILES.length; k++) if (MODE_PROFILES[k].equals(p)) i = k;
             if (i >= 0) chooseMode(i);
-            else retry("не понял: «" + text + "»", "Пешком, велосипед, машина или транспорт?");
+            else retry(Lang.t("не понял: «", "didn't get: «") + text + "»", Lang.t("Пешком, велосипед, машина или транспорт?", "On foot, bike, car or transit?"));
         }
     }
 
@@ -550,18 +570,18 @@ final class VoiceRoute implements VoiceInput.Listener {
                 // something was said but not understood: ask again, never take "here" silently
                 sel = 1;
                 if (++misses >= 2) {
-                    status = message + " · нажмите: отсюда, или листайте";
+                    status = message + Lang.t(" · нажмите: отсюда, или листайте", " · press: from here, or scroll");
                     sel = 0;
                     changed();
                 } else {
                     status = message;
-                    askAndListen("Не расслышал. Откуда?");
+                    askAndListen(Lang.t("Не расслышал. Откуда?", "Didn't catch that. Where from?"));
                 }
             }
             return;
         }
         if (state == ASK_PLACE) {
-            status = message + " · нажмите, чтобы повторить";
+            status = message + Lang.t(" · нажмите, чтобы повторить", " · press to retry");
             changed();
         } else if (state == PICK || state == ASK_MODE || state == CONFIRM_FAR || state == PICK_TRANSIT) {
             retry(message, null);
@@ -594,12 +614,12 @@ final class VoiceRoute implements VoiceInput.Listener {
                 state = CONFIRM_FAR;
                 shownAt = System.currentTimeMillis();
                 misses = 0;
-                title = "Далеко: " + Fmt.distance(d);
+                title = Lang.t("Далеко: ", "Far: ") + Fmt.distance(d);
                 items.clear();
-                items.add("Да, " + p[0] + (p[1].length() > 0 ? ", " + p[1] : ""));
-                items.add(typed ? "Нет, закрыть" : "Нет, сказать заново");
+                items.add(Lang.t("Да, ", "Yes, ") + p[0] + (p[1].length() > 0 ? ", " + p[1] : ""));
+                items.add(typed ? Lang.t("Нет, закрыть", "No, close") : Lang.t("Нет, сказать заново", "No, say it again"));
                 sel = 1; // the safe choice is preselected
-                askAndListen((p[1].length() > 0 ? p[1] + ", " : "") + Fmt.distance(d) + ". Точно туда?");
+                askAndListen((p[1].length() > 0 ? p[1] + ", " : "") + Fmt.distance(d) + Lang.t(". Точно туда?", ". Really there?"));
                 return;
             }
         }
@@ -623,7 +643,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         for (String s : MODE_ITEMS) items.add(s);
         sel = 0;
-        askAndListen("Пешком, на велосипеде, на машине, или на транспорте?");
+        askAndListen(Lang.t("Пешком, на велосипеде, на машине, или на транспорте?", "On foot, by bike, by car, or by transit?"));
     }
 
     private void chooseMode(int i) {
@@ -643,15 +663,15 @@ final class VoiceRoute implements VoiceInput.Listener {
         items.clear();
         final boolean transit = NavKeys.PROFILE_TRANSIT.equals(profile) && host.ownTransit() && !places.isEmpty();
         if (transit) go.put(NavKeys.OWN_TRANSIT, true);
-        title = transit ? "Транспорт: ищу линии…" : MODE_ITEMS[i] + ": строю маршрут…";
-        status = transit ? "в первый раз скачиваю линии района, до 2 минут" : "";
+        title = transit ? Lang.t("Транспорт: ищу линии…", "Transit: looking for lines…") : MODE_ITEMS[i] + Lang.t(": строю маршрут…", ": building the route…");
+        status = transit ? Lang.t("в первый раз скачиваю линии района, до 2 минут", "first time: downloading the area's lines, up to 2 minutes") : "";
         changed();
         timedOut = false;
         final int attempt = ++goAttempt;
         go.put(NavKeys.REQUEST, String.valueOf(attempt));
         go.put(NavKeys.SHARED, host.sharedRoute());
         if (from != null) go.put(NavKeys.FROM_LAT, from[2]).put(NavKeys.FROM_LON, from[3]).put(NavKeys.FROM_NAME, from[0]);
-        if (!link.send(go)) failed("Нет связи с телефоном");
+        if (!link.send(go)) failed(Lang.t("Нет связи с телефоном", "No link to the phone"));
         // the phone waits up to ~2 + 24 s for OsmAnd; a stale timer of an earlier attempt
         // must not fail this one
         main.postDelayed(new Runnable() {
@@ -659,7 +679,7 @@ final class VoiceRoute implements VoiceInput.Listener {
             public void run() {
                 if (state == START && attempt == goAttempt) {
                     android.util.Log.i("NavVoice", "go " + attempt + " timed out");
-                    failed("Телефон не ответил");
+                    failed(Lang.t("Телефон не ответил", "The phone didn't answer"));
                     timedOut = true;
                 }
             }
@@ -669,7 +689,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     private void failed(String why) {
         state = RESULT;
         items.clear();
-        title = "Не получилось";
+        title = Lang.t("Не получилось", "Didn't work");
         status = why;
         changed();
     }
@@ -678,7 +698,7 @@ final class VoiceRoute implements VoiceInput.Listener {
     private void retry(String why, String prompt) {
         status = why;
         if (++misses >= 2) {
-            status = (why.isEmpty() ? "" : why + " · ") + "выберите листанием и нажатием";
+            status = (why.isEmpty() ? "" : why + " · ") + Lang.t("выберите листанием и нажатием", "choose by scrolling and pressing");
             changed();
             return;
         }
@@ -720,14 +740,14 @@ final class VoiceRoute implements VoiceInput.Listener {
         if (typed) {
             // typed on the phone: the answer comes by swipe/ring and press, never the mic
             listening = false;
-            if (state == ASK_PLACE || state == ASK_FROM) status = "выберите листанием и нажатием";
+            if (state == ASK_PLACE || state == ASK_FROM) status = Lang.t("выберите листанием и нажатием", "choose by scrolling and pressing");
             changed();
             return;
         }
         listening = true;
         // only «Откуда» with "here" selected ends on short silence; other steps keep 6 s
         voice.noSpeechMs = state == ASK_FROM && sel == 0 ? FROM_SILENCE_MS : 6000;
-        if (state == ASK_PLACE) status = "говорите…";
+        if (state == ASK_PLACE) status = Lang.t("говорите…", "speak…");
         changed();
         voice.listen(this);
     }

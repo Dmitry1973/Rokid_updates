@@ -1,5 +1,7 @@
 package kz.rokid.nav;
 
+import kz.rokid.navshared.Lang;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -38,7 +40,8 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
     private static final int ITEM_ALIGN = 10;
     private static final int ITEM_SHARED = 11;
     private static final int ITEM_TRANSIT = 12;
-    private static final int ITEM_EXIT = 13;
+    private static final int ITEM_LANG = 13;
+    private static final int ITEM_EXIT = 14;
     /** Last guidance, kept for the process so a return shows it before the phone answers. */
     private static NavMessage lastNav;
     private boolean exitArmed;
@@ -91,6 +94,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs = getSharedPreferences("nav", MODE_PRIVATE);
+        Lang.english = prefs.getBoolean("english", false);
         view = new NavView(this);
         view.mode = prefs.getInt("mode", NavView.MODE_WALK);
         view.bike = prefs.getBoolean("bike", false);
@@ -299,25 +303,26 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     private void rebuildMenu() {
         view.menuItems.clear();
-        view.menuItems.add("‹ К карте");
-        view.menuItems.add("Сбросить маршрут");
-        view.menuItems.add("Весь маршрут");
-        view.menuItems.add("Маршрут голосом");
-        String cur = view.mode == NavView.MODE_DRIVE ? "на машине" : view.bike ? "велосипед" : "пешком";
-        view.menuItems.add(modeSetting == MODE_SET_AUTO ? "Режим: как в OsmAnd (" + cur + ")" : "Режим: " + cur);
-        String map = view.mapView == MapRenderer.VIEW_TOP ? "сверху"
-                : view.mapView == MapRenderer.VIEW_FORWARD ? "3D вперёд" : "выкл";
-        view.menuItems.add("Карта: " + map);
-        view.menuItems.add("Наклон 3D: " + (view.tilt >= MapRenderer.TILTS.length ? "по голове"
+        view.menuItems.add(Lang.t("‹ К карте", "‹ Back to map"));
+        view.menuItems.add(Lang.t("Сбросить маршрут", "Reset route"));
+        view.menuItems.add(Lang.t("Весь маршрут", "Whole route"));
+        view.menuItems.add(Lang.t("Маршрут голосом", "Route by voice"));
+        String cur = view.mode == NavView.MODE_DRIVE ? Lang.t("на машине", "by car") : view.bike ? Lang.t("велосипед", "bike") : Lang.t("пешком", "on foot");
+        view.menuItems.add(modeSetting == MODE_SET_AUTO ? Lang.t("Режим: как в OsmAnd (", "Mode: as in OsmAnd (") + cur + ")" : Lang.t("Режим: ", "Mode: ") + cur);
+        String map = view.mapView == MapRenderer.VIEW_TOP ? Lang.t("сверху", "from above")
+                : view.mapView == MapRenderer.VIEW_FORWARD ? Lang.t("3D вперёд", "3D ahead") : Lang.t("выкл", "off");
+        view.menuItems.add(Lang.t("Карта: ", "Map: ") + map);
+        view.menuItems.add(Lang.t("Наклон 3D: ", "3D tilt: ") + (view.tilt >= MapRenderer.TILTS.length ? Lang.t("по голове", "by head")
                 : MapRenderer.TILTS[view.tilt] + "°"));
-        String[] rotNames = {"по голове", "по движению", "север вверху"};
-        view.menuItems.add("Поворот: " + rotNames[view.rotateMode]);
-        view.menuItems.add("Улицы: " + (view.streetNames ? "вкл" : "выкл"));
-        view.menuItems.add("Номера домов: " + (view.houseNumbers ? "вкл" : "выкл"));
-        view.menuItems.add("Выровнять по телефону");
-        view.menuItems.add(sharedRoute() ? "Путь: общий с OsmAnd" : "Путь: строит OsmAnd");
-        view.menuItems.add(ownTransit() ? "Транспорт: свои маршруты" : "Транспорт: Google Карты");
-        view.menuItems.add("Закрыть навигацию");
+        String[] rotNames = {Lang.t("по голове", "by head"), Lang.t("по движению", "by movement"), Lang.t("север вверху", "north up")};
+        view.menuItems.add(Lang.t("Поворот: ", "Rotation: ") + rotNames[view.rotateMode]);
+        view.menuItems.add(Lang.t("Улицы: ", "Streets: ") + (view.streetNames ? Lang.t("вкл", "on") : Lang.t("выкл", "off")));
+        view.menuItems.add(Lang.t("Номера домов: ", "House numbers: ") + (view.houseNumbers ? Lang.t("вкл", "on") : Lang.t("выкл", "off")));
+        view.menuItems.add(Lang.t("Выровнять по телефону", "Align with phone"));
+        view.menuItems.add(sharedRoute() ? Lang.t("Путь: общий с OsmAnd", "Path: shared with OsmAnd") : Lang.t("Путь: строит OsmAnd", "Path: OsmAnd builds it"));
+        view.menuItems.add(ownTransit() ? Lang.t("Транспорт: свои маршруты", "Transit: own routes") : Lang.t("Транспорт: Google Карты", "Transit: Google Maps"));
+        view.menuItems.add(Lang.menuLabel());
+        view.menuItems.add(Lang.t("Закрыть навигацию", "Close navigation"));
         exitArmed = false;
     }
 
@@ -363,7 +368,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
                 view.store.route = null;
                 view.overviewUntil = 0;
                 link.send(new NavMessage(NavMessage.TYPE_RESET_ROUTE));
-                view.toast(any ? "маршрут сброшен" : "маршрута не было; OsmAnd тоже остановлен");
+                view.toast(any ? Lang.t("маршрут сброшен", "route reset") : Lang.t("маршрута не было; OsmAnd тоже остановлен", "no route; OsmAnd stopped too"));
                 view.invalidate();
                 return;
             case ITEM_MODE:
@@ -390,7 +395,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             case ITEM_OVERVIEW:
                 view.menuOpen = false;
                 if (view.store.route == null || Double.isNaN(view.store.route.destLat)) {
-                    view.toast("маршрута нет");
+                    view.toast(Lang.t("маршрута нет", "no route"));
                 } else {
                     view.overviewUntil = System.currentTimeMillis() + 10000;
                 }
@@ -399,9 +404,15 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             case ITEM_ALIGN:
                 view.fusion.requestCompass();
                 view.menuOpen = false;
-                view.toast("держите телефон перед собой, экран включён");
+                view.toast(Lang.t("держите телефон перед собой, экран включён", "hold the phone in front of you, screen on"));
                 view.invalidate();
                 return;
+            case ITEM_LANG:
+                Lang.english = !Lang.english;
+                e.putBoolean("english", Lang.english);
+                VoiceRoute.refreshLabels();
+                link.send(new NavMessage(NavMessage.TYPE_LANG)); // the bridge switches too
+                break;
             case ITEM_TILT:
                 view.tilt = (view.tilt + 1) % (MapRenderer.TILTS.length + 1);
                 e.putInt("tilt", view.tilt);
@@ -425,7 +436,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             default:
                 if (!exitArmed) { // second OK confirms; the route in OsmAnd stays either way
                     exitArmed = true;
-                    view.menuItems.set(ITEM_EXIT, "Закрыть? Нажмите ещё раз");
+                    view.menuItems.set(ITEM_EXIT, Lang.t("Закрыть? Нажмите ещё раз", "Close? Press again"));
                     view.invalidate();
                     return;
                 }
@@ -453,7 +464,7 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
             voice.start();
         } else {
             view.menuOpen = true;
-            view.menuItems.set(ITEM_VOICE, "Маршрут голосом: нет доступа к микрофону");
+            view.menuItems.set(ITEM_VOICE, Lang.t("Маршрут голосом: нет доступа к микрофону", "Route by voice: no microphone access"));
             view.invalidate();
         }
     }

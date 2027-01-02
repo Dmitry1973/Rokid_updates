@@ -75,7 +75,7 @@ public final class TransitTrip {
 
     private static String stopName(TransitRoute r, int i) {
         String n = r.name(i);
-        return n == null || n.isEmpty() ? "остановка " + (i + 1) : n;
+        return n == null || n.isEmpty() ? Lang.t("остановка ", "stop ") + (i + 1) : n;
     }
 
     /** "Автобус 65 → Хатаи". */
@@ -123,7 +123,7 @@ public final class TransitTrip {
         }
         if (phase == WALK1 && dBoard < AT_STOP_M) {
             phase = WAIT;
-            say = "Остановка " + board() + ". Ждите: " + r.title().toLowerCase(java.util.Locale.ROOT);
+            say = Lang.t("Остановка ", "Stop ") + board() + Lang.t(". Ждите: ", ". Wait for: ") + r.title().toLowerCase(java.util.Locale.ROOT);
         }
         if (phase == RIDE) {
             int left = TransitPlanner.stopsLeft(r, from[leg], to[leg], lat, lon);
@@ -132,54 +132,54 @@ public final class TransitTrip {
                     leg++;
                     phase = WALK1;
                     warned = false;
-                    String s = "Выходите. Пересадка: " + lines[leg].title().toLowerCase(java.util.Locale.ROOT);
+                    String s = Lang.t("Выходите. Пересадка: ", "Get off. Change to: ") + lines[leg].title().toLowerCase(java.util.Locale.ROOT);
                     say = null;
                     update(lat, lon); // the change walk may be zero metres: at the stop already
                     say = say == null ? s : s + ". " + say;
                     return;
                 }
                 phase = WALK2;
-                say = "Выходите. Дальше пешком";
+                say = Lang.t("Выходите. Дальше пешком", "Get off. Walk on");
             } else if (left == 1 && !warned) {
                 warned = true;
-                say = "Выходите на следующей";
+                say = Lang.t("Выходите на следующей", "Get off at the next stop");
             }
         }
         if (phase == WALK2 && dDest < ARRIVED_M) {
             phase = DONE;
-            say = "Вы на месте";
+            say = Lang.t("Вы на месте", "You have arrived");
         }
         switch (phase) {
             case WALK1:
-                line1 = (leg > 0 ? "Пересадка: к «" : "К остановке «") + board() + "» · " + Fmt.distance((int) Math.round(dBoard));
+                line1 = (leg > 0 ? Lang.t("Пересадка: к «", "Change: to «") : Lang.t("К остановке «", "To the stop «")) + board() + "» · " + Fmt.distance((int) Math.round(dBoard));
                 line2 = lineTitle();
                 leftM = (int) Math.round(dBoard + restM(leg));
                 leftS = (int) Math.round(dBoard / 1.25 + restS(leg));
                 break;
             case WAIT:
-                line1 = "Ждите: " + lineTitle();
-                line2 = "ехать " + stops() + " ост. · выход «" + exit() + "»"
-                        + (r.intervalMin > 0 ? " · раз в ~" + r.intervalMin + "\u00a0мин" : "");
+                line1 = Lang.t("Ждите: ", "Wait for: ") + lineTitle();
+                line2 = Lang.t("ехать ", "ride ") + stops() + Lang.t(" ост. · выход «", " stops · get off «") + exit() + "»"
+                        + (r.intervalMin > 0 ? Lang.t(" · раз в ~", " · every ~") + r.intervalMin + Lang.t("\u00a0мин", "\u00a0min") : "");
                 leftM = (int) Math.round(restM(leg));
                 leftS = (int) Math.round(restS(leg));
                 break;
             case RIDE: {
                 int left = Math.max(1, TransitPlanner.stopsLeft(r, from[leg], to[leg], lat, lon));
-                line1 = left == 1 ? "Выходите на следующей" : r.title() + " · ещё " + left + " ост.";
-                line2 = "Выход: «" + exit() + "»" + (leg + 1 < lines.length ? " · пересадка" : "");
+                line1 = left == 1 ? Lang.t("Выходите на следующей", "Get off at the next stop") : r.title() + Lang.t(" · ещё ", " · ") + left + Lang.t(" ост.", " stops left");
+                line2 = Lang.t("Выход: «", "Get off: «") + exit() + "»" + (leg + 1 < lines.length ? Lang.t(" · пересадка", " · change") : "");
                 double rest = Math.max(0, rideLen[leg] - along);
                 leftM = (int) Math.round(rest + restM(leg) - rideLen[leg]);
                 leftS = (int) Math.round(rest / speed(r) + restS(leg) - rideLen[leg] / speed(r));
                 break;
             }
             case WALK2:
-                line1 = "Пешком до цели · " + Fmt.distance((int) Math.round(dDest));
+                line1 = Lang.t("Пешком до цели · ", "Walk to the goal · ") + Fmt.distance((int) Math.round(dDest));
                 line2 = destName;
                 leftM = (int) Math.round(dDest);
                 leftS = (int) Math.round(dDest * 1.3 / 1.25);
                 break;
             default:
-                line1 = "Вы на месте";
+                line1 = Lang.t("Вы на месте", "You have arrived");
                 line2 = destName;
                 leftM = 0;
                 leftS = 0;

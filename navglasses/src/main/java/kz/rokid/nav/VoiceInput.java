@@ -1,5 +1,7 @@
 package kz.rokid.nav;
 
+import kz.rokid.navshared.Lang;
+
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioFormat;
@@ -62,7 +64,7 @@ final class VoiceInput {
     /** Bumped on every new phrase, so an old recorder thread stops for good. */
     private volatile int session;
     private Thread recorder;
-    /** Which path the last phrase took, for the screen: "очки" or "телефон". */
+    /** Which path the last phrase took, for the screen: Lang.t("очки", "glasses") or Lang.t("телефон", "phone"). */
     String path = "";
 
     VoiceInput(Context context, PhoneLink link) {
@@ -113,7 +115,7 @@ final class VoiceInput {
     // ---- recognizer on the glasses --------------------------------------------------------
 
     private void listenLocal() {
-        path = "очки";
+        path = Lang.t("очки", "glasses");
         try {
             local = SpeechRecognizer.createSpeechRecognizer(context);
         } catch (RuntimeException e) {
@@ -134,7 +136,7 @@ final class VoiceInput {
             public void onError(int error) {
                 destroyLocal();
                 if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                    fail("Не расслышал");
+                    fail(Lang.t("Не расслышал", "Didn't catch that"));
                 } else {
                     // the glasses recognizer does not work here: use the phone from now on
                     localBroken = true;
@@ -177,7 +179,7 @@ final class VoiceInput {
     // ---- record here, recognize on the phone ----------------------------------------------
 
     private void listenViaPhone() {
-        path = "телефон";
+        path = Lang.t("телефон", "phone");
         recording = true;
         waitingPhone = true;
         final int id = ++session;
@@ -295,7 +297,7 @@ final class VoiceInput {
         Capture cap = open(id);
         if (cap == null) {
             recording = false;
-            postFail(id == session ? "Микрофон не запустился" : "Отменено");
+            postFail(id == session ? Lang.t("Микрофон не запустился", "Microphone didn't start") : Lang.t("Отменено", "Cancelled"));
             return;
         }
         AudioRecord rec = cap.rec;
@@ -313,13 +315,13 @@ final class VoiceInput {
             rec.release();
             return;
         }
-        path = "телефон, " + cap.name;
+        path = Lang.t("телефон, ", "phone, ") + cap.name;
         Log.i(TAG, "capture " + cap.name);
         if (!link.send(new NavMessage(NavMessage.TYPE_ASR_START).put("r", RATE))) {
             rec.stop();
             rec.release();
             recording = false;
-            postFail("Нет связи с телефоном");
+            postFail(Lang.t("Нет связи с телефоном", "No link to the phone"));
             return;
         }
         if (id != session) {
@@ -456,7 +458,7 @@ final class VoiceInput {
             public void run() {
                 if (waitingPhone && id == session) {
                     waitingPhone = false;
-                    fail("Телефон не ответил");
+                    fail(Lang.t("Телефон не ответил", "The phone didn't answer"));
                 }
             }
         }, 15000);
@@ -476,7 +478,7 @@ final class VoiceInput {
         Listener l = listener;
         listener = null;
         if (l == null) return;
-        if (text == null || text.trim().isEmpty()) l.onVoiceError("Не расслышал");
+        if (text == null || text.trim().isEmpty()) l.onVoiceError(Lang.t("Не расслышал", "Didn't catch that"));
         else l.onHeard(text.trim());
     }
 
