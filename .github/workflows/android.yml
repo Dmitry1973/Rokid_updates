@@ -31,3 +31,4 @@ jobs:
             horizon/build/outputs/apk/debug/horizon-debug.apk
             navglasses/build/outputs/apk/debug/navglasses-debug.apk
             navphone/build/outputs/apk/debug/navphone-debug.apk
+            guitar/build/outputs/apk/debug/guitar-debug.apk
