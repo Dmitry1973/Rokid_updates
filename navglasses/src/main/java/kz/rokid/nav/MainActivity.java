@@ -148,6 +148,11 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         android.hardware.Sensor grv = sensors == null ? null
                 : sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GAME_ROTATION_VECTOR);
         if (grv != null) sensors.registerListener(this, grv, android.hardware.SensorManager.SENSOR_DELAY_GAME);
+        // steps shake the head: proof of walking for the GPS course (a still phone fakes speed indoors)
+        android.hardware.Sensor lin = sensors == null ? null
+                : sensors.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION);
+        if (lin != null) sensors.registerListener(this, lin, android.hardware.SensorManager.SENSOR_DELAY_GAME);
+        else android.util.Log.i("NavHead", "no linear acceleration sensor: GPS aligns only at vehicle speed");
     }
 
     @Override
@@ -183,6 +188,10 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
 
     @Override
     public void onSensorChanged(android.hardware.SensorEvent e) {
+        if (e.sensor.getType() == android.hardware.Sensor.TYPE_LINEAR_ACCELERATION) {
+            view.fusion.onMotion(e.values[0], e.values[1], e.values[2], System.currentTimeMillis());
+            return;
+        }
         android.hardware.SensorManager.getRotationMatrixFromVector(rot, e.values);
         // look direction = device -Z (same as the Horizon app)
         double east = -rot[2];
@@ -307,7 +316,17 @@ public class MainActivity extends Activity implements PhoneLink.Listener, VoiceR
         view.menuItems.add(Lang.t("Сбросить маршрут", "Reset route"));
         view.menuItems.add(Lang.t("Весь маршрут", "Whole route"));
         view.menuItems.add(Lang.t("Маршрут голосом", "Route by voice"));
-        String cur = view.mode == NavView.MODE_DRIVE ? Lang.t("на машине", "by car") : view.bike ? Lang.t("велосипед", "bike") : Lang.t("пешком", "on foot");
+        // the chosen step, not the applied mode: the choice is applied 2.5 s after browsing stops
+        boolean drive = view.mode == NavView.MODE_DRIVE, bike = view.bike;
+        if (modeSetting == MODE_SET_WALK) { drive = false; bike = false; }
+        else if (modeSetting == MODE_SET_BIKE) { drive = false; bike = true; }
+        else if (modeSetting == MODE_SET_DRIVE) { drive = true; bike = false; }
+        else if (NavKeys.isTravelProfile(view.osmProfile)) {
+            String lp = NavKeys.lineProfile(view.osmProfile);
+            drive = "car".equals(lp);
+            bike = "bike".equals(lp);
+        }
+        String cur = drive ? Lang.t("на машине", "by car") : bike ? Lang.t("велосипед", "bike") : Lang.t("пешком", "on foot");
         view.menuItems.add(modeSetting == MODE_SET_AUTO ? Lang.t("Режим: как в OsmAnd (", "Mode: as in OsmAnd (") + cur + ")" : Lang.t("Режим: ", "Mode: ") + cur);
         String map = view.mapView == MapRenderer.VIEW_TOP ? Lang.t("сверху", "from above")
                 : view.mapView == MapRenderer.VIEW_FORWARD ? Lang.t("3D вперёд", "3D ahead") : Lang.t("выкл", "off");

@@ -3,6 +3,15 @@
 Glasses app «Навигация» (kz.rokid.nav) and phone bridge «Мост навигации» (kz.rokid.navbridge).
 Newest first. Entries up to glasses 0.7.18 / bridge 0.6.19 are in the root [CHANGELOG.md](../CHANGELOG.md).
 
+## Navigation 0.7.24 (2027-01-02; bridge stays 0.6.25)
+- Heading: the GPS course counts as walking only with steps felt by the glasses (RMS of the linear
+  acceleration ≥ 0.6 m/s² over ~2 s), a course within 30° of where the run started, and a distance
+  of 20 m or twice the position accuracy. Faster than 15 km/h with accuracy 15 m or better counts
+  as a car or a bike without steps (40 m or 3× accuracy). Indoors a still phone faked 3-6 km/h
+  with a steady course while the glasses lay on the table and turned the map by 37°. Applies to
+  the first alignment and the continuous correction. NavHead logs "motion" and the run distance.
+- Menu «Режим» shows the step being chosen while browsing, not the mode still applied.
+
 ## Navigation 0.7.23 + Nav bridge 0.6.25 (2027-01-02)
 - Heading: no automatic compass re-align any more. Picking the phone up from the table and holding
   it 6 s turned the map by 129° while the glasses lay still. After the first alignment only

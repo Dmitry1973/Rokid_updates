@@ -178,9 +178,10 @@ public class NavSharedTest {
         f.onCourse(90, 0, 0); // standing: course held, no alignment
         assertEquals(90, f.heading(HeadingFusion.MODE_HEAD, 0));
         assertEquals(HeadingFusion.SRC_COURSE, f.source());
-        // walking east while the gyro says 10 deg: offset 80 (after 5 s of proven walking)
-        for (int t = 0; t <= 6000; t += 100) {
+        // walking east while the gyro says 10 deg: offset 80 (after proven walking: steps, 20 m)
+        for (int t = 0; t <= 16000; t += 100) {
             f.onHead(10, t);
+            walkShake(f, t);
             if (t % 1000 == 0) f.onCourse(90, 5, 8, t);
         }
         f.onHead(10, 4000 + 2000); // keep the yaw fresh
@@ -287,16 +288,17 @@ public class NavSharedTest {
         f.onHead(40, 4100); // head turns right 30
         assertEquals(230, f.heading(HeadingFusion.MODE_HEAD, 4100));
         // walking: GPS course wins (after proven walking) and the compass may not override it
-        for (int t = 4200; t <= 16000; t += 100) {
+        for (int t = 4200; t <= 22000; t += 100) {
             f.onHead(40, t);
+            walkShake(f, t);
             if (t % 1000 == 0) f.onCourse(100, 5, 6, t);
         }
-        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 16000));
-        for (int t = 16100; t <= 24000; t += 100) {
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 22000));
+        for (int t = 22100; t <= 30000; t += 100) {
             f.onHead(40, t);
             if (t % 500 == 0) f.onPhoneCompass(300, t);
         }
-        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 24000));
+        assertEquals(100, f.heading(HeadingFusion.MODE_HEAD, 30000));
     }
 
     @Test
@@ -1077,5 +1079,62 @@ public class NavSharedTest {
             Lang.english = false;
         }
         assertEquals("налево", Maneuver.text(Maneuver.TL, 0));
+    }
+
+    /** Head bob of walking: about 2 steps a second, ±2 m/s² vertical. */
+    private static void walkShake(HeadingFusion f, long t) {
+        f.onMotion(0.3, 2 * Math.sin(t * 2 * Math.PI / 500.0), 0.2, t);
+    }
+
+    @Test
+    public void stillGlassesIgnoreFakeIndoorWalk() {
+        // 01-02 13:42 replay: glasses and phone lying still, GPS says 3-6 km/h, acc 13-15 m
+        HeadingFusion f = new HeadingFusion();
+        int[][] gps = {{63, 3, 13}, {66, 4, 13}, {72, 6, 14}, {56, 3, 14}, {43, 4, 14}, {43, 3, 15}, {40, 3, 15},
+                {15, 4, 14}, {19, 3, 14}, {22, 5, 14}, {57, 4, 14}, {44, 3, 14}, {32, 4, 14}, {53, 5, 14}, {63, 4, 14}};
+        long t = 0;
+        for (int i = 0; i < 4000; i += 100) {
+            f.onHead(-90, i);
+            f.onMotion(0.02, -0.03, 0.01, i); // sensor noise only
+            if (i % 500 == 0) f.onPhoneCompass(80, i);
+        }
+        assertEquals(80, f.heading(HeadingFusion.MODE_HEAD, 4000));
+        f.takeEvent(); // the compass alignment
+        t = 4000;
+        for (int k = 0; k < 40; k++) {
+            int[] g = gps[k % gps.length];
+            for (int j = 0; j < 10; j++) {
+                t += 100;
+                f.onHead(-90, t);
+                f.onMotion(0.02, -0.03, 0.01, t);
+            }
+            f.onCourse(g[0], g[1], g[2], t);
+            assertNull(f.takeEvent());
+        }
+        assertEquals(80, f.heading(HeadingFusion.MODE_HEAD, t));
+        assertTrue(f.debug().contains("motion=0.0"));
+        // the same numbers while really walking: still too little distance for 14 m accuracy in 5 s,
+        // but 25 s of steps in one direction align
+        HeadingFusion w = new HeadingFusion();
+        long u = 0;
+        for (; u <= 30000; u += 100) {
+            w.onHead(-90, u);
+            walkShake(w, u);
+            if (u % 1000 == 0) w.onCourse(50, 4, 14, u);
+            if (u == 8000) assertEquals(50, w.heading(HeadingFusion.MODE_HEAD, u)); // course only, no offset yet
+        }
+        assertEquals(50, w.heading(HeadingFusion.MODE_HEAD, 30000));
+        assertEquals(HeadingFusion.SRC_HEAD, w.source());
+        assertTrue(w.takeEvent().startsWith("align gps course=50"));
+        // a car on a smooth road: no steps, but 40 km/h with 5 m accuracy
+        HeadingFusion c = new HeadingFusion();
+        for (long v = 0; v <= 8000; v += 100) {
+            c.onHead(0, v);
+            c.onMotion(0.1, 0.1, 0.1, v);
+            if (v % 1000 == 0) c.onCourse(200, 40, 5, v);
+        }
+        c.onHead(0, 8000);
+        assertEquals(200, c.heading(HeadingFusion.MODE_HEAD, 8000));
+        assertEquals(HeadingFusion.SRC_HEAD, c.source());
     }
 }
