@@ -273,7 +273,7 @@ final class PlaceFinder {
             }
             // a named city: its airport, port or station can lie 20+ km from the centre
             // around a chosen start (an airport) the place can be 20+ km away: a wider first box
-            double[] spans = !havePos ? new double[] {0} : city != null || local ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
+            double[] spans = !havePos ? new double[] {0} : city != null || local ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5, 6.0};
             for (int si = 0; si < spans.length; si++) {
                 double span = spans[si];
                 if (!found.isEmpty()) break;

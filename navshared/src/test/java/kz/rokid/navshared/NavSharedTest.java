@@ -951,6 +951,10 @@ public class NavSharedTest {
         assertEquals(NavKeys.PROFILE_WALK, VoiceWords.splitMode("пешком")[0]);
         assertEquals("", VoiceWords.splitMode("пешком")[1]);
         // place names with such words keep them
+        // «пешком до…» typed with «На машине» pressed: the words win; no words, the button
+        assertEquals(NavKeys.PROFILE_WALK, VoiceWords.chooseProfile(NavKeys.PROFILE_CAR, VoiceWords.splitMode("пешком до ибиса")[0]));
+        assertEquals(NavKeys.PROFILE_CAR, VoiceWords.chooseProfile(NavKeys.PROFILE_CAR, null));
+        assertNull(VoiceWords.chooseProfile(null, null));
         assertEquals("", VoiceWords.splitMode("пешком до")[1]); // the rest cut off by the recognizer
         assertEquals("holiday inn самал", VoiceWords.destinationOnly(VoiceWords.splitMode("пешком до holiday inn самал")[1], true));
         assertNull(VoiceWords.splitMode("автовокзал"));

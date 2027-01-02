@@ -327,6 +327,7 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         state = PICK;
         misses = 0;
+        status = ""; // «телефон ищет адрес…» stayed under the list
         items.clear();
         for (String[] p : places) {
             int d = parse(p[4]);
@@ -434,11 +435,13 @@ final class VoiceRoute implements VoiceInput.Listener {
         }
         if (state == ASK_FROM || state == ASK_PLACE) {
             // a whole command can carry the mode («на машине до гостиницы ибис», «… на автобусе»):
-            // the mode question is skipped later; a pressed mode on the phone wins
+            // the mode question is skipped later; the words win over a button pressed on the phone
             String[] ms = VoiceWords.splitMode(text);
             if (ms != null) {
-                if (typedProfile == null) typedProfile = ms[0];
-                android.util.Log.i("NavVoice", "mode in the phrase: " + ms[0] + ", rest «" + ms[1] + "»");
+                String pressed = typedProfile;
+                typedProfile = VoiceWords.chooseProfile(pressed, ms[0]);
+                android.util.Log.i("NavVoice", "mode in the phrase: " + ms[0] + (pressed != null ? " (pressed " + pressed + ")" : "")
+                        + " → " + typedProfile + ", rest «" + ms[1] + "»");
                 if (ms[1].length() == 0) {
                     // only the mode: from here (at «Откуда?») or ask again (at «Куда?»)
                     if (state == ASK_FROM) fromHere("mode only");

@@ -137,4 +137,12 @@ public final class VoiceWords {
         if (to.matches(".*\\s(?:от|из|с)\\s.*")) return null; // «до X от Y»: a whole trip, fromTo reads it
         return AddressWords.nominative(to);
     }
+
+    /**
+     * The mode for the route: one said in the command wins over a button pressed on the phone
+     * (the words are the more deliberate choice); null = ask.
+     */
+    public static String chooseProfile(String pressed, String spoken) {
+        return spoken != null ? spoken : pressed;
+    }
 }
