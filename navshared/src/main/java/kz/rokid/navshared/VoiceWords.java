@@ -88,4 +88,47 @@ public final class VoiceWords {
         String t = text.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е').replaceAll("[^а-яa-z ]", " ").trim();
         return t.matches("(?:.*\\s)?(?:отсюда|здесь|тут|с места|от меня|мое местоположение|местоположение|где я|с текущего|текущее)(?:\\s.*)?");
     }
+
+    private static final String LEAD_VERBS = "(?:построй маршрут|проложи маршрут|маршрут|поехали|поеду|поедем|едем|еду|иду|пойду|пойдем|хочу)";
+    private static final String[][] MODE_PHRASES = {
+            {NavKeys.PROFILE_WALK, "пешком|пешочком|на своих двоих"},
+            {NavKeys.PROFILE_BIKE, "на велосипеде|на велике|на велосипед"},
+            {NavKeys.PROFILE_CAR, "на машине|на автомобиле|на авто|на такси|машиной|на машину"},
+            {NavKeys.PROFILE_TRANSIT, "на общественном транспорте|общественным транспортом|на транспорте|транспортом"
+                    + "|на автобусе|автобусом|на метро|на трамвае|трамваем|на троллейбусе|троллейбусом"
+                    + "|на маршрутке|маршруткой|на электричке|электричкой|на поезде|поездом"},
+    };
+
+    /**
+     * A travel mode said as part of a whole command, at its start or end («на машине до гостиницы
+     * ибис», «из аэропорта до ибиса на автобусе»): {profile, the phrase without it}; null if none.
+     * Only whole phrases at the edges count, so a place like «автовокзал» or «станция метро
+     * 28 мая» keeps its words.
+     */
+    public static String[] splitMode(String said) {
+        if (said == null) return null;
+        String s = said.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
+        s = s.replaceFirst("^" + LEAD_VERBS + "\\s+", "");
+        for (String[] m : MODE_PHRASES) {
+            java.util.regex.Matcher a = java.util.regex.Pattern.compile("^(?:" + m[1] + ")(?:\\s+|$)").matcher(s);
+            if (a.find()) return new String[] {m[0], s.substring(a.end()).replaceFirst("^" + LEAD_VERBS + "\\s+", "").trim()};
+            java.util.regex.Matcher z = java.util.regex.Pattern.compile("(?:^|\\s+)(?:" + m[1] + ")$").matcher(s);
+            if (z.find()) return new String[] {m[0], s.substring(0, z.start()).trim()};
+        }
+        return null;
+    }
+
+    /**
+     * The destination of a phrase that names only where to go: «до гостиницы ибис» → «гостиница
+     * ибис». With a mode said ({@code modeSaid}) «в аэропорт», «к морю» count too. Null otherwise.
+     */
+    public static String destinationOnly(String phrase, boolean modeSaid) {
+        if (phrase == null) return null;
+        String s = phrase.toLowerCase(Locale.ROOT).replace('ё', 'е').replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(modeSaid ? "^(?:до|ко|к|в|во|на)\\s+(.+)$" : "^(?:до)\\s+(.+)$").matcher(s);
+        if (!m.find()) return null;
+        String to = m.group(1).trim();
+        if (to.matches(".*\\s(?:от|из|с)\\s.*")) return null; // «до X от Y»: a whole trip, fromTo reads it
+        return AddressWords.nominative(to);
+    }
 }

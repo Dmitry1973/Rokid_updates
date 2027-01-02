@@ -869,6 +869,38 @@ public class NavSharedTest {
     }
 
     @Test
+    public void wholeVoiceCommandCarriesTheMode() {
+        String[] a = VoiceWords.splitMode("На машине до гостиницы Ибис");
+        assertEquals(NavKeys.PROFILE_CAR, a[0]);
+        assertEquals("до гостиницы ибис", a[1]);
+        assertEquals("гостиница ибис", VoiceWords.destinationOnly(a[1], true));
+        String[] b = VoiceWords.splitMode("из аэропорта до гостиницы ибис на автобусе");
+        assertEquals(NavKeys.PROFILE_TRANSIT, b[0]);
+        String[] ft = AddressWords.fromTo(b[1]);
+        assertEquals("аэропорт", ft[0]);
+        assertEquals("гостиница ибис", ft[1]);
+        String[] c = VoiceWords.splitMode("на транспорте из аэропорта до ибиса");
+        assertEquals(NavKeys.PROFILE_TRANSIT, c[0]);
+        assertEquals("из аэропорта до ибиса", c[1]);
+        String[] d = VoiceWords.splitMode("поеду на такси в аэропорт");
+        assertEquals(NavKeys.PROFILE_CAR, d[0]);
+        assertEquals("аэропорт", VoiceWords.destinationOnly(d[1], true));
+        assertEquals(NavKeys.PROFILE_WALK, VoiceWords.splitMode("пешком до моря")[0]);
+        assertEquals(NavKeys.PROFILE_WALK, VoiceWords.splitMode("пешком")[0]);
+        assertEquals("", VoiceWords.splitMode("пешком")[1]);
+        // place names with such words keep them
+        assertNull(VoiceWords.splitMode("автовокзал"));
+        assertNull(VoiceWords.splitMode("станция метро 28 мая"));
+        assertNull(VoiceWords.splitMode("до станции метро"));
+        assertNull(VoiceWords.splitMode("гостиница на низами"));
+        assertNull(VoiceWords.splitMode("из аэропорта до ибиса"));
+        // a spoken start stays a start: «в аэропорту» is not a destination without a mode
+        assertNull(VoiceWords.destinationOnly("в аэропорту", false));
+        assertEquals("вокзал", VoiceWords.destinationOnly("до вокзала", false));
+        assertNull(VoiceWords.destinationOnly("до вокзала от аэропорта", false));
+    }
+
+    @Test
     public void offlineBakuPlacesAnswerWithoutNetwork() throws Exception {
         java.io.File f = new java.io.File("navphone/src/main/res/raw/baku_places.bin");
         if (!f.exists()) f = new java.io.File("../navphone/src/main/res/raw/baku_places.bin");
