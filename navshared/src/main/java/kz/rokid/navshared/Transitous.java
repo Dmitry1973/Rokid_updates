@@ -16,7 +16,9 @@ import java.util.Locale;
 public final class Transitous {
     public static final String PLAN = "https://api.transitous.org/api/v5/plan";
     public static final String SOURCES = "https://transitous.org/sources/";
-    public static final String CREDIT = "Расписания: Transitous (transitous.org/sources)";
+    public static String credit() {
+        return Lang.t("Расписания: Transitous (transitous.org/sources)", "Timetables: Transitous (transitous.org/sources)");
+    }
 
     private Transitous() {
     }

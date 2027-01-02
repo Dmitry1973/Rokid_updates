@@ -52,7 +52,7 @@ public final class PreviewStages {
         double[] cum = new double[n];
         for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Geo.distance(ll[2 * i - 2], ll[2 * i - 1], ll[2 * i], ll[2 * i + 1]);
         double total = cum[n - 1];
-        out.add(new Stage(ll[0], ll[1], headingAt(ll, cum, 0, 40), "Старт: " + startName + " · всего " + Fmt.distance((int) Math.round(total))));
+        out.add(new Stage(ll[0], ll[1], headingAt(ll, cum, 0, 40), Lang.t("Старт: ", "Start: ") + startName + Lang.t(" · всего ", " · total ") + Fmt.distance((int) Math.round(total))));
         double minGap = drive ? 300 : 120;
         double lastAt = 0;
         List<Stage> turns = new ArrayList<Stage>();
@@ -72,8 +72,8 @@ public final class PreviewStages {
                     i = j;
                 }
             }
-            String what = Math.abs(d) > 150 ? "Разворот" : d > 0 ? (d < 60 ? "Плавно направо" : "Направо") : (d > -60 ? "Плавно налево" : "Налево");
-            Stage t = new Stage(ll[2 * i], ll[2 * i + 1], hOut, what + " · " + Fmt.distance((int) Math.round(cum[i])) + " от старта, осталось "
+            String what = Math.abs(d) > 150 ? Lang.t("Разворот", "U-turn") : d > 0 ? (d < 60 ? Lang.t("Плавно направо", "Slight right") : Lang.t("Направо", "Right")) : (d > -60 ? Lang.t("Плавно налево", "Slight left") : Lang.t("Налево", "Left"));
+            Stage t = new Stage(ll[2 * i], ll[2 * i + 1], hOut, what + " · " + Fmt.distance((int) Math.round(cum[i])) + Lang.t(" от старта, осталось ", " from start, left ")
                     + Fmt.distance((int) Math.round(total - cum[i])));
             int q = i + 1;
             while (q < n - 1 && cum[q] - cum[i] < 60) q++;
@@ -98,7 +98,7 @@ public final class PreviewStages {
         int f0 = n - 1;
         while (f0 > 0 && total - cum[f0] < 150) f0--;
         out.add(new Stage(ll[2 * f0], ll[2 * f0 + 1], bearing(ll[2 * f0], ll[2 * f0 + 1], ll[2 * n - 2], ll[2 * n - 1]),
-                "Финиш: " + destName + " · впереди " + Fmt.distance((int) Math.round(total - cum[f0]))));
+                Lang.t("Финиш: ", "Finish: ") + destName + Lang.t(" · впереди ", " · ahead ") + Fmt.distance((int) Math.round(total - cum[f0]))));
         return out;
     }
 
@@ -114,16 +114,16 @@ public final class PreviewStages {
         double[] cum = new double[n];
         for (int i = 1; i < n; i++) cum[i] = cum[i - 1] + Geo.distance(ll[2 * i - 2], ll[2 * i - 1], ll[2 * i], ll[2 * i + 1]);
         double total = cum[n - 1];
-        out.add(new Stage(ll[0], ll[1], headingAt(ll, cum, 0, 40), "Старт: " + startName + " · всего " + Fmt.distance((int) Math.round(total))));
+        out.add(new Stage(ll[0], ll[1], headingAt(ll, cum, 0, 40), Lang.t("Старт: ", "Start: ") + startName + Lang.t(" · всего ", " · total ") + Fmt.distance((int) Math.round(total))));
         double minGap = drive ? 150 : 40;
         double lastAt = -1e9;
         List<Stage> ts = new ArrayList<Stage>();
         for (OsmAndGpx.Turn t : turns) {
             int i = t.index;
             if (i <= 0 || i >= n - 1 || cum[i] - lastAt < minGap) continue;
-            String where = t.street.length() > 0 ? " на " + t.street : "";
+            String where = t.street.length() > 0 ? Lang.t(" на ", " on ") + t.street : "";
             ts.add(new Stage(ll[2 * i], ll[2 * i + 1], headingAt(ll, cum, i, 40), t.what + where + " · "
-                    + Fmt.distance((int) Math.round(cum[i])) + " от старта, осталось " + Fmt.distance((int) Math.round(total - cum[i]))));
+                    + Fmt.distance((int) Math.round(cum[i])) + Lang.t(" от старта, осталось ", " from start, left ") + Fmt.distance((int) Math.round(total - cum[i]))));
             lastAt = cum[i];
         }
         if (ts.size() > MAX_TURNS) {
@@ -135,7 +135,7 @@ public final class PreviewStages {
         int f0 = n - 1;
         while (f0 > 0 && total - cum[f0] < 150) f0--;
         out.add(new Stage(ll[2 * f0], ll[2 * f0 + 1], bearing(ll[2 * f0], ll[2 * f0 + 1], ll[2 * n - 2], ll[2 * n - 1]),
-                "Финиш: " + destName + " · впереди " + Fmt.distance((int) Math.round(total - cum[f0]))));
+                Lang.t("Финиш: ", "Finish: ") + destName + Lang.t(" · впереди ", " · ahead ") + Fmt.distance((int) Math.round(total - cum[f0]))));
         return out;
     }
 
@@ -161,30 +161,30 @@ public final class PreviewStages {
         boolean atStop = o.walk1 < 30; // the start is the stop itself (an airport terminal)
         if (!atStop) {
             out.add(new Stage(sLat, sLon, bearing(sLat, sLon, r.lat(o.from), r.lon(o.from)),
-                    "Старт: " + startName + " · пешком " + Fmt.distance(o.walk1) + " до «" + r.name(o.from) + "»").stop(""));
+                    Lang.t("Старт: ", "Start: ") + startName + Lang.t(" · пешком ", " · walk ") + Fmt.distance(o.walk1) + Lang.t(" до «", " to «") + r.name(o.from) + "»").stop(""));
         }
         double[] ride = r.line(o.from, o.to);
         int ahead = Math.min(ride.length / 2 - 1, 3);
         out.add(new Stage(r.lat(o.from), r.lon(o.from), bearing(ride[0], ride[1], ride[2 * ahead], ride[2 * ahead + 1]),
-                (atStop ? "Старт: " + startName + ". " : "") + "Сесть: " + r.title() + (r.to.isEmpty() ? "" : " → " + r.to)
+                (atStop ? Lang.t("Старт: ", "Start: ") + startName + ". " : "") + Lang.t("Сесть: ", "Board: ") + r.title() + (r.to.isEmpty() ? "" : " → " + r.to)
                         + " · «" + r.name(o.from) + "»").stop(r.name(o.from)));
         if (o.change()) {
             TransitRoute r2 = o.route2;
             out.add(new Stage(r.lat(o.to), r.lon(o.to), bearing(r.lat(o.to), r.lon(o.to), r2.lat(o.from2), r2.lon(o.from2)),
-                    "Выйти «" + r.name(o.to) + "» (" + (o.to - o.from) + " ост.), пересадка " + Fmt.distance(o.walkX)).stop(r.name(o.to)));
+                    Lang.t("Выйти «", "Get off «") + r.name(o.to) + "» (" + (o.to - o.from) + Lang.t(" ост.), пересадка ", " stops), change ") + Fmt.distance(o.walkX)).stop(r.name(o.to)));
             out.add(new Stage(r2.lat(o.from2), r2.lon(o.from2), bearing(r2.lat(o.from2), r2.lon(o.from2),
                     r2.lat(Math.min(o.from2 + 1, r2.size() - 1)), r2.lon(Math.min(o.from2 + 1, r2.size() - 1))),
-                    "Сесть: " + r2.title() + (r2.to.isEmpty() ? "" : " → " + r2.to) + " · «" + r2.name(o.from2) + "»").stop(r2.name(o.from2)));
+                    Lang.t("Сесть: ", "Board: ") + r2.title() + (r2.to.isEmpty() ? "" : " → " + r2.to) + " · «" + r2.name(o.from2) + "»").stop(r2.name(o.from2)));
             out.add(new Stage(r2.lat(o.to2), r2.lon(o.to2), bearing(r2.lat(o.to2), r2.lon(o.to2), dLat, dLon),
-                    "Выйти «" + r2.name(o.to2) + "» (" + (o.to2 - o.from2) + " ост.), пешком " + Fmt.distance(o.walk2)).stop(r2.name(o.to2)));
+                    Lang.t("Выйти «", "Get off «") + r2.name(o.to2) + "» (" + (o.to2 - o.from2) + Lang.t(" ост.), пешком ", " stops), walk ") + Fmt.distance(o.walk2)).stop(r2.name(o.to2)));
         } else {
             out.add(new Stage(r.lat(o.to), r.lon(o.to), bearing(r.lat(o.to), r.lon(o.to), dLat, dLon),
-                    "Выйти «" + r.name(o.to) + "» (" + (o.to - o.from) + " ост.), пешком " + Fmt.distance(o.walk2)).stop(r.name(o.to)));
+                    Lang.t("Выйти «", "Get off «") + r.name(o.to) + "» (" + (o.to - o.from) + Lang.t(" ост.), пешком ", " stops), walk ") + Fmt.distance(o.walk2)).stop(r.name(o.to)));
         }
         // the finish seen from halfway along the last walk: the walk and the flag ahead
         Stage last = out.get(out.size() - 1);
         double mLat = (last.lat + dLat) / 2, mLon = (last.lon + dLon) / 2;
-        out.add(new Stage(mLat, mLon, bearing(mLat, mLon, dLat, dLon), "Финиш: " + destName));
+        out.add(new Stage(mLat, mLon, bearing(mLat, mLon, dLat, dLon), Lang.t("Финиш: ", "Finish: ") + destName));
         return out;
     }
 

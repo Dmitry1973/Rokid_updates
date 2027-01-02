@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.Manifest;
 import android.content.ComponentName;
 import android.content.Context;
@@ -187,19 +189,19 @@ final class PhoneAsr {
         lastText = null;
         pipeIn = readEnd;
         if (Build.VERSION.SDK_INT < 33) {
-            fail(my, "Нужен Android 13+ на телефоне");
+            fail(my, Lang.t("Нужен Android 13+ на телефоне", "The phone needs Android 13+"));
             return;
         }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            fail(my, "Разрешите микрофон в «Мосте навигации»");
+            fail(my, Lang.t("Разрешите микрофон в «Мосте навигации»", "Allow the microphone for «Мост навигации»"));
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            fail(my, "На телефоне нет распознавания речи");
+            fail(my, Lang.t("На телефоне нет распознавания речи", "No speech recognition on the phone"));
             return;
         }
         if (readEnd == null) {
-            fail(my, "Ошибка канала звука");
+            fail(my, Lang.t("Ошибка канала звука", "Audio link error"));
             return;
         }
         try {
@@ -209,7 +211,7 @@ final class PhoneAsr {
             recognizer.setRecognitionListener(new Listener(my));
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU");
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Lang.speechTag());
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             i.putExtra(EXTRA_AUDIO_SOURCE, readEnd);
@@ -217,16 +219,16 @@ final class PhoneAsr {
             i.putExtra(EXTRA_AUDIO_SOURCE_ENCODING, ENCODING_PCM_16BIT);
             i.putExtra(EXTRA_AUDIO_SOURCE_SAMPLING_RATE, rate);
             recognizer.startListening(i);
-            status = "слушаю очки" + (google != null ? " (Google)" : "") + "…";
+            status = Lang.t("слушаю очки", "listening to the glasses") + (google != null ? " (Google)" : "") + "…";
             Log.i("NavVoice", "start #" + my + " rate " + rate + " service " + google);
         } catch (RuntimeException e) {
-            fail(my, "Распознавание не запустилось: " + e.getClass().getSimpleName());
+            fail(my, Lang.t("Распознавание не запустилось: ", "Recognition didn't start: ") + e.getClass().getSimpleName());
         }
         // the glasses stop after at most 10 s of audio; answer by 25 s whatever happens
         main.postDelayed(new Runnable() {
             @Override
             public void run() {
-                fail(my, "Распознавание не ответило");
+                fail(my, Lang.t("Распознавание не ответило", "Recognition didn't answer"));
             }
         }, 25000);
     }
@@ -239,7 +241,7 @@ final class PhoneAsr {
             session++;
             answered = true;
             releaseSession();
-            status = "отменено на очках";
+            status = Lang.t("отменено на очках", "cancelled on the glasses");
             return;
         }
         if (answered) return;
@@ -349,7 +351,7 @@ final class PhoneAsr {
     private void result(int my, String text) {
         if (my != session || answered) return;
         answered = true;
-        status = "распознано: «" + text + "»";
+        status = Lang.t("распознано: «", "recognized: «") + text + "»";
         Log.i("NavVoice", "result #" + my + ": " + text);
         sink.sendToGlasses(new NavMessage(NavMessage.TYPE_ASR_RESULT).put(NavKeys.TEXT, text));
         releaseSession();
@@ -358,7 +360,7 @@ final class PhoneAsr {
     private void fail(int my, String why) {
         if (my != session || answered) return;
         answered = true;
-        status = "ошибка: " + why;
+        status = Lang.t("ошибка: ", "error: ") + why;
         Log.i("NavVoice", "fail #" + my + ": " + why);
         sink.sendToGlasses(new NavMessage(NavMessage.TYPE_ASR_RESULT).put(NavKeys.ERROR, why));
         releaseSession();
@@ -374,7 +376,7 @@ final class PhoneAsr {
     /** Main thread: one more try with a fresh recognizer, fed the phrase recorded so far. */
     private void retry(final int my, int error) {
         retried = true;
-        status = "повторяю распознавание…";
+        status = Lang.t("повторяю распознавание…", "retrying recognition…");
         Log.i("NavVoice", "retry #" + my + " after code " + error + " with a fresh recognizer");
         final Writer live = writer;
         writer = null; // the live chunks go to the replay buffer only; the replay starts at the end
@@ -429,22 +431,22 @@ final class PhoneAsr {
         switch (e) {
             case SpeechRecognizer.ERROR_NO_MATCH:
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
-                return "Не расслышал";
+                return Lang.t("Не расслышал", "Didn't catch that");
             case SpeechRecognizer.ERROR_NETWORK:
             case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
             case SpeechRecognizer.ERROR_SERVER:
-                return "Нет сети для распознавания";
+                return Lang.t("Нет сети для распознавания", "No network for recognition");
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                return "Нет доступа к микрофону на телефоне: разрешите «Поверх других приложений» и «Микрофон» для моста";
+                return Lang.t("Нет доступа к микрофону на телефоне: разрешите «Поверх других приложений» и «Микрофон» для моста", "No microphone access on the phone: allow «Display over other apps» and «Microphone» for the bridge");
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
             case 11: // ERROR_SERVER_DISCONNECTED (API 31)
-                return "Распознавание оборвалось, скажите ещё раз";
+                return Lang.t("Распознавание оборвалось, скажите ещё раз", "Recognition broke off, say it again");
             case 12: // ERROR_LANGUAGE_NOT_SUPPORTED (API 31)
             case 13: // ERROR_LANGUAGE_UNAVAILABLE (API 31)
-                return "Нет русского распознавания на телефоне";
+                return Lang.t("Нет русского распознавания на телефоне", "No English recognition on the phone");
             default:
                 Log.i("NavVoice", "recognizer error code " + e);
-                return "Распознавание не сработало, скажите ещё раз";
+                return Lang.t("Распознавание не сработало, скажите ещё раз", "Recognition failed, say it again");
         }
     }
 
@@ -482,7 +484,7 @@ final class PhoneAsr {
             remember("results", results);
             String t = first(results);
             if (t == null && my == session) t = lastText;
-            if (t == null) fail(my, "Не расслышал");
+            if (t == null) fail(my, Lang.t("Не расслышал", "Didn't catch that"));
             else result(my, t);
         }
 

@@ -1,5 +1,7 @@
 package kz.rokid.nav;
 
+import kz.rokid.navshared.Lang;
+
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
@@ -85,6 +87,8 @@ final class PhoneLink {
     boolean send(NavMessage m) {
         OutputStream o = out;
         if (o == null) return false;
+        // the bridge follows the language set on the glasses (texts, speech, recognition)
+        if (!NavMessage.TYPE_ASR_DATA.equals(m.type())) m.put(NavKeys.LANG, Lang.english ? "en" : "ru");
         try {
             synchronized (this) {
                 o.write((m.encode() + "\n").getBytes(UTF8));
@@ -101,12 +105,12 @@ final class PhoneLink {
         while (alive()) {
             BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
             if (adapter == null) {
-                listener.onPhoneState(false, "Нет Bluetooth на очках");
+                listener.onPhoneState(false, Lang.t("Нет Bluetooth на очках", "No Bluetooth on the glasses"));
                 pause(5000);
                 continue;
             }
             if (!adapter.isEnabled()) {
-                listener.onPhoneState(false, "Bluetooth на очках выключен");
+                listener.onPhoneState(false, Lang.t("Bluetooth на очках выключен", "Bluetooth is off on the glasses"));
                 pause(3000);
                 continue;
             }
@@ -115,12 +119,12 @@ final class PhoneLink {
                 adapter.cancelDiscovery();
                 phones = candidates(adapter.getBondedDevices());
             } catch (SecurityException e) {
-                listener.onPhoneState(false, "Нет разрешения Bluetooth");
+                listener.onPhoneState(false, Lang.t("Нет разрешения Bluetooth", "No Bluetooth permission"));
                 pause(5000);
                 continue;
             }
             if (phones.isEmpty()) {
-                listener.onPhoneState(false, "Нет сопряжённого телефона");
+                listener.onPhoneState(false, Lang.t("Нет сопряжённого телефона", "No paired phone"));
                 pause(RETRY_MS);
                 continue;
             }
@@ -147,13 +151,13 @@ final class PhoneLink {
                 }
                 session(s, lastName);
                 attempts = 0;
-                lastError = "связь прервалась";
+                lastError = Lang.t("связь прервалась", "link lost");
             }
             if (alive()) {
                 StringBuilder sb = new StringBuilder();
-                sb.append("Ищу телефон: ").append(lastName == null ? "?" : lastName);
-                if (phones.size() > 1) sb.append(" и ещё ").append(phones.size() - 1);
-                sb.append("\nПопытка ").append(attempts);
+                sb.append(Lang.t("Ищу телефон: ", "Looking for the phone: ")).append(lastName == null ? "?" : lastName);
+                if (phones.size() > 1) sb.append(Lang.t(" и ещё ", " and ")).append(phones.size() - 1);
+                sb.append(Lang.t("\nПопытка ", "\nAttempt ")).append(attempts);
                 if (lastError != null) {
                     sb.append(": ").append(lastError.length() > 40 ? lastError.substring(0, 40) : lastError);
                 }

@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.content.Context;
 import android.util.Log;
 
@@ -46,7 +48,7 @@ final class TransitData {
     static void updateBaku(final Context c) {
         if (busy) return;
         busy = true;
-        status = "обновляю линии Баку…";
+        status = Lang.t("обновляю линии Баку…", "updating Baku lines…");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -55,15 +57,15 @@ final class TransitData {
                 try {
                     String[] keys = {key(BAKU[0][0], BAKU[0][1]), key(BAKU[1][0], BAKU[1][1])};
                     for (int i = 0; i < keys.length; i++) {
-                        partInfo = " (часть " + (i + 1) + " из " + keys.length + ")";
+                        partInfo = Lang.t(" (часть ", " (part ") + (i + 1) + Lang.t(" из ", " of ") + keys.length + ")";
                         int n = fetch(a, keys[i]);
-                        String part = "Часть " + (i + 1) + ": ";
+                        String part = Lang.t("Часть ", "Part ") + (i + 1) + ": ";
                         if (n >= 0) {
-                            out.append(part).append("обновлено, ").append(n).append(" линий. ");
+                            out.append(part).append(Lang.t("обновлено, ", "updated, ")).append(n).append(Lang.t(" линий. ", " lines. "));
                         } else {
                             boolean have = isBundled(keys[i]) || okMark(a, keys[i]).exists();
-                            out.append(part).append("не скачалось (").append(MapFetcher.lastError.length() > 0
-                                    ? MapFetcher.lastError : "нет ответа").append(")").append(have ? ", прежние данные остались. " : ". ");
+                            out.append(part).append(Lang.t("не скачалось (", "not downloaded (")).append(MapFetcher.lastError.length() > 0
+                                    ? MapFetcher.lastError : Lang.t("нет ответа", "no answer")).append(")").append(have ? Lang.t(", прежние данные остались. ", ", old data kept. ") : ". ");
                         }
                     }
                     partInfo = "";
@@ -282,11 +284,11 @@ final class TransitData {
             }, "transit-bundled").start();
         }
         File ok = okMark(c, BUNDLED_KEY);
-        String upd = ok.exists() ? ", обновлены " + new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US)
+        String upd = ok.exists() ? Lang.t(", обновлены ", ", updated ") + new java.text.SimpleDateFormat("dd.MM.yyyy", Locale.US)
                 .format(new java.util.Date(ok.lastModified())) : "";
-        if (bundled == null) return "Линии Баку: проверяю встроенные данные…";
-        if (bundled.isEmpty()) return "Встроенные линии Баку не прочитались. Остались только скачанные";
-        return "Линии Баку встроены: " + bundled.size() + " (данные OSM от " + BUNDLED_DATE + upd + "). © участники OpenStreetMap, ODbL";
+        if (bundled == null) return Lang.t("Линии Баку: проверяю встроенные данные…", "Baku lines: checking built-in data…");
+        if (bundled.isEmpty()) return Lang.t("Встроенные линии Баку не прочитались. Остались только скачанные", "Built-in Baku lines unreadable. Only downloaded ones remain");
+        return Lang.t("Линии Баку встроены: ", "Built-in Baku lines: ") + bundled.size() + Lang.t(" (данные OSM от ", " (OSM data of ") + BUNDLED_DATE + upd + Lang.t("). © участники OpenStreetMap, ODbL", "). © OpenStreetMap contributors, ODbL");
     }
 
     static File dir(Context c) {
@@ -306,7 +308,7 @@ final class TransitData {
         File[] fs = dir(c).listFiles();
         if (fs != null) for (File f : fs) f.delete();
         cache.clear();
-        status = "скачанные обновления удалены, встроенные линии Баку остались";
+        status = Lang.t("скачанные обновления удалены, встроенные линии Баку остались", "downloaded updates deleted, built-in Baku lines kept");
     }
 
     private static final Map<String, List<TransitRoute>> cache = new HashMap<String, List<TransitRoute>>();
@@ -330,7 +332,7 @@ final class TransitData {
         int part = 0, failed = 0;
         for (String k : keys) {
             part++;
-            partInfo = keys.size() > 1 ? " (часть " + part + " из " + keys.size() + ")" : "";
+            partInfo = keys.size() > 1 ? Lang.t(" (часть ", " (part ") + part + Lang.t(" из ", " of ") + keys.size() + ")" : "";
             List<TransitRoute> r = cell(c, k);
             if (r == null) {
                 failed++;
@@ -369,7 +371,7 @@ final class TransitData {
             }
             if (!have) {
                 cache.put(k, base);
-                status = "линии транспорта (встроены): " + base.size();
+                status = Lang.t("линии транспорта (встроены): ", "transit lines (built-in): ") + base.size();
                 return base;
             }
             List<TransitRoute> got = readFile(f);
@@ -382,7 +384,7 @@ final class TransitData {
             r = new ArrayList<TransitRoute>(m.values());
             r.addAll(noId);
             cache.put(k, r);
-            status = "линии транспорта: " + r.size() + " (встроенные + обновление)";
+            status = Lang.t("линии транспорта: ", "transit lines: ") + r.size() + Lang.t(" (встроенные + обновление)", " (built-in + update)");
             return r;
         }
         Long fa = failedAt.get(k);
@@ -392,13 +394,13 @@ final class TransitData {
         if (!have && fetch(c, k) < 0) {
             failedAt.put(k, System.currentTimeMillis());
             String e = MapFetcher.lastError;
-            status = "Линии не скачались" + partInfo + ": " + (e.length() > 0 ? e : "нет ответа") + ". Повторите позже, лучше по Wi-Fi";
+            status = Lang.t("Линии не скачались", "Lines not downloaded") + partInfo + ": " + (e.length() > 0 ? e : Lang.t("нет ответа", "no answer")) + ". Повторите позже, лучше по Wi-Fi";
             return null;
         }
         r = readFile(f);
         if (r != null) {
             cache.put(k, r);
-            status = "линии транспорта: " + r.size() + ", " + (f.length() / 1024) + " КБ";
+            status = Lang.t("линии транспорта: ", "transit lines: ") + r.size() + ", " + (f.length() / 1024) + Lang.t(" КБ", " KB");
         }
         return r;
     }
@@ -449,11 +451,11 @@ final class TransitData {
             }
         }
         long t0 = System.currentTimeMillis();
-        status = "скачиваю линии у начала и конца…";
+        status = Lang.t("скачиваю линии у начала и конца…", "downloading lines near the start and end…");
         try {
             String json = MapFetcher.query(nearQuery(sLat, sLon, dLat, dLon), 100000);
             if (json == null) {
-                status = "Линии не скачались: " + MapFetcher.lastError;
+                status = Lang.t("Линии не скачались: ", "Lines not downloaded: ") + MapFetcher.lastError;
                 return null;
             }
             List<TransitRoute> parsed = TransitOsm.parse(json);
@@ -463,7 +465,7 @@ final class TransitData {
             Log.i(TAG, "lines near both ends: " + parsed.size() + ", " + json.length() / 1024 + " KB in "
                     + (System.currentTimeMillis() - t0) + " ms");
             cache.put(k, parsed);
-            status = "линии транспорта: " + parsed.size();
+            status = Lang.t("линии транспорта: ", "transit lines: ") + parsed.size();
             return parsed;
         } catch (Exception e) {
             Log.i(TAG, "lines near both ends: " + e);
@@ -474,7 +476,7 @@ final class TransitData {
     private static synchronized int fetch(Context c, String k) {
         String[] ll = k.split("_");
         double s = Double.parseDouble(ll[0]), w = Double.parseDouble(ll[1]);
-        status = "скачиваю линии транспорта (~5 МБ)" + partInfo + "…";
+        status = Lang.t("скачиваю линии транспорта (~5 МБ)", "downloading transit lines (~5 MB)") + partInfo + "…";
         long t0 = System.currentTimeMillis();
         try {
             String json = MapFetcher.query(TransitOsm.query(s - MARGIN, w - MARGIN, s + CELL + MARGIN, w + CELL + MARGIN), 150000);
@@ -484,7 +486,7 @@ final class TransitData {
             }
             List<TransitRoute> parsed = TransitOsm.parse(json);
             if (parsed.isEmpty()) {
-                MapFetcher.lastError = "пустой ответ сервера";
+                MapFetcher.lastError = Lang.t("пустой ответ сервера", "empty server answer");
                 return -1;
             }
             File tmp = new File(dir(c), "transit_" + k + ".tmp");

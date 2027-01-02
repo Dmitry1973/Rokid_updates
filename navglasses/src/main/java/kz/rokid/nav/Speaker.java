@@ -14,6 +14,7 @@ import android.util.Base64;
 import android.util.Log;
 
 import java.util.Locale;
+import kz.rokid.navshared.Lang;
 
 import kz.rokid.navshared.NavKeys;
 import kz.rokid.navshared.NavMessage;
@@ -51,7 +52,7 @@ final class Speaker {
                             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build());
-                    int r = tts.setLanguage(new Locale("ru", "RU"));
+                    int r = tts.setLanguage(Lang.english ? Locale.US : new Locale("ru", "RU"));
                     ready = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
                     Log.i(TAG, "glasses TTS ready " + ready);
                 }

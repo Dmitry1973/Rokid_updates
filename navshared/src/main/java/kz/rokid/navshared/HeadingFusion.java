@@ -71,6 +71,39 @@ public final class HeadingFusion {
     private int walkCount;
     private int walkCourse = -1;
     private int lastSpeed = -1, lastAcc = -1;
+    private long lastGoodAt = -1;
+    private double walkDist;
+
+    /**
+     * Body motion from the glasses accelerometer: RMS of the linear acceleration (m/s²) over
+     * about 2 s. Walking shakes the head with every step; glasses lying on a table or worn by
+     * someone standing stay near zero. Indoors the GPS faked walking (3-6 km/h, course steady,
+     * accuracy 13-15 m) with the glasses lying still (01-02), so numbers from the phone alone
+     * prove nothing.
+     */
+    private double motion2 = 0;
+    private long motionAt = -1;
+    /** RMS at or above this (m/s²) counts as steps. Logged as "motion" for tuning. */
+    static final double WALK_MOTION = 0.6;
+    /** Faster than this (km/h) with good accuracy is a car or a bike: no steps needed. */
+    static final int VEHICLE_SPEED = 15;
+    static final int VEHICLE_ACCURACY_M = 15;
+
+    /** Linear acceleration of the glasses (gravity removed), m/s². */
+    public void onMotion(double ax, double ay, double az, long now) {
+        double a2 = ax * ax + ay * ay + az * az;
+        if (motionAt < 0 || now - motionAt > 1000) motion2 = a2;
+        else {
+            double k = Math.min(1, (now - motionAt) / 2000.0);
+            motion2 += k * (a2 - motion2);
+        }
+        motionAt = now;
+    }
+
+    /** Current motion RMS, m/s²; -1 without accelerometer data. */
+    public double motion(long now) {
+        return motionAt < 0 || now - motionAt > 2000 ? -1 : Math.sqrt(motion2);
+    }
 
     /**
      * GPS course with speed (km/h) and position accuracy (m), -1 unknown. The course aligns the
@@ -82,46 +115,55 @@ public final class HeadingFusion {
         lastSpeed = speedKmh;
         lastAcc = accuracyM;
         lastCourse = course;
-        boolean good = course >= 0 && speedKmh >= MIN_SPEED && (accuracyM < 0 || accuracyM <= MAX_ACCURACY_M);
+        boolean vehicle = speedKmh >= VEHICLE_SPEED && accuracyM >= 0 && accuracyM <= VEHICLE_ACCURACY_M;
+        boolean steps = motion(now) >= WALK_MOTION;
+        boolean good = course >= 0 && speedKmh >= MIN_SPEED && (accuracyM < 0 || accuracyM <= MAX_ACCURACY_M)
+                && (vehicle || steps);
+        // the whole run must keep to the direction it started with (no slow drift through 30° steps)
         if (!good || walkCourse < 0 || Math.abs(wrap(course - walkCourse)) > 30) {
             walkSince = good ? now : -1;
             walkCount = good ? 1 : 0;
             walkCourse = good ? course : -1;
+            walkDist = 0;
+            lastGoodAt = good ? now : -1;
             return;
         }
         walkCount++;
-        walkCourse = course;
+        walkDist += speedKmh / 3.6 * Math.min(2000, now - lastGoodAt) / 1000.0;
+        lastGoodAt = now;
         if (now < holdUntil || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > MAX_TURN_RATE) return;
         double diff = wrap(course - yaw);
         boolean far = !Double.isNaN(offset) && Math.abs(wrap(diff - offset)) > 90;
         if (walkCount < 4 || now - walkSince < (far ? WALK_PROOF_FAR_MS : WALK_PROOF_MS)) return;
+        // covered well beyond the position error: 20 m or twice the accuracy on foot, 40 m or 3× by car
+        int acc = Math.max(accuracyM, 0);
+        if (walkDist < (vehicle ? Math.max(40, 3 * acc) : Math.max(20, 2 * acc))) return;
         if (Double.isNaN(offset) || now - offsetAt > OFFSET_TTL_MS || !offsetFromGps || far) offset = diff;
         else offset = wrap(offset + 0.15 * wrap(diff - offset));
         offsetAt = now;
         if (!offsetFromGps || far) {
             event = "align gps course=" + course + " speed=" + speedKmh + " acc=" + accuracyM
-                    + " walked=" + (now - walkSince) + "ms offset=" + Math.round(offset);
+                    + " walked=" + (now - walkSince) + "ms dist=" + Math.round(walkDist) + "m motion="
+                    + String.format(java.util.Locale.US, "%.2f", motion(now)) + (vehicle ? " vehicle" : "")
+                    + " offset=" + Math.round(offset);
         }
         offsetFromGps = true;
     }
 
     /** The compass counts only after it held still this long (a phone just put down swings). */
     static final long COMPASS_SETTLE_MS = 3000;
-    /** A settled compass this far from the one that aligned, head unmoved: the first was wrong. */
-    static final double COMPASS_REALIGN_DEG = 45;
 
     private int compassRef = -1;
     private long compassSince;
     private double compassYaw = Double.NaN;
-    private int alignedAz = -1;
-    private double alignedYaw = Double.NaN;
 
     /**
      * Phone compass while its screen is on (held in the hand, roughly where the head looks).
      * Aligns the head yaw when there is no recent GPS alignment, so the map turns with the head
      * also before walking. Only a settled reading counts: within ±12° for 3 s with the head still.
-     * A later settled reading far from the aligning one, with the head where it was then, means
-     * the first was wrong (01-02: az 89, then 239…316 on a table) and re-aligns.
+     * No automatic re-align after that (01-02: picking the phone up from the table and holding it
+     * 6 s turned the map 129° with the glasses lying still): a wrong first alignment is fixed by
+     * the menu item or by the GPS course once walking is proven.
      */
     public void onPhoneCompass(int azimuth, long now) {
         if (azimuth < 0 || Double.isNaN(yaw) || now - yawAt > 2000 || yawRate > STEADY_RATE) {
@@ -139,19 +181,13 @@ public final class HeadingFusion {
         // only give the first alignment (or one asked for in the menu), never pull it continuously:
         // that dragged the map back to the phone direction after each head turn.
         boolean first = Double.isNaN(offset) || compassWanted;
-        boolean wrongFirst = !first && !offsetFromGps && alignedAz >= 0
-                && Math.abs(wrap(azimuth - alignedAz)) > COMPASS_REALIGN_DEG
-                && !Double.isNaN(alignedYaw) && Math.abs(wrap(yaw - alignedYaw)) < 15
-                && now - compassSince >= 2 * COMPASS_SETTLE_MS;
-        if (!first && !wrongFirst) return;
+        if (!first) return;
         if (!compassWanted && offsetFromGps) return;
         compassWanted = false;
         offset = wrap(azimuth - yaw);
         offsetAt = now;
         offsetFromGps = false;
-        alignedAz = azimuth;
-        alignedYaw = yaw;
-        event = (wrongFirst ? "realign compass az=" : "align compass az=") + azimuth
+        event = "align compass az=" + azimuth
                 + " settled=" + (now - compassSince) + "ms offset=" + Math.round(offset);
     }
 
@@ -175,7 +211,8 @@ public final class HeadingFusion {
                 + " offset=" + (Double.isNaN(offset) ? "-" : String.valueOf(Math.round(offset)))
                 + " from=" + (Double.isNaN(offset) ? "-" : offsetFromGps ? "gps" : "compass")
                 + " rate=" + Math.round(yawRate) + " course=" + lastCourse + " speed=" + lastSpeed
-                + " acc=" + lastAcc + " walk=" + (walkSince < 0 ? "-" : walkCount + "");
+                + " acc=" + lastAcc + " walk=" + (walkSince < 0 ? "-" : walkCount + "/" + Math.round(walkDist) + "m")
+                + " motion=" + (motionAt < 0 ? "-" : String.format(java.util.Locale.US, "%.2f", Math.sqrt(motion2)));
     }
 
     /** Last alignment change as text for the log, or null; cleared by the call. */

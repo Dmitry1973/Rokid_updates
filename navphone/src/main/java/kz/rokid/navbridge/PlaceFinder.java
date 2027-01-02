@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -67,7 +69,7 @@ final class PlaceFinder {
     static NavMessage find(String query, double lat, double lon, boolean local) {
         NavMessage m = findOnline(query, lat, lon, local);
         String err = m.get(NavKeys.ERROR, "");
-        if (err.startsWith("нет сети") && offline != null && kz.rokid.navshared.OfflinePlaces.covers(query, lat, lon)) {
+        if (err.startsWith(Lang.t("нет сети", "no network")) && offline != null && kz.rokid.navshared.OfflinePlaces.covers(query, lat, lon)) {
             // no network: the shipped Baku list (airport, stations, hotels, sights)
             List<kz.rokid.navshared.OfflinePlaces.Hit> hits = offline.find(query, MAX);
             Log.i(TAG, "find «" + query + "» offline: " + hits.size() + " in the shipped list");
@@ -75,7 +77,7 @@ final class PlaceFinder {
                 NavMessage r = new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, hits.size());
                 for (int i = 0; i < hits.size(); i++) {
                     kz.rokid.navshared.OfflinePlaces.Hit h = hits.get(i);
-                    r.put(NavKeys.placeName(i), h.name).put(NavKeys.placeAddress(i), "Баку, без сети")
+                    r.put(NavKeys.placeName(i), h.name).put(NavKeys.placeAddress(i), Lang.t("Баку, без сети", "Baku, offline"))
                             .put(NavKeys.placeLat(i), Geo.e6(h.lat)).put(NavKeys.placeLon(i), Geo.e6(h.lon))
                             .put(NavKeys.placeDist(i), (lat == 0 && lon == 0) ? 0 : (int) Math.round(Geo.distance(lat, lon, h.lat, h.lon)));
                 }
@@ -100,7 +102,7 @@ final class PlaceFinder {
                 String name = Character.toUpperCase(w[0].charAt(0)) + w[0].substring(1);
                 Log.i(TAG, "«" + q + "»: the city itself");
                 return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 1)
-                        .put(NavKeys.placeName(0), name).put(NavKeys.placeAddress(0), "город")
+                        .put(NavKeys.placeName(0), name).put(NavKeys.placeAddress(0), Lang.t("город", "city"))
                         .put(NavKeys.placeLat(0), Geo.e6(cc[0])).put(NavKeys.placeLon(0), Geo.e6(cc[1]))
                         .put(NavKeys.placeDist(0), (lat == 0 && lon == 0) ? 0 : (int) Math.round(Geo.distance(lat, lon, cc[0], cc[1])));
             }
@@ -273,7 +275,7 @@ final class PlaceFinder {
             }
             // a named city: its airport, port or station can lie 20+ km from the centre
             // around a chosen start (an airport) the place can be 20+ km away: a wider first box
-            double[] spans = !havePos ? new double[] {0} : city != null || local ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5};
+            double[] spans = !havePos ? new double[] {0} : city != null || local ? new double[] {0.30, 1.5} : new double[] {0.15, 1.5, 6.0};
             for (int si = 0; si < spans.length; si++) {
                 double span = spans[si];
                 if (!found.isEmpty()) break;
@@ -294,7 +296,7 @@ final class PlaceFinder {
         }
         // OSM lacks the exact house (or anything): ask the phone geocoder (Google data, no key)
         // and put its house first
-        boolean exactMissing = found.isEmpty() || (note != null && note.startsWith("Дома"));
+        boolean exactMissing = found.isEmpty() || (note != null && note.startsWith(Lang.t("Дома", "House")));
         // only for addresses with a number: a name like "аэропорт баку" would get "Актау, …"
         if (exactMissing && havePos && query.matches(".*\\d.*")) {
             List<Place> ext = external(query, norm, lat, lon);
@@ -304,7 +306,7 @@ final class PlaceFinder {
                 found.clear();
                 found.addAll(ext);
                 found.addAll(osm);
-                note = "В OSM дома нет. Нашёл:";
+                note = Lang.t("В OSM дома нет. Нашёл:", "The house is not in OSM. Found:");
             }
         }
         String[] mdq = AddressWords.microdistrict(norm);
@@ -326,7 +328,7 @@ final class PlaceFinder {
                 }
                 found.clear();
                 found.addAll(same);
-                note = "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте. Есть:";
+                note = Lang.t("Дома ", "House ") + mdq[1] + Lang.t(" в ", " in ") + mdq[0] + Lang.t(" мкр нет на карте. Есть:", " microdistrict is not on the map. There are:");
             }
         }
         // «анвар 14 микрорайон»: a name inside a district; if the district has none, the
@@ -340,7 +342,7 @@ final class PlaceFinder {
                 for (Place p : l) if (p.district != null && p.district.matches(".*(^|[^0-9])" + dn[0] + "([^0-9]|$).*")) inside.add(p);
                 if (!inside.isEmpty()) {
                     found.addAll(inside);
-                    note = "Похоже на:";
+                    note = Lang.t("Похоже на:", "Similar:");
                 } else if (!l.isEmpty()) {
                     Collections.sort(l, new Comparator<Place>() {
                         @Override
@@ -353,7 +355,7 @@ final class PlaceFinder {
                         if (p.district != null && p.district.length() > 0) p.name = p.name + " · " + p.district;
                         found.add(p);
                     }
-                    note = "В " + dn[0] + " мкр не нашёл. В городе есть:";
+                    note = Lang.t("В ", "In ") + dn[0] + Lang.t(" мкр не нашёл. В городе есть:", " microdistrict: not found. In the city:");
                 }
             }
         }
@@ -362,7 +364,7 @@ final class PlaceFinder {
             if (l != null) {
                 netOk = true;
                 found.addAll(l);
-                if (!found.isEmpty()) note = "Точно не нашёл. Похоже на:";
+                if (!found.isEmpty()) note = Lang.t("Точно не нашёл. Похоже на:", "No exact match. Similar:");
             }
         }
         boolean world = false;
@@ -380,13 +382,13 @@ final class PlaceFinder {
         }
         worldVariants = null;
         if (found.isEmpty() && mdFailed && mdq != null) {
-            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "Дома " + mdq[0] + " мкр не прочитались: сервер карты занят, попробуйте через минуту");
+            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, Lang.t("Дома ", "House ") + mdq[0] + Lang.t(" мкр не прочитались: сервер карты занят, попробуйте через минуту", " microdistrict houses unread: map server busy, try in a minute"));
         }
         if (found.isEmpty() && netOk && mdq != null) {
-            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "Дома " + mdq[1] + " в " + mdq[0] + " мкр нет на карте");
+            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, Lang.t("Дома ", "House ") + mdq[1] + Lang.t(" в ", " in ") + mdq[0] + Lang.t(" мкр нет на карте", " microdistrict is not on the map"));
         }
         if (found.isEmpty() && !netOk) {
-            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, "нет сети для поиска, можно искать в OsmAnd");
+            return m.put(NavKeys.COUNT, 0).put(NavKeys.ERROR, Lang.t("нет сети для поиска, можно искать в OsmAnd", "no network for search, OsmAnd can search"));
         }
         dedupe(found);
         if (havePos && city == null) dropVeryFar(found, query);
@@ -590,11 +592,11 @@ final class PlaceFinder {
         if (!exact.isEmpty()) {
             // the exact house first, then e.g. 38/1 as a near one
             for (int k = 0; k < siblings.size() && exact.size() < MAX; k++) exact.add(siblings.get(k));
-            note = exact.size() > 1 ? "Нашёл. Рядом тот же номер:" : null;
+            note = exact.size() > 1 ? Lang.t("Нашёл. Рядом тот же номер:", "Found. Same number nearby:") : null;
             return exact;
         }
         if (!siblings.isEmpty()) {
-            note = "Дома " + h + " нет на карте. Тот же номер:";
+            note = Lang.t("Дома ", "House ") + h + Lang.t(" нет на карте. Тот же номер:", " is not on the map. Same number:");
             List<Place> out = new ArrayList<Place>(siblings);
             if (district != null) out.add(district);
             return out;
@@ -612,7 +614,7 @@ final class PlaceFinder {
             }
         }
         if (district != null) out.add(district);
-        if (!out.isEmpty()) note = "Дома " + h + " нет на карте. Рядом:";
+        if (!out.isEmpty()) note = Lang.t("Дома ", "House ") + h + Lang.t(" нет на карте. Рядом:", " is not on the map. Nearby:");
         return out;
     }
 
@@ -642,7 +644,7 @@ final class PlaceFinder {
         HttpURLConnection c = null;
         try {
             String url = String.format(Locale.US,
-                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ru&lat=%.5f&lon=%.5f",
+                    "https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=" + Lang.t("ru", "en") + "&lat=%.5f&lon=%.5f",
                     lat, lon);
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(8000);
@@ -668,7 +670,7 @@ final class PlaceFinder {
     private static List<Place> nominatim(String query, double lat, double lon, double span, boolean havePos) {
         if (cancelled()) return null; // a newer search came: no more requests for this one
         StringBuilder url = new StringBuilder("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5")
-                .append("&addressdetails=1&accept-language=ru");
+                .append("&addressdetails=1&accept-language=").append(Lang.t("ru", "en"));
         HttpURLConnection c = null;
         try {
             url.append("&q=").append(URLEncoder.encode(query, "UTF-8"));
@@ -838,7 +840,7 @@ final class PlaceFinder {
     }
 
     private static final Set<String> CITY_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "актау", "aktau", "баку", "baku", "город", "в", "на", "отель", "гостиница", "hotel"));
+            "актау", "aktau", "баку", "baku", "город", "city", "в", "на", "отель", "гостиница", "hotel"));
 
     private static String stem(String w) {
         return w.length() > 4 ? w.substring(0, 4) : w;
@@ -913,7 +915,7 @@ final class PlaceFinder {
         HttpURLConnection c = null;
         try {
             String url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&featureType=settlement"
-                    + "&accept-language=ru&q=" + URLEncoder.encode(city, "UTF-8");
+                    + "&accept-language=" + Lang.t("ru", "en") + "&q=" + URLEncoder.encode(city, "UTF-8");
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(8000);
             c.setReadTimeout(10000);

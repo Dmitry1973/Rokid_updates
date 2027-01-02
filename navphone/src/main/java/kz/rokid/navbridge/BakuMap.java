@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Log;
@@ -28,8 +30,15 @@ final class BakuMap {
 
     static final String AREA_ID = "baku-osm";
     static final String NAME = "Баку (весь город)";
+
+    /** The built-in area's name on the screen (the stored name stays Russian). */
+    static String shownName() {
+        return Lang.t(NAME, "Baku (whole city)");
+    }
     static final String DATE = "27.12.2026";
-    static final String CREDIT = "встроена, данные OSM от " + DATE + ", © участники OpenStreetMap, ODbL";
+    static String credit() {
+        return Lang.t("встроена, данные OSM от ", "built in, OSM data of ") + DATE + Lang.t(", © участники OpenStreetMap, ODbL", ", © OpenStreetMap contributors, ODbL");
+    }
     /** Raise when a new pack ships. */
     private static final int PACK = 1;
     private static final String TAG = "NavMap";
@@ -103,7 +112,7 @@ final class BakuMap {
                     target = new File(dir, "t_" + id + ".txt");
                     tmp = new File(dir, "t_" + id + ".txt.tmp");
                     w = new OutputStreamWriter(new FileOutputStream(tmp), UTF8);
-                    if (++n % 200 == 0) status = "карта Баку: распаковка " + n + " из " + ids.size() + " км²…";
+                    if (++n % 200 == 0) status = Lang.t("карта Баку: распаковка ", "Baku map: unpacking ") + n + Lang.t(" из ", " of ") + ids.size() + Lang.t(" км²…", " km²…");
                 } else if (w != null) {
                     w.write(line);
                     w.write('\n');
@@ -119,7 +128,7 @@ final class BakuMap {
             status = "";
             Log.i(TAG, "Baku map installed: " + ids.size() + " tiles in " + (System.currentTimeMillis() - t0) + " ms");
         } catch (Exception e) {
-            status = "карта Баку не распаковалась: " + e.getClass().getSimpleName() + " (повторю при следующем запуске)";
+            status = Lang.t("карта Баку не распаковалась: ", "Baku map not unpacked: ") + e.getClass().getSimpleName() + Lang.t(" (повторю при следующем запуске)", " (will retry at next start)");
             Log.i(TAG, "Baku map: " + e);
         } finally {
             try {

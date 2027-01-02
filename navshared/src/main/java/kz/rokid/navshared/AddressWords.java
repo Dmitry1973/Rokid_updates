@@ -97,14 +97,14 @@ public final class AddressWords {
         return null;
     }
 
-    private static final String FROM = "(?:от|из|изо|с|со)";
+    private static final String FROM = "(?:от|из|изо|с|со|from)";
     private static final Pattern FROM_TO = Pattern.compile(
-            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:до|к|ко)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:до|к|ко|to)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
     private static final Pattern FROM_TO_LOOSE = Pattern.compile(
-            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:в|во|на)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+            "^(.*?)(?:^|\\s)" + FROM + "\\s+(.+?)\\s+(?:в|во|на|into|towards)\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
     private static final Pattern TO_FROM = Pattern.compile(
-            "^(.*?)(?:^|\\s)(?:до|к|ко)\\s+(.+?)\\s+" + FROM + "\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
-    private static final Pattern CITY_TAIL = Pattern.compile("^(.+?)\\s+(?:в городе|город|г\\.?)\\s+(\\S+)$");
+            "^(.*?)(?:^|\\s)(?:до|к|ко|to)\\s+(.+?)\\s+" + FROM + "\\s+(.+?)\\s*$", Pattern.UNICODE_CASE);
+    private static final Pattern CITY_TAIL = Pattern.compile("^(.+?)\\s+(?:в городе|город|г\\.?|in)\\s+(\\S+)$");
 
     /**
      * A from-to phrase: {from, to, city}. "баку из аэропорта до гостиницы ирбис" →
@@ -115,7 +115,8 @@ public final class AddressWords {
         if (query == null) return null;
         String q = query.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е')
                 .replaceAll("[,.!?]", " ").replaceAll("\\s+", " ").trim();
-        q = q.replaceFirst("^(?:маршрут|построй маршрут|проложи маршрут|поехали|пешком|на машине|на велосипеде)\\s+", "");
+        q = q.replaceFirst("^(?:маршрут|построй маршрут|проложи маршрут|поехали|пешком|на машине|на велосипеде"
+                + "|route|navigate|take me|go|on foot|by car|by bike)\\s+", "");
         String from = null, to = null, city = "";
         Matcher m = FROM_TO.matcher(q);
         if (m.find()) {
@@ -133,7 +134,9 @@ public final class AddressWords {
         } else {
             return null;
         }
-        city = city.replaceFirst("^(?:в городе|город|в)\\s+", "").trim();
+        city = city.replaceFirst("^(?:в городе|город|в|in)\\s+", "").trim();
+        from = from.replaceFirst("^the\\s+", "");
+        to = to.replaceFirst("^the\\s+", "");
         Matcher t = CITY_TAIL.matcher(to);
         if (city.length() == 0 && t.find()) {
             to = t.group(1);

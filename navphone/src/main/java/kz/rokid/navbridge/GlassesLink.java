@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothServerSocket;
 import android.bluetooth.BluetoothSocket;
@@ -68,6 +70,9 @@ final class GlassesLink {
     }
 
     /** Sends one message; returns false if not connected. Safe from any thread. */
+    /** Name of the glasses on the current connection (for the status text); null if unknown. */
+    volatile String connectedName;
+
     boolean send(NavMessage m) {
         OutputStream o = out;
         if (o == null) return false;
@@ -90,9 +95,9 @@ final class GlassesLink {
         String i = insecure.state;
         String detail;
         if (s.startsWith("ок") || i.startsWith("ок")) {
-            detail = "жду подключения очков (откройте «Навигация» на очках)";
+            detail = Lang.t("жду подключения очков (откройте «Навигация» на очках)", "waiting for the glasses (open «Navigation» on the glasses)");
         } else {
-            detail = "не могу открыть Bluetooth-порт: " + s + " / " + i;
+            detail = Lang.t("не могу открыть Bluetooth-порт: ", "can't open the Bluetooth port: ") + s + " / " + i;
         }
         listener.onGlassesState(false, detail);
     }
@@ -108,9 +113,10 @@ final class GlassesLink {
             name = null;
         }
         clientName = name;
+        connectedName = name;
         try {
             out = s.getOutputStream();
-            listener.onGlassesState(true, "подключены" + (name != null ? " (" + name + ")" : ""));
+            listener.onGlassesState(true, Lang.t("подключены", "connected") + (name != null ? " (" + name + ")" : ""));
             BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
             String line;
             while (running && (line = in.readLine()) != null) {
@@ -174,12 +180,12 @@ final class GlassesLink {
             while (running) {
                 BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
                 if (adapter == null) {
-                    listener.onGlassesState(false, "на телефоне нет Bluetooth");
+                    listener.onGlassesState(false, Lang.t("на телефоне нет Bluetooth", "the phone has no Bluetooth"));
                     pause(5000);
                     continue;
                 }
                 if (!adapter.isEnabled()) {
-                    listener.onGlassesState(false, "Bluetooth на телефоне выключен");
+                    listener.onGlassesState(false, Lang.t("Bluetooth на телефоне выключен", "Bluetooth is off on the phone"));
                     pause(3000);
                     continue;
                 }
@@ -194,7 +200,7 @@ final class GlassesLink {
                     BluetoothSocket s = server.accept();
                     handle(s);
                 } catch (IOException e) {
-                    state = "ошибка " + (e.getMessage() == null ? "" : e.getMessage());
+                    state = Lang.t("ошибка ", "error ") + (e.getMessage() == null ? "" : e.getMessage());
                     BluetoothServerSocket sv = server;
                     server = null;
                     if (sv != null) {
@@ -208,7 +214,7 @@ final class GlassesLink {
                     pause(2000);
                 } catch (SecurityException e) {
                     state = "нет разрешения";
-                    listener.onGlassesState(false, "нет разрешения «Устройства поблизости» для моста");
+                    listener.onGlassesState(false, Lang.t("нет разрешения «Устройства поблизости» для моста", "no «Nearby devices» permission for the bridge"));
                     pause(5000);
                 }
             }

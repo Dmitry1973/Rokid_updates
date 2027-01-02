@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -62,6 +64,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     /** Snapshot for the status screen; written on the main thread. */
     static volatile String statusOsmAnd = "—";
+    /** OsmAnd link works (the screen's check mark; not read from the text, which has a language). */
+    static volatile boolean osmandOk;
     static volatile String statusGlasses = "—";
     static volatile String statusGuidance = "—";
     /** OsmAnd data channels for the status screen. */
@@ -207,6 +211,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     public void onCreate() {
         super.onCreate();
         running = true;
+        Lang.english = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("english", false);
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -259,7 +264,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         mapHandler.postDelayed(mapTick, 3000);
         handler.postDelayed(tick, SEND_EVERY_MS);
         handler.postDelayed(poll, 1000);
-        statusGlasses = "открываю Bluetooth-порт…";
+        statusGlasses = Lang.t("открываю Bluetooth-порт…", "opening the Bluetooth port…");
     }
 
     @Override
@@ -306,7 +311,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
      * app was visible. The microphone type is skipped at boot, where Android 15 forbids it.
      */
     private void enterForeground(boolean visible) {
-        Notification n = buildNotification(running && statusGlasses != null ? statusGlasses : "Запуск…");
+        Notification n = buildNotification(running && statusGlasses != null ? statusGlasses : Lang.t("Запуск…", "Starting…"));
         if (android.os.Build.VERSION.SDK_INT < 29) {
             startForeground(NOTIFICATION_ID, n);
             return;
@@ -373,7 +378,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         osmand.stop();
         glasses.stop();
         statusOsmAnd = "—";
-        statusGlasses = "мост остановлен";
+        statusGlasses = Lang.t("мост остановлен", "bridge stopped");
         statusGuidance = "—";
         super.onDestroy();
     }
@@ -395,7 +400,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         final double lon0 = intent.getDoubleExtra("lon", Double.NaN);
         final Location here = bestLocation();
         AreaDownloader.busy = true;
-        AreaDownloader.status = "подготовка…";
+        AreaDownloader.status = Lang.t("подготовка…", "preparing…");
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -406,11 +411,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     lat = lat0; // resume of a saved area
                     lon = lon0;
                 } else if (place != null && place.trim().length() > 0) {
-                    AreaDownloader.status = "ищу «" + place.trim() + "»…";
+                    AreaDownloader.status = Lang.t("ищу «", "searching «") + place.trim() + "»…";
                     String[] found = new String[1];
                     double[] p = AreaDownloader.geocode(place.trim(), found);
                     if (p == null) {
-                        AreaDownloader.status = "не нашёл «" + place.trim() + "» (нужен интернет)";
+                        AreaDownloader.status = Lang.t("не нашёл «", "not found «") + place.trim() + Lang.t("» (нужен интернет)", "» (needs internet)");
                         AreaDownloader.busy = false;
                         return;
                     }
@@ -419,7 +424,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     if (name == null || name.trim().length() == 0) name = found[0];
                 } else {
                     if (here == null) {
-                        AreaDownloader.status = "нет координат телефона: включите геолокацию";
+                        AreaDownloader.status = Lang.t("нет координат телефона: включите геолокацию", "no phone position: turn on location");
                         AreaDownloader.busy = false;
                         return;
                     }
@@ -427,7 +432,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     lon = here.getLongitude();
                 }
                 if (name == null || name.trim().length() == 0) {
-                    name = String.format(java.util.Locale.US, "Район %.3f, %.3f", lat, lon);
+                    name = String.format(java.util.Locale.US, Lang.t("Район %.3f, %.3f", "Area %.3f, %.3f"), lat, lon);
                 }
                 AreaDownloader.run(mapFetcher, areaStore, areaId, name.trim(), lat, lon, radius);
             }
@@ -451,8 +456,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             java.util.Set<String> cats = new java.util.HashSet<String>();
             cats.add("kz.rokid.navbridge.SHARE_TO_GLASSES");
             android.content.pm.ShortcutInfo si = new android.content.pm.ShortcutInfo.Builder(this, "glasses")
-                    .setShortLabel("Отправить на очки")
-                    .setLongLabel("Отправить на очки")
+                    .setShortLabel(Lang.t("Отправить на очки", "Send to glasses"))
+                    .setLongLabel(Lang.t("Отправить на очки", "Send to glasses"))
                     .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_launcher))
                     .setIntent(new Intent(Intent.ACTION_VIEW).setClass(this, ShareActivity.class))
                     .setCategories(cats)
@@ -480,7 +485,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             pendingTyped = query.trim();
             pendingTypedProfile = profile;
             pendingTypedAt = System.currentTimeMillis();
-            statusGuidance = "очки не подключены: откройте «Навигацию» на очках, маршрут «" + query.trim() + "» уйдёт туда";
+            statusGuidance = Lang.t("очки не подключены: откройте «Навигацию» на очках, маршрут «", "glasses not connected: open «Navigation» on the glasses, the route «") + query.trim() + Lang.t("» уйдёт туда", "» will go there");
             android.util.Log.i("NavRoute", "typed «" + query.trim() + "» kept until the glasses connect");
             return;
         }
@@ -488,8 +493,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         if (profile != null) t.put(NavKeys.PROFILE, profile);
         boolean sent = glasses.send(t);
         android.util.Log.i("NavRoute", "typed «" + query.trim() + "» " + profile + " to the glasses: " + sent);
-        statusGuidance = sent ? "ищу как голосом: «" + query.trim() + "», выбор на очках"
-                : "очки не ответили, попробуйте ещё раз";
+        statusGuidance = sent ? Lang.t("ищу как голосом: «", "searching as by voice: «") + query.trim() + Lang.t("», выбор на очках", "», choose on the glasses")
+                : Lang.t("очки не ответили, попробуйте ещё раз", "the glasses didn't answer, try again");
     }
 
     /** Route asked by the voice dialog on the glasses; the outcome goes back as TYPE_GO_RESULT. */
@@ -519,11 +524,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         if (trip != null) endTrip("new route");
         if (osmand.installedPackage() == null) {
-            goResult(req, false, "OsmAnd не установлен");
+            goResult(req, false, Lang.t("OsmAnd не установлен", "OsmAnd is not installed"));
             return;
         }
         if (!OsmAndLink.STATE_OK.equals(osmand.state())) {
-            goResult(req, false, "Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»");
+            goResult(req, false, Lang.t("Нет связи с OsmAnd: Меню → Плагины → «Мост навигации»", "No link to OsmAnd: Menu → Plugins → «Мост навигации»"));
             return;
         }
         boolean named = coords && pendingStartAt > 0 && System.currentTimeMillis() - pendingStartAt < 15 * 60000;
@@ -558,13 +563,13 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         final Location here = bestLocation();
         if (!coords && here == null) {
-            goResult(req, false, "Нет координат телефона");
+            goResult(req, false, Lang.t("Нет координат телефона", "No phone position"));
             return;
         }
         final double oldLat = destLat;
         final double oldLon = destLon;
         bringOsmAndToFront();
-        statusGuidance = "очки: маршрут к «" + name + "»";
+        statusGuidance = Lang.t("очки: маршрут к «", "glasses: route to «") + name + "»";
         if (coords) {
             goName = name;
             goLat = lat;
@@ -582,7 +587,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 boolean ok = coords ? osmand.navigate(name, lat, lon, profile)
                         : osmand.navigateSearch(query, profile, here.getLatitude(), here.getLongitude());
                 if (!ok) {
-                    goResult(req, false, "OsmAnd не принял запрос");
+                    goResult(req, false, Lang.t("OsmAnd не принял запрос", "OsmAnd refused the request"));
                     return;
                 }
                 checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, 0);
@@ -615,15 +620,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 else if (coords) started = Geo.distance(dl, dn, lat, lon) < 300;
                 else started = Double.isNaN(oldLat) || Geo.distance(dl, dn, oldLat, oldLon) > 30;
                 if (started) {
-                    goResult(req, true, "OsmAnd ведёт к цели");
+                    goResult(req, true, Lang.t("OsmAnd ведёт к цели", "OsmAnd is guiding"));
                 } else if (tries < 7) {
                     checkRouteStarted(req, coords, lat, lon, oldLat, oldLon, tries + 1);
                 } else {
                     android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
                     boolean locked = km != null && km.isKeyguardLocked();
                     goResult(req, false, locked
-                            ? "Разблокируйте телефон и повторите: OsmAnd не начал маршрут"
-                            : "OsmAnd не построил маршрут за 25 с. Повторите или постройте в OsmAnd");
+                            ? Lang.t("Разблокируйте телефон и повторите: OsmAnd не начал маршрут", "Unlock the phone and retry: OsmAnd did not start the route")
+                            : Lang.t("OsmAnd не построил маршрут за 25 с. Повторите или постройте в OsmAnd", "OsmAnd built no route in 25 s. Retry or build it in OsmAnd"));
                 }
             }
         }, 3000);
@@ -663,9 +668,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             startActivity(i);
             if (trip != null) endTrip("Google Maps");
             endRouteForTransit();
-            goResult(req, true, "Маршрут в Google Картах на телефоне");
+            goResult(req, true, Lang.t("Маршрут в Google Картах на телефоне", "Route in Google Maps on the phone"));
         } catch (Exception e) {
-            goResult(req, false, "Не удалось открыть Google Карты");
+            goResult(req, false, Lang.t("Не удалось открыть Google Карты", "Could not open Google Maps"));
         }
     }
 
@@ -698,7 +703,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         } else {
             Location here = bestLocation();
             if (here == null) {
-                goResult(req, false, "Нет координат телефона: включите геолокацию");
+                goResult(req, false, Lang.t("Нет координат телефона: включите геолокацию", "No phone position: turn on location"));
                 return;
             }
             sLat = here.getLatitude();
@@ -725,7 +730,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         tdLat = dLat;
         tdLon = dLon;
         tdName = name == null ? "" : name;
-        statusGuidance = "транспорт: ищу линии…";
+        statusGuidance = Lang.t("транспорт: ищу линии…", "transit: looking for lines…");
         final double fsLat = sLat, fsLon = sLon;
         new Thread(new Runnable() {
             @Override
@@ -752,17 +757,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 int walkMin = TransitData.lastWalkMin;
                 if (tt != null && opts.isEmpty()) {
                     // Transitous answered: there is no fitting trip (that is the fact, not a busy server)
-                    o.put(NavKeys.NOTE, "Транспортом с одной пересадкой не нашёл."
-                            + (walkMin > 0 ? " Пешком ~" + Fmt.duration(walkMin * 60) : " Можно пешком или на машине"));
-                } else if (net == null) o.put(NavKeys.NOTE, busyText("Нет данных о транспорте") + ". Можно пешком или на машине");
+                    o.put(NavKeys.NOTE, Lang.t("Транспортом с одной пересадкой не нашёл.", "No transit trip with at most one change.")
+                            + (walkMin > 0 ? Lang.t(" Пешком ~", " On foot ~") + Fmt.duration(walkMin * 60) : Lang.t(" Можно пешком или на машине", " Walk or drive instead")));
+                } else if (net == null) o.put(NavKeys.NOTE, busyText(Lang.t("Нет данных о транспорте", "No transit data")) + Lang.t(". Можно пешком или на машине", ". Walk or drive instead"));
                 else if (opts.isEmpty()) o.put(NavKeys.NOTE, net.isEmpty()
-                        ? "Для " + (city.length() > 0 ? city : "этого места") + " в OSM нет линий транспорта. Можно пешком или на машине"
-                        : "Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)");
-                else if (tt != null && !tt.isEmpty()) o.put(NavKeys.NOTE, kz.rokid.navshared.Transitous.CREDIT);
-                else o.put(NavKeys.NOTE, "Время примерное: расписания нет");
+                        ? Lang.t("Для ", "For ") + (city.length() > 0 ? city : Lang.t("этого места", "this place")) + Lang.t(" в OSM нет линий транспорта. Можно пешком или на машине", ": OSM has no transit lines. Walk or drive instead")
+                        : Lang.t("Нет маршрутов с одной пересадкой (пешком быстрее или далеко от остановок)", "No routes with at most one change (walking is faster or stops are far)"));
+                else if (tt != null && !tt.isEmpty()) o.put(NavKeys.NOTE, kz.rokid.navshared.Transitous.credit());
+                else o.put(NavKeys.NOTE, Lang.t("Время примерное: расписания нет", "Times are estimates: no timetable"));
                 android.util.Log.i("NavTransit", "options for «" + tdName + "»: " + opts.size()
                         + (tt != null && !tt.isEmpty() ? " from Transitous" : net == null ? " (no data)" : " from " + net.size() + " OSM lines"));
-                statusGuidance = "транспорт: вариантов " + opts.size();
+                statusGuidance = Lang.t("транспорт: вариантов ", "transit: options ") + opts.size();
                 glasses.send(o);
             }
         }, "transit-plan").start();
@@ -775,11 +780,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     static String busyText(String what) {
         String e = MapFetcher.lastError;
         boolean busy = MapFetcher.PICKER.allBusy(System.currentTimeMillis())
-                || e.contains("заняты") || e.contains("HTTP 429") || e.contains("HTTP 503") || e.contains("HTTP 504")
-                || e.contains("ConnectException") || e.contains("нет ответа");
-        boolean offline = e.contains("нет интернета");
-        if (busy && !offline) return what + ": серверы данных заняты, попробуйте через пару минут";
-        return what + " (нужен интернет)";
+                || e.contains("заняты") || e.contains("busy") || e.contains("HTTP 429") || e.contains("HTTP 503") || e.contains("HTTP 504")
+                || e.contains("ConnectException") || e.contains("нет ответа") || e.contains("no answer");
+        boolean offline = e.contains("нет интернета") || e.contains("no internet");
+        if (busy && !offline) return what + Lang.t(": серверы данных заняты, попробуйте через пару минут", ": data servers are busy, try in a couple of minutes");
+        return what + Lang.t(" (нужен интернет)", " (needs internet)");
     }
 
     /** «RokidNavBridge/0.6.15 (+repository page)»: Transitous asks for the app, version and a contact. */
@@ -822,8 +827,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 if (preview) {
                     // far start: the trip as a still picture, nothing is guided
                     showPreview(tgen, req, line, sLat, sLon, dLat, dLon, transitPreviewText(o),
-                            kz.rokid.navshared.PreviewStages.forTransit(o, sLat, sLon, tsName.length() > 0 ? tsName : "начало", dLat, dLon, dName),
-                            "Просмотр: вы далеко от начала");
+                            kz.rokid.navshared.PreviewStages.forTransit(o, sLat, sLon, tsName.length() > 0 ? tsName : Lang.t("начало", "start"), dLat, dLon, dName),
+                            Lang.t("Просмотр: вы далеко от начала", "Preview: you are far from the start"));
                     return;
                 }
                 route = line;
@@ -837,8 +842,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 android.util.Log.i("NavTransit", "trip: " + o.label() + ", from «" + r.name(o.from) + "» to «" + r.name(o.to) + "»"
                         + (o.change() ? ", then «" + o.route2.name(o.from2) + "» to «" + o.route2.name(o.to2) + "»" : "")
                         + ", walk " + o.walk1 + "+" + o.walkX + "+" + o.walk2 + " m");
-                goResult(req, true, r.title() + ": от «" + r.name(o.from) + "», " + o.stops() + " ост. до «" + r.name(o.to) + "»"
-                        + (o.change() ? ", пересадка на " + o.route2.title() + " до «" + o.route2.name(o.to2) + "»" : ""));
+                goResult(req, true, r.title() + Lang.t(": от «", ": from «") + r.name(o.from) + "», " + o.stops() + Lang.t(" ост. до «", " stops to «") + r.name(o.to) + "»"
+                        + (o.change() ? Lang.t(", пересадка на ", ", change to ") + o.route2.title() + Lang.t(" до «", " to «") + o.route2.name(o.to2) + "»" : ""));
                 sendNow();
             }
         });
@@ -884,9 +889,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
 
     static String transitPreviewText(kz.rokid.navshared.TransitPlanner.Option o) {
         kz.rokid.navshared.TransitRoute r = o.route;
-        return o.label().split(" · ~")[0] + ": от «" + r.name(o.from) + "» до «" + r.name(o.to) + "»"
-                + (o.change() ? ", дальше " + o.route2.title() + " до «" + o.route2.name(o.to2) + "»" : "")
-                + ", ~" + o.minutes + "\u00a0мин";
+        return o.label().split(" · ~")[0] + Lang.t(": от «", ": from «") + r.name(o.from) + Lang.t("» до «", "» to «") + r.name(o.to) + "»"
+                + (o.change() ? Lang.t(", дальше ", ", then ") + o.route2.title() + Lang.t(" до «", " to «") + o.route2.name(o.to2) + "»" : "")
+                + ", ~" + o.minutes + Lang.t("\u00a0мин", "\u00a0min");
     }
 
     private static void walkPart(RouteFetcher rf, List<double[]> parts, List<double[]> dashed, double aLat, double aLon, double bLat, double bLon) {
@@ -918,7 +923,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             android.util.Log.i("NavTransit", "say: " + say);
             speech.say(say, "tr" + now);
         }
-        statusGuidance = "транспорт: " + tt.line1;
+        statusGuidance = Lang.t("транспорт: ", "transit: ") + tt.line1;
         if (tt.phase == kz.rokid.navshared.TransitTrip.DONE) {
             if (tripDoneAt == 0) tripDoneAt = now;
             else if (now - tripDoneAt > 60000) {
@@ -989,7 +994,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         NavMessage a = PlaceFinder.find(city.length() > 0 ? from + " " + city : from, hLat, hLon);
         if (a.getInt(NavKeys.COUNT, 0) == 0) {
             return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 0)
-                    .put(NavKeys.ERROR, "Не нашёл, откуда: " + from + (city.length() > 0 ? " (" + city + ")" : ""));
+                    .put(NavKeys.ERROR, Lang.t("Не нашёл, откуда: ", "Start not found: ") + from + (city.length() > 0 ? " (" + city + ")" : ""));
         }
         double sLat = Geo.fromE6(a.getInt(NavKeys.placeLat(0), 0));
         double sLon = Geo.fromE6(a.getInt(NavKeys.placeLon(0), 0));
@@ -1003,10 +1008,10 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 + "," + Math.round(sLon * 1e5) / 1e5 + ", " + b.getInt(NavKeys.COUNT, 0) + " places for «" + to + "»");
         if (b.getInt(NavKeys.COUNT, 0) == 0) {
             return new NavMessage(NavMessage.TYPE_PLACES).put(NavKeys.COUNT, 0)
-                    .put(NavKeys.ERROR, "Откуда нашёл: " + sName + ". Не нашёл, куда: " + to);
+                    .put(NavKeys.ERROR, Lang.t("Откуда нашёл: ", "Start found: ") + sName + Lang.t(". Не нашёл, куда: ", ". Destination not found: ") + to);
         }
         String note = b.get(NavKeys.NOTE, "");
-        b.put(NavKeys.NOTE, "От: " + sName + (note.length() > 0 ? ". " + note : ". Куда:"));
+        b.put(NavKeys.NOTE, Lang.t("От: ", "From: ") + sName + (note.length() > 0 ? ". " + note : Lang.t(". Куда:", ". Where to:")));
         return b;
     }
 
@@ -1017,7 +1022,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void startPreview(final String req, final double sLat, final double sLon, final String sName,
                               final double dLat, final double dLon, final String dName, String profile, final boolean noFix) {
         final String rp = NavKeys.PROFILE_CAR.equals(profile) ? "car" : NavKeys.PROFILE_BIKE.equals(profile) ? "bike" : "foot";
-        statusGuidance = "просмотр маршрута";
+        statusGuidance = Lang.t("просмотр маршрута", "route preview");
         final int gen = routeGen;
         mapHandler.post(new Runnable() {
             @Override
@@ -1026,15 +1031,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 double len = routeFetcher.lastLength;
                 android.util.Log.i("NavRoute", "preview line " + rp + ": " + (r == null ? "failed" : Math.round(len) + " m"));
                 if (r == null) {
-                    goResult(req, false, "Нет линии маршрута (нет интернета или сервер маршрутов не ответил). Просмотр не показан");
+                    goResult(req, false, Lang.t("Нет линии маршрута (нет интернета или сервер маршрутов не ответил). Просмотр не показан", "No route line (no internet or the routing server didn't answer). No preview"));
                     return;
                 }
                 double sp = "car".equals(rp) ? 11 : "bike".equals(rp) ? 4 : 1.3;
                 if (gen != routeGen) return;
-                String text = "От «" + sName + "» до «" + dName + "»: " + Fmt.distance((int) Math.round(len))
+                String text = Lang.t("От «", "From «") + sName + Lang.t("» до «", "» to «") + dName + "»: " + Fmt.distance((int) Math.round(len))
                         + ", ~" + Fmt.duration((int) Math.round(len / sp));
                 java.util.List<kz.rokid.navshared.PreviewStages.Stage> st = lineStages(mapFetcher, r, routeFetcher.lastSteps, sName, dName, "car".equals(rp));
-                showPreview(gen, req, r, sLat, sLon, dLat, dLon, text, st, noFix ? "Просмотр: нет GPS" : "Просмотр: вы далеко от начала");
+                showPreview(gen, req, r, sLat, sLon, dLat, dLon, text, st, noFix ? Lang.t("Просмотр: нет GPS", "Preview: no GPS") : Lang.t("Просмотр: вы далеко от начала", "Preview: you are far from the start"));
             }
         });
     }
@@ -1055,7 +1060,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             if (Double.isNaN(x.probeLat)) continue;
             String street = mf.streetName(x.probeLat, x.probeLon, 25);
             if (street == null && !Double.isNaN(x.probe2Lat)) street = mf.streetName(x.probe2Lat, x.probe2Lon, 25);
-            if (street != null) x.label = x.label.replaceFirst(" · ", " на " + street + " · ");
+            if (street != null) x.label = x.label.replaceFirst(" · ", Lang.t(" на ", " on ") + street + " · ");
         }
         return st;
     }
@@ -1091,9 +1096,9 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         routeSent = sendRoute(line, dLat, dLon, true);
         routeAgreeSent = true;
         sendOverviewRoads(line, dLat, dLon);
-        statusGuidance = "очки: просмотр";
+        statusGuidance = Lang.t("очки: просмотр", "glasses: preview");
         hidePreviewTrack();
-        if (!SHARE_REQUEST.equals(req)) showPreviewTrack(line, "Линия моста (не OsmAnd)");
+        if (!SHARE_REQUEST.equals(req)) showPreviewTrack(line, Lang.t("Линия моста (не OsmAnd)", "Bridge line (not OsmAnd)"));
         // every stage's map ahead, in order: stepping on never waits for the phone
         previewStageList = stages;
         // the first stages may download (anywhere); the rest go now only if their map is on the
@@ -1258,11 +1263,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 mapWork();
             }
         });
-        if (tell) statusGuidance = "маршрут сброшен";
+        if (tell) statusGuidance = Lang.t("маршрут сброшен", "route reset");
     }
 
     private void goResult(String req, boolean ok, String text) {
-        statusGuidance = "очки: " + text;
+        statusGuidance = Lang.t("очки: ", "glasses: ") + text;
         glasses.send(new NavMessage(NavMessage.TYPE_GO_RESULT).put(NavKeys.OK, ok).put(NavKeys.TEXT, text)
                 .put(NavKeys.REQUEST, req));
         android.util.Log.i("NavRoute", "go " + req + " result " + ok + ": " + text);
@@ -1311,7 +1316,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                             }
                         }, 1000);
                     }
-                    statusOsmProfile = osmProfile == null ? "профиль OsmAnd не читается" : osmProfile;
+                    statusOsmProfile = osmProfile == null ? Lang.t("профиль OsmAnd не читается", "OsmAnd profile unreadable") : osmProfile;
                 }
                 lastAppInfoAt = now;
                 if (!tracksCleaned) {
@@ -1392,8 +1397,8 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     sendNow();
                 }
                 if (ignored) {
-                    statusGuidance = Double.isNaN(resetDestLat) ? "OsmAnd: маршрут только запланирован, на очки не идёт"
-                            : "OsmAnd: сброшенный маршрут, на очки не идёт";
+                    statusGuidance = Double.isNaN(resetDestLat) ? Lang.t("OsmAnd: маршрут только запланирован, на очки не идёт", "OsmAnd: route only planned, not sent to the glasses")
+                            : Lang.t("OsmAnd: сброшенный маршрут, на очки не идёт", "OsmAnd: reset route, not sent to the glasses");
                 } else if (turn != null) {
                     int dist = turn.getInt("next_turn_distance", -1);
                     int[] tt = Maneuver.parseXml(turn.getString("next_turn_type"));
@@ -1415,21 +1420,21 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                     statusGuidance = dist >= 0
                             ? Fmt.distance(dist) + " " + Maneuver.text(tt[0], tt[1])
                             + (street != null && street.length() > 0 ? ", " + street : "")
-                            : "маршрут есть, поворотов впереди нет";
+                            : Lang.t("маршрут есть, поворотов впереди нет", "route set, no turns ahead");
                     sendNow();
                 } else if (!guidance.isActive(now)) {
-                    statusGuidance = "OsmAnd: маршрут не построен";
+                    statusGuidance = Lang.t("OsmAnd: маршрут не построен", "OsmAnd: no route");
                 }
             }
         }
         guidance.setOsmAndState(OsmAndLink.STATE_OK.equals(osmand.state()) && appInfoRefused ? "noloc" : osmand.state());
         StringBuilder sb = new StringBuilder();
-        sb.append("данные маршрута: ");
+        sb.append(Lang.t("данные маршрута: ", "route data: "));
         if (!OsmAndLink.STATE_OK.equals(osmand.state())) sb.append("—");
-        else if (appInfoRefused) sb.append("НЕТ ДОСТУПА: OsmAnd → Меню → Плагины → «Мост навигации» → включите «Моя позиция»");
-        else sb.append(lastAppInfoAt > 0 ? "ок" : "жду");
-        sb.append("\nподписка на повороты: ").append(osmand.navCallbackId() >= 0 ? "ок (№" + osmand.navCallbackId() + ")" : "нет");
-        sb.append(", событий: ").append(lastCallbackAt < 0 ? "не было" : ((now - lastCallbackAt) / 1000) + " с назад");
+        else if (appInfoRefused) sb.append(Lang.t("НЕТ ДОСТУПА: OsmAnd → Меню → Плагины → «Мост навигации» → включите «Моя позиция»", "NO ACCESS: OsmAnd → Menu → Plugins → «Мост навигации» → allow «My position»"));
+        else sb.append(lastAppInfoAt > 0 ? Lang.t("ок", "ok") : Lang.t("жду", "waiting"));
+        sb.append(Lang.t("\nподписка на повороты: ", "\nturn events: ")).append(osmand.navCallbackId() >= 0 ? Lang.t("ок (№", "ok (#") + osmand.navCallbackId() + ")" : Lang.t("нет", "no"));
+        sb.append(Lang.t(", событий: ", ", last: ")).append(lastCallbackAt < 0 ? Lang.t("не было", "none") : ((now - lastCallbackAt) / 1000) + Lang.t(" с назад", " s ago"));
         statusOsmAndData = sb.toString();
     }
 
@@ -1459,11 +1464,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     @Override
     public void onOsmAndState(String state) {
         guidance.setOsmAndState(state);
-        if (OsmAndLink.STATE_OK.equals(state)) statusOsmAnd = "подключён (" + osmand.packageName() + ")";
-        else if (OsmAndLink.STATE_NONE.equals(state)) statusOsmAnd = "не найден, установите OsmAnd+";
+        osmandOk = OsmAndLink.STATE_OK.equals(state);
+        if (OsmAndLink.STATE_OK.equals(state)) statusOsmAnd = Lang.t("подключён (", "connected (") + osmand.packageName() + ")";
+        else if (OsmAndLink.STATE_NONE.equals(state)) statusOsmAnd = Lang.t("не найден, установите OsmAnd+", "not found, install OsmAnd+");
         else if (OsmAndLink.STATE_OFF.equals(state)) {
-            statusOsmAnd = "нет доступа: OsmAnd → Меню → Плагины → «Мост навигации» → включить, разрешить «Навигация» и «Моя позиция»";
-        } else statusOsmAnd = "подключение…";
+            statusOsmAnd = Lang.t("нет доступа: OsmAnd → Меню → Плагины → «Мост навигации» → включить, разрешить «Навигация» и «Моя позиция»", "no access: OsmAnd → Menu → Plugins → «Мост навигации» → enable, allow «Navigation» and «My position»");
+        } else statusOsmAnd = Lang.t("подключение…", "connecting…");
         updateNotification();
         sendNow();
     }
@@ -1473,6 +1479,27 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     @Override
     public void onGlassesMessage(final NavMessage m) {
         String type = m.type();
+        if (m.has(NavKeys.LANG)) {
+            boolean en = "en".equals(m.get(NavKeys.LANG));
+            if (en != Lang.english) {
+                Lang.english = en;
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("english", en).apply();
+                android.util.Log.i("NavRoute", "language from the glasses: " + (en ? "English" : "Russian"));
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() { // texts made before the switch, in the new language
+                        onOsmAndState(osmand.state());
+                        if (glassesConnected) {
+                            String n = glasses.connectedName;
+                            statusGlasses = Lang.t("подключены", "connected") + (n != null ? " (" + n + ")" : "");
+                        }
+                        statusMap = Lang.t("карта обновится", "map will refresh");
+                        statusGuidance = "—";
+                        updateNotification();
+                    }
+                });
+            }
+        }
         if (NavMessage.TYPE_ASR_START.equals(type) || NavMessage.TYPE_ASR_DATA.equals(type)
                 || NavMessage.TYPE_ASR_END.equals(type)) {
             asr.onGlassesMessage(m);
@@ -1487,12 +1514,12 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             final double fLat = Geo.fromE6(m.getInt(NavKeys.FROM_LAT, 0));
             final double fLon = Geo.fromE6(m.getInt(NavKeys.FROM_LON, 0));
             final Location here = bestLocation();
-            statusGuidance = "ищу место: " + q;
+            statusGuidance = Lang.t("ищу место: ", "searching: ") + q;
             PlaceFinder.context = getApplicationContext();
             final Runnable stillSearching = new Runnable() {
                 @Override
                 public void run() {
-                    speech.say("Ещё ищу", "find" + System.currentTimeMillis());
+                    speech.say(Lang.t("Ещё ищу", "Still searching"), "find" + System.currentTimeMillis());
                 }
             };
             handler.postDelayed(stillSearching, 8000);
@@ -1831,7 +1858,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         boolean previewMap = previewActive && !Double.isNaN(previewAtLat);
         if (!glassesConnected || Double.isNaN(posLat) && !previewMap) {
             // a preview needs no fix: it looks at its own point
-            statusMap = glassesConnected ? "жду координаты" : "—";
+            statusMap = glassesConnected ? Lang.t("жду координаты", "waiting for a position") : "—";
             return;
         }
         double lat = posLat;
@@ -1855,7 +1882,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 boolean ok = sendMap(mapMessages(r.id, r.lat0, r.lon0, r.features));
                 if (ok) sentCell = cell;
             }
-            statusMap = mapFetcher.status + (cell.equals(sentCell) ? ", отправлено на очки" : "");
+            statusMap = mapFetcher.status + (cell.equals(sentCell) ? Lang.t(", отправлено на очки", ", sent to the glasses") : "");
         }
         // route line: OsmAnd's API gives no route geometry, so the line comes from OSRM with
         // OsmAnd's profile; it is only shown as the route while its length agrees with
@@ -2154,7 +2181,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
             MapFetcher.ABORT.remove();
             pjobs.done(pg, cell, sent);
         }
-        statusMap = mapFetcher.status + ", просмотр: карт на очках " + pjobs.sentCount();
+        statusMap = mapFetcher.status + Lang.t(", просмотр: карт на очках ", ", preview: maps on the glasses ") + pjobs.sentCount();
     }
 
     /**
@@ -2224,7 +2251,7 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 + g.turns.size() + " turns" + (g.fromOsmAnd ? " (OsmAnd)" : "") + ", near " + near + ", OsmAnd guides there " + osmGuides);
         if (near && osmGuides) {
             osmShared = ll;
-            statusGuidance = "линия OsmAnd на очках";
+            statusGuidance = Lang.t("линия OsmAnd на очках", "OsmAnd line on the glasses");
             mapHandler.post(new Runnable() {
                 @Override
                 public void run() {
@@ -2235,17 +2262,17 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
         }
         resetRoute("shared route preview", false);
         final int sgen = routeGen;
-        final String dName = g.destName.length() > 0 ? g.destName : "цель";
-        final String text = "Маршрут OsmAnd: " + Fmt.distance((int) Math.round(len))
-                + (g.turns.isEmpty() ? "" : ", поворотов " + g.turns.size());
+        final String dName = g.destName.length() > 0 ? g.destName : Lang.t("цель", "goal");
+        final String text = Lang.t("Маршрут OsmAnd: ", "OsmAnd route: ") + Fmt.distance((int) Math.round(len))
+                + (g.turns.isEmpty() ? "" : Lang.t(", поворотов ", ", turns: ") + g.turns.size());
         final boolean car = "car".equals(routeProfile());
         mapHandler.post(new Runnable() {
             @Override
             public void run() {
                 java.util.List<kz.rokid.navshared.PreviewStages.Stage> st = g.turns.isEmpty()
-                        ? lineStages(mapFetcher, ll, null, "начало маршрута", dName, car)
-                        : kz.rokid.navshared.PreviewStages.forTurns(ll, g.turns, "начало маршрута", dName, car);
-                showPreview(sgen, SHARE_REQUEST, ll, ll[0], ll[1], ll[ll.length - 2], ll[ll.length - 1], text, st, "Маршрут OsmAnd");
+                        ? lineStages(mapFetcher, ll, null, Lang.t("начало маршрута", "route start"), dName, car)
+                        : kz.rokid.navshared.PreviewStages.forTurns(ll, g.turns, Lang.t("начало маршрута", "route start"), dName, car);
+                showPreview(sgen, SHARE_REQUEST, ll, ll[0], ll[1], ll[ll.length - 2], ll[ll.length - 1], text, st, Lang.t("Маршрут OsmAnd", "OsmAnd route"));
             }
         });
     }
@@ -2784,15 +2811,15 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
     private void updateNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null) {
-            nm.notify(NOTIFICATION_ID, buildNotification("Очки: " + (glassesConnected ? "подключены" : "нет связи")
-                    + " · OsmAnd: " + (OsmAndLink.STATE_OK.equals(osmand.state()) ? "подключён" : "нет")));
+            nm.notify(NOTIFICATION_ID, buildNotification(Lang.t("Очки: ", "Glasses: ") + (glassesConnected ? Lang.t("подключены", "connected") : Lang.t("нет связи", "no link"))
+                    + " · OsmAnd: " + (OsmAndLink.STATE_OK.equals(osmand.state()) ? Lang.t("подключён", "connected") : Lang.t("нет", "no"))));
         }
     }
 
     private Notification buildNotification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Мост навигации",
+            nm.createNotificationChannel(new NotificationChannel(CHANNEL, Lang.t("Мост навигации", "Navigation bridge"),
                     NotificationManager.IMPORTANCE_LOW));
         }
         Intent open = new Intent(this, MainActivity.class);
@@ -2803,11 +2830,11 @@ public class BridgeService extends Service implements OsmAndLink.Listener, Glass
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle("Навигация на очки")
+                .setContentTitle(Lang.t("Навигация на очки", "Navigation to the glasses"))
                 .setContentText(text)
                 .setContentIntent(pi)
                 .setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, "Стоп", stopPi).build())
+                .addAction(new Notification.Action.Builder(null, Lang.t("Стоп", "Stop"), stopPi).build())
                 .build();
     }
 }

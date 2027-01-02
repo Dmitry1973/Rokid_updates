@@ -39,6 +39,8 @@ public final class NavKeys {
     public static final String ETA = "eta";
     /** Ground speed from the phone GPS, km/h (-1 unknown). */
     public static final String SPEED = "spd";
+    /** Language of the texts, "en" or "ru": sent by the glasses, the bridge follows it. */
+    public static final String LANG = "lng";
     /** Position accuracy of the phone, meters. */
     public static final String ACCURACY = "acc";
     /** 1 right after the navigator reported arrival. */

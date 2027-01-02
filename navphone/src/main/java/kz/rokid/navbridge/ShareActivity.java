@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
@@ -32,7 +34,7 @@ public final class ShareActivity extends Activity {
             String xml = read(getIntent());
             OsmAndGpx g = xml == null ? null : OsmAndGpx.parse(xml);
             if (g == null) {
-                msg = "В файле нет маршрута. Поделитесь из OsmAnd: Детали → Поделиться → Поделиться файлом";
+                msg = Lang.t("В файле нет маршрута. Поделитесь из OsmAnd: Детали → Поделиться → Поделиться файлом", "No route in the file. Share from OsmAnd: Details → Share → Share file");
             } else {
                 FileOutputStream o = new FileOutputStream(new File(getFilesDir(), FILE));
                 o.write(xml.getBytes("UTF-8"));
@@ -42,11 +44,11 @@ public final class ShareActivity extends Activity {
                 Intent s = new Intent(this, BridgeService.class).setAction(BridgeService.ACTION_SHARED_ROUTE);
                 if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(s);
                 else startService(s);
-                msg = "Отправлено на очки: " + Fmt.distance((int) Math.round(len))
-                        + (g.turns.isEmpty() ? "" : ", поворотов " + g.turns.size());
+                msg = Lang.t("Отправлено на очки: ", "Sent to the glasses: ") + Fmt.distance((int) Math.round(len))
+                        + (g.turns.isEmpty() ? "" : Lang.t(", поворотов ", ", turns: ") + g.turns.size());
             }
         } catch (Exception e) {
-            msg = "Не отправилось: " + e.getClass().getSimpleName();
+            msg = Lang.t("Не отправилось: ", "Not sent: ") + e.getClass().getSimpleName();
         }
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
         finish(); // back to OsmAnd

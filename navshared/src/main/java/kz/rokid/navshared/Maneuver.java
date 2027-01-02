@@ -45,23 +45,23 @@ public final class Maneuver {
         }
     }
 
-    /** Short Russian phrase for the maneuver, e.g. "направо" or "круг, 2-й съезд". */
+    /** Short phrase for the maneuver in the current language, e.g. "направо" or "круг, 2-й съезд". */
     public static String text(int turnType, int exit) {
         switch (turnType) {
-            case TL: return "налево";
-            case TR: return "направо";
-            case TSLL: return "плавно налево";
-            case TSLR: return "плавно направо";
-            case TSHL: return "резко налево";
-            case TSHR: return "резко направо";
-            case KL: return "держитесь левее";
-            case KR: return "держитесь правее";
+            case TL: return Lang.t("налево", "left");
+            case TR: return Lang.t("направо", "right");
+            case TSLL: return Lang.t("плавно налево", "slight left");
+            case TSLR: return Lang.t("плавно направо", "slight right");
+            case TSHL: return Lang.t("резко налево", "sharp left");
+            case TSHR: return Lang.t("резко направо", "sharp right");
+            case KL: return Lang.t("держитесь левее", "keep left");
+            case KR: return Lang.t("держитесь правее", "keep right");
             case TU:
-            case TRU: return "разворот";
+            case TRU: return Lang.t("разворот", "U-turn");
             case RNDB:
-            case RNLB: return exit > 0 ? "круг, " + exit + "-й съезд" : "круговое движение";
-            case OFFR: return "вне маршрута";
-            default: return "прямо";
+            case RNLB: return exit > 0 ? Lang.t("круг, ", "roundabout, exit ") + exit + Lang.t("-й съезд", "") : Lang.t("круговое движение", "roundabout");
+            case OFFR: return Lang.t("вне маршрута", "off route");
+            default: return Lang.t("прямо", "straight");
         }
     }
 

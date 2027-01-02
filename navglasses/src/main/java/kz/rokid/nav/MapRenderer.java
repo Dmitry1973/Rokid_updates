@@ -1,5 +1,7 @@
 package kz.rokid.nav;
 
+import kz.rokid.navshared.Lang;
+
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -84,7 +86,8 @@ final class MapRenderer {
     /** Lowest visible row of the map in layout pixels (set by the view from its real height). */
     float viewBottom = 640;
     /** Overview label of the start point: «я», or «старт» in a preview of a far start. */
-    String startLabel = "я";
+    /** Label at the start point; null = the own position ("я"/"me" in the current language). */
+    String startLabel;
     /** Preview: px per metre chosen by the view (0 = the zoom setting). */
     /** A preview stage draws its own cell, not the one around him. */
     MapStore.Region regionOverride;
@@ -136,7 +139,7 @@ final class MapRenderer {
         if (region == null) {
             text.setColor(BUILDING);
             text.setTextSize(20);
-            c.drawText("карта загружается…", 150, top + 60, text);
+            c.drawText(Lang.t("карта загружается…", "map loading…"), 150, top + 60, text);
         } else {
             meX = (float) Geo.east(region.lat0, region.lon0, lon);
             meY = (float) Geo.north(region.lat0, lat);
@@ -192,7 +195,7 @@ final class MapRenderer {
         MapStore.Route rr = store.route;
         if (rr != null && !rr.agree && headingSource != kz.rokid.navshared.HeadingFusion.SRC_NONE) {
             text.setTextSize(18);
-            String msg = "линия пути недоступна: идите по стрелкам";
+            String msg = Lang.t("линия пути недоступна: идите по стрелкам", "no route line: follow the arrows");
             Paint bg = new Paint();
             bg.setColor(Color.BLACK);
             c.drawRect(8, top + 2, 16 + text.measureText(msg) + 8, top + 28, bg);
@@ -447,7 +450,7 @@ final class MapRenderer {
             c.drawLine(464 - len, y0 + 16, 464, y0 + 16, line);
             c.drawLine(464 - len, y0 + 8, 464 - len, y0 + 20, line);
             c.drawLine(464, y0 + 8, 464, y0 + 20, line);
-            String t = m + " м";
+            String t = m + Lang.t(" м", " m");
             c.drawText(t, 464 - text.measureText(t), y0, text);
         }
         // zoom position as dots: filled up to the current step
@@ -494,10 +497,10 @@ final class MapRenderer {
         c.drawPath(path, fill());
         text.setColor(LABEL);
         text.setTextSize(15);
-        c.drawText("С", x + dx * 26 - 5, y + dy * 26 + 5, text);
+        c.drawText(Lang.t("С", "N"), x + dx * 26 - 5, y + dy * 26 + 5, text);
         if (source == kz.rokid.navshared.HeadingFusion.SRC_NONE) {
             text.setTextSize(17);
-            String hint = "север вверху: пройдитесь или возьмите телефон";
+            String hint = Lang.t("север вверху: пройдитесь или возьмите телефон", "north up: walk a bit or take the phone");
             c.drawText(hint, 16, top + 20, text);
         }
     }
@@ -636,11 +639,12 @@ final class MapRenderer {
         drawFlag(c, fx, fy);
         text.setColor(GREEN);
         text.setTextSize(19);
+        String startLabel = this.startLabel != null ? this.startLabel : Lang.t("я", "me");
         float sw = text.measureText(startLabel);
         float sx = mx + 12 + sw > 474 ? mx - 12 - sw : mx + 12; // never cut at the right edge
         c.drawText(startLabel, Math.max(6, sx), Math.min(my + 22, (line ? wb : hintY - 22) - 4), text);
         // label on a black patch above the flag, on the side away from where the line arrives
-        float lw = text.measureText("цель");
+        float lw = text.measureText(Lang.t("цель", "goal"));
         float ax = fx, ay = fy;
         if (line && r.xy.length >= 4) {
             int k = r.xy.length - 4; // second-to-last point: where the line comes from
@@ -657,11 +661,11 @@ final class MapRenderer {
         Paint bg = new Paint();
         bg.setColor(Color.BLACK);
         c.drawRect(lx - 4, ly - 19, lx + lw + 4, ly + 5, bg);
-        c.drawText("цель", lx, ly, text);
+        c.drawText(Lang.t("цель", "goal"), lx, ly, text);
         text.setColor(LABEL);
         text.setTextSize(20);
-        if (!startLabel.equals("старт")) { // the preview says it in its own header
-            String head = "весь маршрут" + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + " · север вверху";
+        if (!Lang.t("старт", "start").equals(startLabel)) { // the preview says it in its own header
+            String head = Lang.t("весь маршрут", "whole route") + (leftDist > 0 ? " · " + Fmt.distance(leftDist) : "") + Lang.t(" · север вверху", " · north up");
             c.drawRect(10, top + 6, 22 + text.measureText(head), top + 33, bg); // never over the roads
             c.drawText(head, 16, top + 26, text);
         }
@@ -671,7 +675,7 @@ final class MapRenderer {
             hb.setColor(Color.BLACK);
             c.drawRect(0, hintY - 18, 480, wb, hb);
             text.setColor(LABEL);
-            c.drawText("пунктир: прямо на цель, путь ведёт OsmAnd", 16, hintY, text);
+            c.drawText(Lang.t("пунктир: прямо на цель, путь ведёт OsmAnd", "dashed: straight to the goal, OsmAnd guides the way"), 16, hintY, text);
         }
         c.restore();
     }

@@ -1,5 +1,7 @@
 package kz.rokid.navbridge;
 
+import kz.rokid.navshared.Lang;
+
 import android.content.Context;
 
 import org.json.JSONArray;
@@ -244,7 +246,7 @@ final class MapFetcher {
                     && (age > AUTO_TTL_MS || f.length() == 0 && age > EMPTY_TTL_MS);
             if (!f.exists() && !download) return null;
             if (!f.exists() && download) {
-                status = "загружаю карту OSM…";
+                status = Lang.t("загружаю карту OSM…", "loading the OSM map…");
                 if (!downloadTiles(t[0], t[1], 1, null) && !f.exists()) return null;
             } else if (stale && download) {
                 // the old tile is shown now; the fresh one comes in the background (a busy server
@@ -258,7 +260,7 @@ final class MapFetcher {
             double oy = Geo.north(c[0], tLat);
             readTile(f, seen, out, (int) Math.round(ox), (int) Math.round(oy));
         }
-        status = "карта: " + out.size() + " объектов";
+        status = Lang.t("карта: ", "map: ") + out.size() + Lang.t(" объектов", " features");
         return new Region(cellId, c[0], c[1], out);
     }
 
@@ -393,7 +395,7 @@ final class MapFetcher {
         try {
             ways = parse(json);
         } catch (Exception e) {
-            status = json.contains("\"remark\"") ? "сервер карты не успел, попробую позже" : "ошибка разбора карты";
+            status = json.contains("\"remark\"") ? Lang.t("сервер карты не успел, попробую позже", "map server timed out, will retry") : Lang.t("ошибка разбора карты", "map parse error");
             return false;
         }
         for (long i = a; i < a + n; i++) {
@@ -429,13 +431,13 @@ final class MapFetcher {
             java.util.List<String> av = PICKER.available(System.currentTimeMillis());
             if (av.isEmpty()) {
                 // every server refused lately: no request at all until one has rested
-                lastError = "серверы карты заняты";
-                status = "серверы карты заняты, попробую позже";
+                lastError = Lang.t("серверы карты заняты", "map servers busy");
+                status = Lang.t("серверы карты заняты, попробую позже", "map servers busy, will retry");
                 return null;
             }
             for (String server : av) {
                 if (aborted()) {
-                    lastError = "отменено";
+                    lastError = Lang.t("отменено", "cancelled");
                     return null;
                 }
                 HttpURLConnection c = null;
@@ -460,15 +462,15 @@ final class MapFetcher {
                     if (err.length() > 0) err.append("; ");
                     err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": HTTP ").append(code);
                     android.util.Log.i("NavMap", "tiles: " + server + " HTTP " + code + ", attempt " + (attempt + 1));
-                    status = "сервер карты ответил " + code;
+                    status = Lang.t("сервер карты ответил ", "map server answered ") + code;
                     // busy: that server rests, the next one is asked at once (no sleep here)
                 } catch (IOException e) {
                     PICKER.result(server, -1, System.currentTimeMillis());
                     android.util.Log.i("NavMap", "tiles: " + server + " " + e + ", attempt " + (attempt + 1));
-                    status = "нет интернета для карты";
+                    status = Lang.t("нет интернета для карты", "no internet for the map");
                     if (err.length() > 0) err.append("; ");
                     err.append(server.replace("https://", "").replace("/api/interpreter", "")).append(": ").append(e instanceof java.net.SocketTimeoutException
-                            ? "нет ответа" : e instanceof java.net.UnknownHostException ? "нет интернета" : e.getClass().getSimpleName());
+                            ? Lang.t("нет ответа", "no answer") : e instanceof java.net.UnknownHostException ? Lang.t("нет интернета", "no internet") : e.getClass().getSimpleName());
                 } finally {
                     if (c != null) c.disconnect();
                 }
@@ -540,7 +542,7 @@ final class MapFetcher {
         StringBuilder err = new StringBuilder();
         java.util.List<String> av = PICKER.available(System.currentTimeMillis());
         if (av.isEmpty()) {
-            lastError = "серверы заняты";
+            lastError = Lang.t("серверы заняты", "servers busy");
             android.util.Log.i("NavMap", "overpass: all servers busy, nothing asked");
             return null;
         }
@@ -568,15 +570,15 @@ final class MapFetcher {
                             + (System.currentTimeMillis() - t0) + " ms");
                     return body;
                 }
-                String e = host + ": HTTP " + code + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
+                String e = host + ": HTTP " + code + Lang.t(" за ", " in ") + (System.currentTimeMillis() - t0) / 1000 + Lang.t(" с", " s");
                 android.util.Log.i("NavMap", "overpass " + e);
                 err.append(err.length() > 0 ? "; " : "").append(e);
             } catch (IOException ex) {
                 // next server
                 PICKER.result(server, -1, System.currentTimeMillis());
-                String e = host + ": " + (ex instanceof java.net.SocketTimeoutException ? "нет ответа"
-                        : ex instanceof java.net.UnknownHostException ? "нет интернета" : ex.getClass().getSimpleName())
-                        + " за " + (System.currentTimeMillis() - t0) / 1000 + " с";
+                String e = host + ": " + (ex instanceof java.net.SocketTimeoutException ? Lang.t("нет ответа", "no answer")
+                        : ex instanceof java.net.UnknownHostException ? Lang.t("нет интернета", "no internet") : ex.getClass().getSimpleName())
+                        + Lang.t(" за ", " in ") + (System.currentTimeMillis() - t0) / 1000 + Lang.t(" с", " s");
                 android.util.Log.i("NavMap", "overpass " + e + " (" + ex + ")");
                 err.append(err.length() > 0 ? "; " : "").append(e);
             } finally {
